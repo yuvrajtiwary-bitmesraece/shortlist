@@ -58,6 +58,13 @@ class Settings(BaseSettings):
     # Shared with web: Fernet keys for the phone number on the PDF (first one encrypts).
     field_encryption_keys: SecretStr | None = None
 
+    # Background runs (spec 3.13): QStash calls /internal/runs/{id}/execute and signs the
+    # request for exactly the URL web published to, AI_BASE_URL + the path. Unset keys:
+    # those endpoints refuse everything.
+    ai_base_url: str = "http://localhost:8001"
+    qstash_current_signing_key: SecretStr | None = None
+    qstash_next_signing_key: SecretStr | None = None
+
     # Short git SHA of this deployment (Vercel sets VERCEL_GIT_COMMIT_SHA).
     git_sha: str = Field(default="local", validation_alias="VERCEL_GIT_COMMIT_SHA")
 
@@ -68,7 +75,7 @@ class Settings(BaseSettings):
             raise ValueError("AI_JWT_SECRET must be at least 32 bytes.")
         return value
 
-    @field_validator("web_origin")
+    @field_validator("web_origin", "ai_base_url")
     @classmethod
     def _no_trailing_slash(cls, value: str) -> str:
         return value.rstrip("/")

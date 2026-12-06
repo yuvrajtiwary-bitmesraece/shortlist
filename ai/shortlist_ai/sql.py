@@ -231,6 +231,19 @@ WHERE id = %(run_id)s AND user_id = %(user_id)s AND status = %(from_status)s
 RETURNING id
 """
 
+# A background run (EarlyBird auto-prepare) starts once: only a queued run moves on, so
+# a second delivery of the same QStash message finds nothing to claim.
+CLAIM_QUEUED_RUN = """
+UPDATE runs
+SET status = 'running', started_at = now()
+WHERE id = %(run_id)s AND status = 'queued'
+RETURNING id, user_id, job_id, billing
+"""
+
+RUN_STATUS = """
+SELECT status, error_message FROM runs WHERE id = %(run_id)s
+"""
+
 FINISH_SEGMENT = """
 UPDATE runs
 SET status = %(status)s, error_code = %(error_code)s, error_message = %(error_message)s,
@@ -379,6 +392,8 @@ ALL_STATEMENTS = {
     "ITERATIVE_SCAN": ITERATIVE_SCAN,
     "HYBRID_CANDIDATES": HYBRID_CANDIDATES,
     "JOB_FOR_USER": JOB_FOR_USER,
+    "CLAIM_QUEUED_RUN": CLAIM_QUEUED_RUN,
+    "RUN_STATUS": RUN_STATUS,
     "SAVE_PARSED_JOB": SAVE_PARSED_JOB,
     "PROFILE_FACTS": PROFILE_FACTS,
     "RUN_START_CHECK": RUN_START_CHECK,

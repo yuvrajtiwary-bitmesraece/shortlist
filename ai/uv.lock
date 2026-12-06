@@ -1167,6 +1167,19 @@ wheels = [
 ]
 
 [[package]]
+name = "qstash"
+version = "3.5.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "httpx" },
+    { name = "pyjwt" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/83/d4/5d8b32ef8769651667ce25db7afbe2afe5aa05ee8ed231b61d792ccda453/qstash-3.5.0.tar.gz", hash = "sha256:ff991021c6399eb5517098632d84afcb677346b8395705a78624627dfd9fe729", size = 30530, upload-time = "2026-11-24T08:00:14.323Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1b/b6/6304e66cf1b1ed0e08eea140c0159acd3a1433b5905a3814a31abb5d59c9/qstash-3.5.0-py3-none-any.whl", hash = "sha256:112d90d993e9834a81b1fbe8a0bd35fb6fc83dcbc04331ecabfd9cefa8314076", size = 42050, upload-time = "2026-11-24T08:00:12.888Z" },
+]
+
+[[package]]
 name = "requests"
 version = "2.34.2"
 source = { registry = "https://pypi.org/simple" }
@@ -1249,6 +1262,7 @@ dependencies = [
     { name = "pyjwt" },
     { name = "pypdf" },
     { name = "pyyaml" },
+    { name = "qstash" },
     { name = "typst" },
     { name = "uuid-utils" },
 ]
@@ -1281,6 +1295,7 @@ requires-dist = [
     { name = "pyjwt", specifier = ">=2.15.1" },
     { name = "pypdf", specifier = ">=7.3.0" },
     { name = "pyyaml", specifier = ">=6.0.4" },
+    { name = "qstash", specifier = ">=3.5.0" },
     { name = "typst", specifier = ">=0.15.2" },
     { name = "uuid-utils", specifier = ">=0.20.0" },
 ]

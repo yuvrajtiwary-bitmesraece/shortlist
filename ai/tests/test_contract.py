@@ -78,6 +78,8 @@ SAMPLE_PARAMS = {
     "MARK_GEMINI_KEY": {"user_id": uuid.uuid4(), "status": "invalid"},
     "TOUCH_GEMINI_KEY": {"user_id": uuid.uuid4()},
     "RUN_FOR_USER": {"run_id": uuid.uuid4(), "user_id": uuid.uuid4()},
+    "CLAIM_QUEUED_RUN": {"run_id": uuid.uuid4()},
+    "RUN_STATUS": {"run_id": uuid.uuid4()},
     "RESTART_RUN": {
         "run_id": uuid.uuid4(),
         "user_id": uuid.uuid4(),

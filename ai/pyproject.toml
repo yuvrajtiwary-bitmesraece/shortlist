@@ -17,6 +17,7 @@ dependencies = [
     "pyjwt>=2.15.1",
     "pypdf>=7.3.0",
     "pyyaml>=6.0.4",
+    "qstash>=3.5.0",
     "typst>=0.15.2",
     "uuid-utils>=0.20.0",
 ]
