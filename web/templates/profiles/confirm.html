@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block head_title %}Check your profile · Shortlist{% endblock head_title %}
+{% block content %}
+<p class="text-sm font-medium text-indigo-700">Step 2 of 2</p>
+<h1 class="mt-1 text-2xl font-semibold">Check what we read</h1>
+<p class="mt-2 max-w-2xl text-slate-600">Fix anything that's wrong, then save. Bullets are kept word for word: they're the evidence every tailored resume must cite.</p>
+{% if flagged_count %}
+  <p class="alert-warning mt-4 max-w-2xl" role="status">{{ flagged_count }} line{{ flagged_count|pluralize }} didn't match your PDF word for word. They're marked below; check them before saving.</p>
+{% endif %}
+
+<form method="post" class="mt-6 space-y-8" novalidate>
+  {% csrf_token %}
+  {% if profile_form.non_field_errors %}<div class="alert-error" role="alert">{{ profile_form.non_field_errors }}</div>{% endif %}
+
+  <section class="card space-y-4" aria-labelledby="about-you">
+    <h2 id="about-you" class="text-lg font-semibold">About you</h2>
+    <div class="grid gap-4 sm:grid-cols-2">
+      {% include "profiles/_field.html" with field=profile_form.full_name %}
+      {% include "profiles/_field.html" with field=profile_form.contact_email %}
+      {% include "profiles/_field.html" with field=profile_form.phone %}
+      {% include "profiles/_field.html" with field=profile_form.city %}
+      {% include "profiles/_field.html" with field=profile_form.linkedin %}
+      {% include "profiles/_field.html" with field=profile_form.github_username %}
+      {% include "profiles/_field.html" with field=profile_form.portfolio %}
+      {% include "profiles/_field.html" with field=profile_form.grad_year %}
+      {% include "profiles/_field.html" with field=profile_form.years_experience %}
+    </div>
+    <p class="text-xs text-slate-500">Your phone number is stored encrypted. These details never go to the AI.</p>
+  </section>
+
+  <section class="card space-y-4" aria-labelledby="education-heading">
+    <h2 id="education-heading" class="text-lg font-semibold">Education</h2>
+    {{ education.management_form }}
+    {% if education.non_form_errors %}<div class="alert-error" role="alert">{{ education.non_form_errors }}</div>{% endif %}
+    {% for form in education %}
+      <fieldset class="entry">
+        <legend class="sr-only">Education {{ forloop.counter }}</legend>
+        <div class="grid gap-4 sm:grid-cols-2">
+          {% include "profiles/_field.html" with field=form.school %}
+          {% include "profiles/_field.html" with field=form.degree %}
+          {% include "profiles/_field.html" with field=form.field %}
+          {% include "profiles/_field.html" with field=form.score %}
+          {% include "profiles/_field.html" with field=form.start %}
+          {% include "profiles/_field.html" with field=form.end %}
+        </div>
+        {% include "profiles/_remove.html" %}
+      </fieldset>
+    {% endfor %}
+    <p class="text-xs text-slate-500">To add one, fill in the empty block. To drop one, tick "Remove".</p>
+  </section>
+
+  <section class="card space-y-4" aria-labelledby="experience-heading">
+    <h2 id="experience-heading" class="text-lg font-semibold">Experience</h2>
+    {{ experience.management_form }}
+    {% if experience.non_form_errors %}<div class="alert-error" role="alert">{{ experience.non_form_errors }}</div>{% endif %}
+    {% for form in experience %}
+      <fieldset class="entry">
+        <legend class="sr-only">Experience {{ forloop.counter }}</legend>
+        <div class="grid gap-4 sm:grid-cols-2">
+          {% include "profiles/_field.html" with field=form.title %}
+          {% include "profiles/_field.html" with field=form.org %}
+          {% include "profiles/_field.html" with field=form.location %}
+          <div class="grid grid-cols-2 gap-4">
+            {% include "profiles/_field.html" with field=form.start %}
+            {% include "profiles/_field.html" with field=form.end %}
+          </div>
+        </div>
+        {% include "profiles/_flagged.html" %}
+        {% include "profiles/_field.html" with field=form.bullets wrap="mt-4" %}
+        {{ form.flagged }}
+        {% include "profiles/_remove.html" %}
+      </fieldset>
+    {% endfor %}
+  </section>
+
+  <section class="card space-y-4" aria-labelledby="projects-heading">
+    <h2 id="projects-heading" class="text-lg font-semibold">Projects</h2>
+    {{ projects.management_form }}
+    {% if projects.non_form_errors %}<div class="alert-error" role="alert">{{ projects.non_form_errors }}</div>{% endif %}
+    {% for form in projects %}
+      <fieldset class="entry">
+        <legend class="sr-only">Project {{ forloop.counter }}</legend>
+        <div class="grid gap-4 sm:grid-cols-2">
+          {% include "profiles/_field.html" with field=form.name %}
+          {% include "profiles/_field.html" with field=form.link %}
+          {% include "profiles/_field.html" with field=form.tech wrap="sm:col-span-2" %}
+        </div>
+        {% include "profiles/_flagged.html" %}
+        {% include "profiles/_field.html" with field=form.bullets wrap="mt-4" %}
+        {{ form.flagged }}
+        {% include "profiles/_remove.html" %}
+      </fieldset>
+    {% endfor %}
+  </section>
+
+  <section class="card space-y-4" aria-labelledby="skills-heading">
+    <h2 id="skills-heading" class="text-lg font-semibold">Skills and achievements</h2>
+    {% include "profiles/_field.html" with field=profile_form.skills %}
+    {% include "profiles/_field.html" with field=profile_form.skill_lines %}
+    {% include "profiles/_field.html" with field=profile_form.achievements %}
+  </section>
+
+  <div class="flex flex-wrap items-center gap-3">
+    <button type="submit" class="btn btn-primary">Save my profile</button>
+    <a href="{% url 'onboarding_resume' %}" class="link text-sm">Upload a different resume</a>
+  </div>
+</form>
+{% endblock content %}

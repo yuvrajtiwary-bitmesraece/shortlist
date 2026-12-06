@@ -1,0 +1,17 @@
+{# Works without JavaScript (a normal multipart POST); with HTMX it swaps itself on errors. #}
+<form id="upload-form" method="post" enctype="multipart/form-data" action="{% url 'onboarding_resume' %}"
+      hx-post="{% url 'onboarding_resume' %}" hx-encoding="multipart/form-data"
+      hx-target="this" hx-swap="outerHTML" hx-indicator="#reading" hx-disabled-elt="find button"
+      class="card max-w-xl space-y-5">
+  {% csrf_token %}
+  {% if form.non_field_errors %}<div class="alert-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+  {% include "profiles/_field.html" with field=form.resume %}
+  {% include "profiles/_field.html" with field=form.github_username %}
+  <p class="text-sm text-slate-600">Before anything goes to our AI, we take out your name, email, phone number and links. We keep the text of your resume, never the file.</p>
+  <div class="flex flex-wrap items-center gap-3">
+    <button type="submit" class="btn btn-primary">Read my resume</button>
+    <span id="reading" class="htmx-indicator items-center gap-2 text-sm text-slate-600" role="status">
+      <span class="spinner" aria-hidden="true"></span> Reading your resume… this takes up to 20 seconds.
+    </span>
+  </div>
+</form>

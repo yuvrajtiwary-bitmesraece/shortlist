@@ -1,0 +1,6 @@
+{% if form.flagged.value %}
+  <div class="alert-warning mt-4" role="note">
+    <p class="font-medium">Not word for word in your PDF. Check these lines:</p>
+    <ul class="mt-1 list-disc pl-5">{% for line in form.flagged.value.splitlines %}<li>{{ line }}</li>{% endfor %}</ul>
+  </div>
+{% endif %}
