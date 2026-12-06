@@ -55,7 +55,8 @@
   </main>
 
   <footer class="border-t border-slate-800/80">
-    <p class="page py-6 text-sm text-slate-400">Shortlist prepares; you send. Nothing goes out on your behalf.{% if user.is_authenticated %} <span class="hidden sm:inline">Signed in as {{ user.email }}.</span>{% endif %}</p>
+    <p class="page py-6 text-sm text-slate-400">Shortlist prepares; you send. Nothing goes out on your behalf.{% if user.is_authenticated %} <span class="hidden sm:inline">Signed in as {{ user.email }}.</span>{% endif %}
+      <a href="{% url 'privacy' %}" class="link ml-1">Privacy</a></p>
   </footer>
   {% block extra_body %}{% endblock extra_body %}
 </body>

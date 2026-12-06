@@ -22,7 +22,7 @@ from shortlist.common.models import RateCounter
 from shortlist.emails.models import EmailContact
 from shortlist.outreach.models import OutreachDraft
 from shortlist.referrers.models import ReferrerCandidate
-from shortlist.runs.models import Run, RunEvent
+from shortlist.runs.models import LlmUsageDaily, Run, RunEvent
 from shortlist.tasks import qstash
 from shortlist.tasks.maintenance import maintenance
 from shortlist.tasks.models import QStashDay, TaskRecord
@@ -313,13 +313,21 @@ def test_the_nightly_clean_up(user: User) -> None:
     old_event = RunEvent.objects.create(run=run, seq=1, type="progress", message="m")
     new_event = RunEvent.objects.create(run=run, seq=2, type="progress", message="m")
     _age(RunEvent, old_event.pk, 31)
-    # Rate windows after 2 days; finished task rows after 30; QStash days after 90.
+    # Rate windows after 2 days; finished task rows after 30; QStash days and AI usage
+    # counts after 90.
     old_window = RateCounter.objects.create(
         user=user, bucket="x", window_start=timezone.now() - timedelta(days=3), count=1
     )
     old_task = row(status="SUCCESSFUL", finished_at=timezone.now() - timedelta(days=31))
     QStashDay.objects.create(day=(timezone.now() - timedelta(days=91)).date(), messages=5)
     QStashDay.objects.create(day=timezone.now().date(), messages=5)
+    for age in (91, 0):
+        LlmUsageDaily.objects.create(
+            pacific_date=(timezone.now() - timedelta(days=age)).date(),
+            key_owner="app",
+            model="gemini-3.5-flash-lite",
+            requests=3,
+        )
 
     counts = maintenance.call()
 
@@ -336,6 +344,9 @@ def test_the_nightly_clean_up(user: User) -> None:
     assert RateCounter.objects.filter(bucket="job_add").exists()
     assert not TaskRecord.objects.filter(pk=old_task.pk).exists()
     assert QStashDay.objects.count() == 1
+    assert list(LlmUsageDaily.objects.values_list("pacific_date", flat=True)) == [
+        timezone.now().date()
+    ]
     assert counts["referrer_candidates"] == 1 and counts["email_contacts"] == 1
     assert fresh.pk and asked.pk
     # Safe to run twice.

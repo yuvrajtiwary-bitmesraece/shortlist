@@ -69,4 +69,17 @@
     </div>
   </form>
 </section>
+
+<section class="card mt-6" aria-labelledby="privacy-heading">
+  <h2 id="privacy-heading" class="text-lg font-semibold">Your data</h2>
+  <p class="mt-1 text-sm text-slate-400">See what Shortlist keeps and why, download all of it, or delete everything.</p>
+  <div class="mt-3 flex flex-wrap gap-2">
+    <a href="{% url 'privacy' %}" class="btn btn-secondary">Privacy and your data</a>
+    <form method="post" action="{% url 'privacy_export' %}">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-secondary">Download my data</button>
+    </form>
+    <a href="{% url 'privacy_delete' %}" class="btn btn-danger">Delete everything…</a>
+  </div>
+</section>
 {% endblock content %}
