@@ -158,7 +158,7 @@ Also add these with the same values as in your `web/.env`:
 | `AI_JWT_SECRET` | same as web |
 | `FIELD_ENCRYPTION_KEYS` | same as web |
 | `WEB_ORIGIN` | `https://shortlist-<x>.vercel.app` |
-| `LLM_MODE` | `fake` (until Block 2) |
+| `LLM_MODE` | `fake` (Block 2 switches it to `real`, section 3B) |
 
 Environment variables only apply to new deployments. In each project, go to **Deployments** → the latest deployment → **⋯** → **Redeploy**.
 
@@ -178,7 +178,73 @@ Pull-request previews get a new URL on every push, so Google sign-in can't work 
 
 ---
 
-## 3. Backups
+## 3. Resume upload and evidence (Block 2)
+
+### A. Locally
+
+1. `ai/.env`:
+   - `DATABASE_URL`: the same transaction-pooler URL as in `web/.env`;
+   - `GEMINI_API_KEY`: the AI Studio key from section 1B;
+   - `LLM_MODE=real`.
+2. `web/.env`:
+   - `AI_BASE_URL=http://localhost:8001`;
+   - `GITHUB_TOKEN`: from section 1D (optional; only GitHub import needs it).
+3. In `web/`, run `uv run python manage.py migrate`. This turns on pgvector, creates the evidence tables and removes Supabase's `anon`/`authenticated` access.
+4. Start both services, each in its own terminal:
+   - in `ai/`: `uv run uvicorn shortlist_ai.app:app --port 8001`;
+   - in `web/`: `uv run python manage.py runserver`.
+5. Open http://localhost:8000 → **Sign in with Google** → **Continue**.
+6. **Upload your resume** (a text PDF) → **Read my resume**. It should take under 20 seconds.
+7. On **Check what we read**:
+   - fix anything wrong;
+   - look at any line marked "Not word for word" and fix it;
+   - **Save my profile**.
+8. On **Your evidence**, wait for **✓ Search index ready**.
+   - Optional: type your GitHub username → **Import from GitHub**.
+9. Try the search the fit check will use, in `web/`:
+
+   ```sh
+   uv run python manage.py search_evidence --email you@gmail.com "Django REST APIs" "PostgreSQL performance"
+   ```
+
+   Each query should list your matching bullets first.
+
+Without a Gemini key, leave `LLM_MODE=fake`. The AI service then returns a fixed, fictional profile, so you can click through the pages.
+
+### B. Dev site (Vercel)
+
+Add these environment variables (tick all three environments), then redeploy both projects:
+
+| Project | Variable | Value |
+|---|---|---|
+| `shortlist-ai-<x>` | `DATABASE_URL` | same as web (transaction pooler, port 6543) |
+| `shortlist-ai-<x>` | `GEMINI_API_KEY` | the dev AI Studio key |
+| `shortlist-ai-<x>` | `LLM_MODE` | `real` |
+| `shortlist-<x>` | `GITHUB_TOKEN` | from section 1D |
+
+The web build runs `migrate`, so the new tables appear on the first deploy.
+
+### C. Check the Supabase hardening
+
+In Supabase, open **SQL Editor** → **New query** and run:
+
+```sql
+select has_table_privilege('anon', 'public.evidence_items', 'select') as anon_can_read;
+```
+
+The result must be `false`.
+
+### D. Send me
+
+- whether steps A6–A9 worked, and how long the upload took;
+- whether the top result of each search was the right bullet;
+- any line the confirm screen marked "Not word for word".
+
+Don't send the resume itself or any screenshots of it.
+
+---
+
+## 4. Backups
 
 Supabase's free plan has **no daily backups**; they start at Pro. Take a manual dump before risky migrations, and on a regular schedule for prod:
 
@@ -188,7 +254,7 @@ supabase db dump --db-url "$DATABASE_URL_MIGRATIONS" -f backup.sql
 
 This is a placeholder; Block 14 completes this section.
 
-## 4. To be written (Block 14)
+## 5. To be written (Block 14)
 
 - Rotating each secret, including the Fernet keys.
 - Gemini budget exhaustion.
