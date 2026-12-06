@@ -4,8 +4,10 @@ version = "0.1.0"
 description = "Shortlist AI service: every LLM call, the LangGraph agent, PDF rendering"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "cryptography>=51.0.1",
     "fastapi>=0.165.2",
     "google-genai>=3.7.0",
+    "httpx>=0.29.0",
     "langchain-google-genai>=4.5.4",
     "langgraph>=1.2.25",
     "langgraph-checkpoint-postgres>=3.2.1",
@@ -13,6 +15,9 @@ dependencies = [
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "pyjwt>=2.15.1",
+    "pypdf>=7.3.0",
+    "pyyaml>=6.0.4",
+    "typst>=0.15.2",
     "uuid-utils>=0.20.0",
 ]
 
@@ -25,6 +30,7 @@ dev = [
     "pytest-asyncio>=1.5.0",
     "pytest-cov>=7.0",
     "ruff>=0.17.6",
+    "types-pyyaml>=6.0.12.20261206",
     "uvicorn>=0.55.0",
 ]
 
