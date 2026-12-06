@@ -191,7 +191,7 @@ Pull-request previews get a new URL on every push, so Google sign-in can't work 
    - `GITHUB_TOKEN`: from section 1D (optional; only GitHub import needs it).
 3. In `web/`, run `uv run python manage.py migrate`. This turns on pgvector, creates the evidence tables and removes Supabase's `anon`/`authenticated` access.
 4. Start both services, each in its own terminal:
-   - in `ai/`: `uv run uvicorn shortlist_ai.app:app --port 8001`;
+   - in `ai/`: `uv run uvicorn shortlist_ai.app:app --port 8001 --loop asyncio:SelectorEventLoop` (the `--loop` flag is needed on Windows; see section 4A);
    - in `web/`: `uv run python manage.py runserver`.
 5. Open http://localhost:8000 → **Sign in with Google** → **Continue**.
 6. **Upload your resume** (a text PDF) → **Read my resume**. It should take under 20 seconds.
@@ -244,7 +244,68 @@ Don't send the resume itself or any screenshots of it.
 
 ---
 
-## 4. Backups
+## 4. Jobs and the fit check (Block 3)
+
+### A. Locally
+
+1. Pull `main`, then run `uv sync` in both `web/` and `ai/`. This block adds trafilatura (web) and LangGraph with its Postgres checkpointer (ai).
+2. In `web/`, run `uv run python manage.py migrate`. This creates `jobs`, `user_jobs`, `runs`, `run_events` and `fit_reports`, and removes Supabase's `anon`/`authenticated` access to them.
+3. `ai/.env` needs both database URLs:
+   - `DATABASE_URL`: the transaction pooler, port 6543 (already set in section 3);
+   - `DATABASE_URL_MIGRATIONS`: the session pooler, port 5432 (the same value as in `web/.env`).
+4. In `ai/`, create LangGraph's checkpoint tables and test them through the transaction pooler:
+
+   ```sh
+   uv run python -m shortlist_ai.setup_db --check
+   ```
+
+   It should print two lines: `Checkpoint tables ready (…:5432).` and `Checkpoint round trip works through …:6543.` Running it again is safe.
+5. Start both services, each in its own terminal:
+   - in `ai/`: `uv run uvicorn shortlist_ai.app:app --port 8001 --loop asyncio:SelectorEventLoop`. On Windows the `--loop` flag is required: psycopg's async mode can't use Windows' default event loop, and the run fails with `Psycopg cannot use the 'ProactorEventLoop'`;
+   - in `web/`: `uv run python manage.py runserver`.
+6. Open http://localhost:8000 → **Jobs** (top bar) → **Add a job**.
+7. Paste the text of a real job post you'd consider → **Save the job**. A Greenhouse, Lever or Ashby link works too. LinkedIn and Naukri links ask you to paste the text instead; that's intended.
+8. On the job page, **What the job asks for** fills in after a few seconds. Check:
+   - the role, company, location and years;
+   - the must-haves and nice-to-haves (do they match the post?);
+   - any deal-breakers (for example "Asks for 4+ years; you have 1.").
+9. Under **Your fit**, click **Check my fit**. The steps appear one by one:
+   - if there's a deal-breaker, it stops and asks "… Prepare anyway?". Answer **Yes, continue** or **No, stop here**. Both keep the fit report;
+   - the report shows a score out of 100 and each requirement marked Proven, Partly or Missing, with the evidence it was matched to.
+10. Reload the page while a check is running. It should carry on, showing new steps every 1.5 s.
+
+With `LLM_MODE=fake`, the AI returns a fixed, fictional job (Northwind Labs) and fit report, so you can click through without a key.
+
+### B. Dev site (Vercel)
+
+1. In **`shortlist-ai-<x>`** → **Settings** → **Environment Variables**, add `DATABASE_URL_MIGRATIONS` = the session-pooler URL (port 5432) and tick all three environments. The ai build now runs `python -m shortlist_ai.setup_db`, which needs it; without it the build stops with a message naming the variable.
+2. Redeploy both projects: **Deployments** → the latest → **⋯** → **Redeploy**. Redeploy `shortlist-<x>` first, because its build runs `migrate`.
+3. In the ai deployment's **Build Logs**, look for `Checkpoint tables ready`.
+4. On the dev site, repeat steps A6–A10.
+
+### C. Check the Supabase hardening
+
+In Supabase, open **SQL Editor** → **New query** and run:
+
+```sql
+select has_table_privilege('anon', 'public.runs', 'select') as runs,
+       has_table_privilege('anon', 'public.jobs', 'select') as jobs,
+       has_table_privilege('anon', 'public.checkpoints', 'select') as checkpoints;
+```
+
+All three must be `false`.
+
+### D. Send me
+
+- whether steps A4 and A6–A10 worked, and how long **Check my fit** took from click to score;
+- for one real job: whether the must-haves matched the post, and whether any requirement was marked Proven with evidence that doesn't really prove it (or Missing when you do have it);
+- on the dev site: whether the steps appeared one by one, or all at once at the end. All at once means Vercel buffered the stream; the page still works, but I'll need to look at it.
+
+Don't send the job text if it's from a private posting.
+
+---
+
+## 5. Backups
 
 Supabase's free plan has **no daily backups**; they start at Pro. Take a manual dump before risky migrations, and on a regular schedule for prod:
 
@@ -254,7 +315,7 @@ supabase db dump --db-url "$DATABASE_URL_MIGRATIONS" -f backup.sql
 
 This is a placeholder; Block 14 completes this section.
 
-## 5. To be written (Block 14)
+## 6. To be written (Block 14)
 
 - Rotating each secret, including the Fernet keys.
 - Gemini budget exhaustion.

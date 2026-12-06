@@ -2,7 +2,7 @@
 
 Shortlist turns a job post into an honest, tailored application in minutes (fit check, one-page resume, people to ask for a referral, messages and an email ready to send), then tracks what happens so you learn what gets you callbacks.
 
-> **Status:** under construction. Done: Google sign-in, both service skeletons, CI (Block 1); resume upload, contact masking, evidence, embeddings and hybrid search, GitHub import (Block 2). Next: jobs and the fit check (Block 3). See [docs/shortlist-spec.md](docs/shortlist-spec.md) for the full spec and [docs/interview-notes.md](docs/interview-notes.md) for build notes.
+> **Status:** under construction. Done: Google sign-in, both service skeletons, CI (Block 1); resume upload, contact masking, evidence, embeddings and hybrid search, GitHub import (Block 2); adding jobs by text or link, job parsing, deal-breakers, and the agent's fit check with live steps, a pause to ask, and resume (Block 3). Next: the tailored resume (Block 4). See [docs/shortlist-spec.md](docs/shortlist-spec.md) for the full spec and [docs/interview-notes.md](docs/interview-notes.md) for build notes.
 
 ## Repository layout
 
@@ -25,6 +25,13 @@ flowchart LR
 ```
 
 **How a resume becomes evidence:** the PDF is read in the web service, and the name, emails, phones and links become `[NAME]`, `[EMAIL]`, `[PHONE]`, `[URL_n]`. Only that masked text goes to the AI service, which extracts structured data with Gemini and flags any bullet that isn't word for word. The user confirms on an editable screen, and each bullet, skills line, achievement and education entry becomes an evidence item. Each item has a generated `tsvector` and a 768-dimension embedding. Search combines the vector top 20 and the full-text top 20 with reciprocal rank fusion.
+
+**How a job becomes a fit report:** a job is pasted, or read from its link. Greenhouse, Lever and Ashby links go through their public JSON APIs. Other pages are fetched by an SSRF-safe client: HTTPS only, every address checked as public and pinned at connect, at most 2 redirects (each re-checked), 8 s and 2 MB caps. LinkedIn and Naukri links are never fetched; the user pastes the text. The AI service parses the job once (cached on the job) and works out this user's deal-breakers from their profile. A run is a LangGraph graph: `load_context → parse_job (if needed) → retrieve_evidence → fit_check → knockout_gate`.
+- `retrieve_evidence` runs one hybrid search per requirement, from a single embedding batch.
+- `fit_check` asks Gemini to mark each requirement proven, partial or missing, citing evidence by short id (`e1`, `e2`, …). Ids it didn't get are dropped, and a "proven" with nothing cited becomes "missing". The score is computed in code, not by the model.
+- `knockout_gate` pauses with LangGraph's `interrupt()` when a deal-breaker blocks, and resumes in a new request from the Postgres checkpoint.
+
+The browser streams each step from the AI service over SSE (`fetch` with a 10-minute token). If streaming fails, it falls back to HTMX polling of `run_events`. One active run per user is enforced by a partial unique index.
 
 ## Local development (no Docker)
 
@@ -54,10 +61,13 @@ uv run python manage.py search_evidence --email you@example.com "Django REST API
 ```sh
 cd ai
 uv sync
-uv run uvicorn shortlist_ai.app:app --port 8001 --reload
+uv run python -m shortlist_ai.setup_db --check   # once: LangGraph's checkpoint tables (needs DATABASE_URL_MIGRATIONS)
+uv run uvicorn shortlist_ai.app:app --port 8001 --reload --loop asyncio:SelectorEventLoop
 ```
 
-With `LLM_MODE=fake` (the default) the AI service answers with a fixed, fictional profile, so the pages work without a Gemini key.
+On Windows, `--loop asyncio:SelectorEventLoop` matters: psycopg's async mode can't use Windows' default (Proactor) event loop.
+
+With `LLM_MODE=fake` (the default) the AI service answers with a fixed, fictional profile, job and fit report, so the pages work without a Gemini key.
 
 ## Tests and CI
 
@@ -67,7 +77,7 @@ uv run ruff format --check . && uv run ruff check . && uv run mypy .
 uvx pre-commit install               # once: format and lint on every commit
 ```
 
-Tests that touch the database are marked `integration` automatically and run in CI against Postgres (`pgvector/pgvector:pg17`). [`ci.yml`](.github/workflows/ci.yml) runs, for each service, format → lint → types → unit tests → integration tests → migration check → CSS check → `pip-audit`. The `ai` job first migrates web's schema into its Postgres, then runs every SQL statement of the AI service against it (contract test) and the hybrid search tests.
+Tests that touch the database are marked `integration` automatically and run in CI against Postgres (`pgvector/pgvector:pg17`). [`ci.yml`](.github/workflows/ci.yml) runs, for each service, format → lint → types → unit tests → integration tests → migration check → CSS check → `pip-audit`. The `ai` job first migrates web's schema into its Postgres, then runs every SQL statement of the AI service against it (contract test), the hybrid search tests, and the run tests. The run tests stream a whole run, pause and resume it from a fresh app, retry a failure from its checkpoint, and hit the segment timeout, with a scripted LLM and real LangGraph checkpoints.
 
 ## Performance (measured)
 
@@ -75,6 +85,8 @@ Tests that touch the database are marked `integration` automatically and run in 
 |---|---|---|
 | 2026-12-06 | Landing page, local, anonymous | 0 database queries, 1.3 ms server time |
 | 2026-12-06 | Landing page weight | 18.5 KB CSS + 52 KB HTMX (uncompressed), under the 150 KB budget |
+| 2026-12-06 | Job page weight (Block 3) | 21.6 KB CSS + 52 KB HTMX + 9.7 KB `run.js` = 83 KB uncompressed, under the 150 KB budget |
+| 2026-12-06 | Jobs inbox | The same number of queries for 1 job or 5 (latest fit score is a subquery); checked by a test |
 | 2026-12-06 | Hybrid search plan (CI Postgres, a few rows per user) | Both top-20 lists use the `user_id` index, then an exact sort (vector distance; `ts_rank_cd`). The join back for the text hash-joins the whole 40-row test table, Postgres's choice at that size. HNSW is picked only when one user has many items. Re-check the plan, with `EXPLAIN ANALYZE` timings, on Supabase once real data exists |
 
 ## License
