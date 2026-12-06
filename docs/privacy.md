@@ -1,0 +1,72 @@
+# Privacy: what Shortlist keeps, and why
+
+The in-app version is at `/privacy` (public). This file is the maintainers' version: the same data map, plus where each rule lives in the code. Keep both in step when anything here changes.
+
+## Principles
+
+- **Shortlist prepares; the user sends.** Nothing is sent on the user's behalf. No LinkedIn scraping or automation. No auto-apply.
+- **Nothing invented.** Every claim on a resume or in a message traces to the user's own evidence.
+- **Contact details stay out of the AI.** The resume text is masked before extraction: name → `[NAME]`, emails, phone numbers and URLs → placeholders (`web/shortlist/profiles/contact.py`). The phone number is stored encrypted and only decrypted to print it on the PDF.
+- **Keys are locked away.** API keys are encrypted with Fernet (`FIELD_ENCRYPTION_KEYS`), never logged, never sent to the browser (last 4 characters only) and never put in a prompt. The AI service decrypts a Gemini key only to build the client for one request (`ai/shortlist_ai/quota.py`).
+
+## Where data is stored
+
+| Place | What | Region |
+|---|---|---|
+| Supabase Postgres | Every row below | `ap-south-1` (Mumbai) |
+| Supabase Storage (private bucket `pdfs`) | Approved resume PDFs, under `<user id>/<version id>/` | `ap-south-1` |
+| Vercel functions | Nothing at rest; they process requests | `bom1` (Mumbai) |
+| Upstash QStash | Task ids only (the arguments stay in `task_results`) | Upstash's region |
+
+The Supabase `anon` and `authenticated` roles have no access to any table (each migration revokes it); only the server's own connection reads them.
+
+## The data map
+
+| What | Why | Sent to | How long |
+|---|---|---|---|
+| Google account email and name | Sign-in | Google (OAuth) | Until delete everything |
+| Uploaded resume PDF | Extracting the profile | Nobody; never stored. Kept: SHA-256, page count, the masked extraction until confirmed | While it's read |
+| Profile, entries, evidence, skills, links | Fit check, tailored resume, messages | Gemini (masked) | Until the user deletes them or everything |
+| Phone number | Resume PDF header | Nobody (encrypted) | Until deleted |
+| Jobs the user adds, fit reports, resume versions, drafts | Preparing applications | Gemini (job post and evidence) | Until delete everything |
+| Resume PDFs | Download (60-second presigned links) and share links | Whoever holds a share link, until it's turned off | Until delete everything |
+| Run events | Timeline after reload | Nobody | 30 days |
+| LangGraph checkpoints | Resuming and retrying runs | Nobody | 7 days after a run finishes |
+| Referrer candidates (PDL) | Public LinkedIn links of people who could refer | PDL, on the user's own key (company, filters) | 30 days if left `shown`/`left` |
+| Work emails (Hunter) | Cold emails | Hunter, on the user's own key (domain, the person's name) | 30 days unless the user applied to that job |
+| Applications, events, notifications | Tracker and reminders | Gemini writes follow-ups from the job alone; names are filled in afterwards | Until delete everything; read notifications 60 days |
+| API keys (Gemini, PDL, Hunter) | Calling those services | Only the key's own service | Until the key or everything is deleted |
+| `llm_usage_daily` | The app's daily budget; own-key usage counted under the user id | Nobody | 90 days |
+| Rate-limit counters | Abuse limits | Nobody | 2 days |
+| `task_results`, `qstash_usage_daily` | Background work | QStash (ids only) | 30 / 90 days |
+
+The nightly clean-up (`web/shortlist/tasks/maintenance.py`) enforces the retention column.
+
+## Gemini
+
+- The free tier is free of charge, and Google's terms say free-tier content may be used to improve its products. That is why contact details are masked first. The in-app page says this plainly.
+- Shortlist's own key covers each user's 2 free runs, inside a daily budget (`APP_DAILY_LLM_BUDGET`, `APP_DAILY_EMBED_BUDGET`). After that, the user's own free key (their own Google Cloud project, so their own limits) runs everything.
+- Billing is never turned on, and users are told not to turn it on.
+- No search grounding.
+
+## PDL and Hunter
+
+Both run only on the user's own key, only when the user asks (Find people, Find email). PDL data is used only to show public profile links, and is kept minimally and briefly (30 days unless acted on). Hunter's emails are kept 30 days unless the user applied.
+
+## Export
+
+`POST /privacy/export` (signed in) returns one JSON file (`web/shortlist/privacy/services.py`): account, profile (phone decrypted), entries, evidence (no embeddings), jobs, runs with fit reports, resume versions (no share tokens), drafts, referrers, work emails, applications with their events, notifications, key details (provider, last 4, status), and security events. Each export is recorded as a `security_events` row of type `export`.
+
+## Delete everything
+
+`/privacy/delete`, confirmed by typing "delete":
+
+1. The user's PDFs are deleted from Storage (header-signed SigV4 DELETE). If Storage refuses, **nothing** is deleted and the user is told to try again.
+2. In one transaction: the LangGraph checkpoints of the user's runs, `llm_usage_daily` rows under their user id, and the user. Every table with a user foreign key cascades (pasted jobs included); shared EarlyBird jobs stay, as they aren't the user's.
+3. The user is signed out.
+
+The log keeps only "deleted everything user_id=…". The `delete_all` security event is deleted with the user.
+
+## Not collected
+
+- Error tracking (Sentry) and AI tracing (Langfuse) aren't wired up. If they're added, add a row above and to `/privacy` (masked data only).
