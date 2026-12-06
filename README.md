@@ -2,7 +2,7 @@
 
 Shortlist turns a job post into an honest, tailored application in minutes (fit check, one-page resume, people to ask for a referral, messages and an email ready to send), then tracks what happens so you learn what gets you callbacks.
 
-> **Status:** under construction. Done: Google sign-in, both service skeletons, CI (Block 1); resume upload, contact masking, evidence, embeddings and hybrid search, GitHub import (Block 2); adding jobs by text or link, job parsing, deal-breakers, and the agent's fit check with live steps, a pause to ask, and resume (Block 3); the tailored resume: drafted from your own lines, checked claim by claim, reviewed by you, then a one-page PDF with a private share link (Block 4); a LinkedIn note, referral request and cold email written from your templates, Open in Gmail, and application answers grounded in your evidence (Block 5); your own encrypted People Data Labs key and up to 5 people at the company who could refer you, with reasons and a note each (Block 6); your own Hunter key to find a person's or HR's work email, with the cold email to them ready to open in Gmail (Block 7). Blocks 4 and 5 are for `ADMIN_EMAILS` accounts until trials arrive. Next: the tracker, follow-ups and scheduled jobs (Block 8). See [docs/shortlist-spec.md](docs/shortlist-spec.md) for the full spec and [docs/interview-notes.md](docs/interview-notes.md) for build notes.
+> **Status:** under construction. Done: Google sign-in, both service skeletons, CI (Block 1); resume upload, contact masking, evidence, embeddings and hybrid search, GitHub import (Block 2); adding jobs by text or link, job parsing, deal-breakers, and the agent's fit check with live steps, a pause to ask, and resume (Block 3); the tailored resume: drafted from your own lines, checked claim by claim, reviewed by you, then a one-page PDF with a private share link (Block 4); a LinkedIn note, referral request and cold email written from your templates, Open in Gmail, and application answers grounded in your evidence (Block 5); your own encrypted People Data Labs key and up to 5 people at the company who could refer you, with reasons and a note each (Block 6); your own Hunter key to find a person's or HR's work email, with the cold email to them ready to open in Gmail (Block 7); "I applied", the day-5 one-tap check, follow-ups on days 7 and 14, the day-21 close, notifications, stats per channel, and background work on QStash (Block 8). Blocks 4 and 5, and model-written follow-ups, are for `ADMIN_EMAILS` accounts until trials arrive. The site is dark-first. Next: trials, the app budget and your own Gemini key (Block 9). See [docs/shortlist-spec.md](docs/shortlist-spec.md) for the full spec and [docs/interview-notes.md](docs/interview-notes.md) for build notes.
 
 ## Repository layout
 
@@ -28,6 +28,8 @@ flowchart LR
   W -->|the user's own key| PDL[People Data Labs]
   W -->|the user's own key| H[Hunter]
   B -.->|the user opens profiles| LI[LinkedIn]
+  W -->|publish task ids; schedules| Q[QStash]
+  Q -->|signed POST /internal/...| W
 ```
 
 **How a resume becomes evidence:** the PDF is read in the web service, and the name, emails, phones and links become `[NAME]`, `[EMAIL]`, `[PHONE]`, `[URL_n]`. Only that masked text goes to the AI service, which extracts structured data with Gemini and flags any bullet that isn't word for word. The user confirms on an editable screen, and each bullet, skills line, achievement and education entry becomes an evidence item. Each item has a generated `tsvector` and a 768-dimension embedding. Search combines the vector top 20 and the full-text top 20 with reciprocal rank fusion.
@@ -61,6 +63,12 @@ The browser streams each step from the AI service over SSE (`fetch` with a 10-mi
 - Every button shows its cost and the credits left before anything is spent; after a paid call, the free account call says what's really left. Found addresses are kept, so asking again is free.
 - The AI service writes the cold email to each person from the user's template with their first name, reusing the job's checked "why me" line. It gets only an id and a first name, never the address.
 - **Open in Gmail** opens a compose window addressed to them with the email filled in; the user sends it. Nothing goes out from Shortlist.
+
+**How an application is tracked:** **I applied** on the job page creates the application with the channels used: applied on the site, asked for a referral, emailed someone. The last two are ticked for the user from what they marked sent (**Request sent** on a referrer, **I sent it** on an email), and those go into its history with their own dates.
+- A QStash schedule runs the follow-up pass at 10:15 IST. Each open application takes at most one step per run, counted in IST days from applying: day 5 asks "Any reply from {company}?" with a three-button page; days 7 and 14 write follow-ups; day 21 marks it "No response" and lists connection requests still pending.
+- Follow-ups go to the people the user reached: an email to each person they emailed (Open in Gmail, "Re:" + the first subject), a LinkedIn message to each referrer who accepted. The AI service's small follow-up graph writes them, with the model for admins (only placeholders, never a name, checked for 60 words and no pressure) and the user's template otherwise. If they can't be written, the step stays due for the next run.
+- Any status the user sets (replied, interview, offer, rejected, withdrawn) stops the automatic steps. **Stats** shows applications, callbacks and the callback rate per channel, the median days to a reply, and a "small sample" note under 20.
+- Background work uses Django 6.1's Tasks framework with a QStash backend: `enqueue()` stores a `task_results` row and, after commit, publishes only its id. QStash calls back a signed internal endpoint that runs the row once (idempotent), and every delivery is counted against a daily budget of 250 (the free plan's 1,000 a day is shared with EarlyBird). A nightly clean-up applies the retention rules.
 
 ## Local development (no Docker)
 
@@ -117,6 +125,7 @@ Tests that touch the database are marked `integration` automatically and run in 
 | 2026-12-06 | Job page weight (Block 3) | 21.6 KB CSS + 52 KB HTMX + 9.7 KB `run.js` = 83 KB uncompressed, under the 150 KB budget |
 | 2026-12-06 | Job page weight (Block 4) | 22.3 KB CSS + 52 KB HTMX + 12.4 KB `run.js` = 87 KB uncompressed, under the 150 KB budget |
 | 2026-12-07 | Job page weight (Block 5) | 25.3 KB CSS + 52.2 KB HTMX + 12.5 KB `run.js` + 4.5 KB `outreach.js` = 94.5 KB uncompressed, under the 150 KB budget |
+| 2026-12-07 | Job page weight (Block 8, dark theme) | 41.5 KB CSS (7.2 KB gzipped) + 52.2 KB HTMX + 12.5 KB `run.js` + 4.8 KB `outreach.js` = 111 KB uncompressed, under the 150 KB budget |
 | 2026-12-06 | Resume PDF render (Block 4, laptop) | First render in a fresh process 681 ms (loading typst); after that 12 ms. A one-page PDF is about 29 KB |
 | 2026-12-06 | Jobs inbox | The same number of queries for 1 job or 5 (latest fit score is a subquery); checked by a test |
 | 2026-12-06 | Hybrid search plan (CI Postgres, a few rows per user) | Both top-20 lists use the `user_id` index, then an exact sort (vector distance; `ts_rank_cd`). The join back for the text hash-joins the whole 40-row test table, Postgres's choice at that size. HNSW is picked only when one user has many items. Re-check the plan, with `EXPLAIN ANALYZE` timings, on Supabase once real data exists |

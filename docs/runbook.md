@@ -569,7 +569,92 @@ Take two screenshots: Hunter's sign-up page, and its **API keys** page with the 
 
 ---
 
-## 9. Backups
+## 9. The tracker, follow-ups and background work (Block 8)
+
+After you apply for a job, press **I applied** on its page. Shortlist then asks on day 5 whether they replied, has a follow-up ready on days 7 and 14 for the people you emailed or asked for a referral, and marks it "No response" on day 21. **Stats** shows which channels get callbacks. Nothing is sent for you: follow-ups are drafts you send yourself. On the dev site the daily run and the nightly clean-up are QStash schedules, on EarlyBird's Upstash account.
+
+### A. Locally
+
+1. Pull `main`, then run `uv sync` in `web/` (new package: `qstash`) and in `ai/`.
+2. In `web/`, run `uv run python manage.py migrate`. This creates `applications`, `application_events`, `notifications`, `task_results` and `qstash_usage_daily`, adds `sent_at` to `email_contacts`, and removes Supabase's `anon`/`authenticated` access to the new tables.
+3. Keep `TASKS_BACKEND=immediate` in `web/.env`: QStash can't call your laptop. Restart both services (the AI service has a new follow-up endpoint).
+4. Open a job you found people for (sections 7–8).
+   - On one person, click **Request sent**, then **Accepted**. On another, click **Request sent** only.
+   - On an email you've really sent, click **I sent it**.
+   - The new **Track it** card has **Applied on their site**, **Asked for a referral** and **Emailed someone**, with the last two ticked for you. Click **I applied**.
+   - Expected: "Tracked. On <day> we'll ask whether <company> replied."
+5. Click **Applications** in the header → the job. The history lists the request, the email and "Applied", each with its date.
+6. Walk the plan with a pretend clock. Work out the dates from the day you applied: if that was 7 Dec, day 5 is 12 Dec, day 7 is 14 Dec, day 14 is 21 Dec and day 21 is 28 Dec. In `web/`, run each line in turn, with your dates:
+   ```sh
+   uv run python manage.py run_followups --now 2026-12-12T10:15+05:30
+   uv run python manage.py run_followups --now 2026-12-14T10:15+05:30
+   uv run python manage.py run_followups --now 2026-12-21T10:15+05:30
+   uv run python manage.py run_followups --now 2026-12-28T10:15+05:30
+   ```
+   Each prints "Done 1". After each one, reload the site:
+   - **Day 5:** the bell shows 1. The notification "Any reply from <company>…" opens a page with three big buttons. Don't tap one yet.
+   - **Day 7:** "Your follow-up for <company> is ready to send." The application page shows a follow-up email to the person you emailed (Open in Gmail, addressed to them, "Re:" + your first subject) and a LinkedIn message to the person you marked **Accepted**. Your account is in `ADMIN_EMAILS`, so the model writes it; other accounts get your follow-up template.
+   - **Day 14:** the last follow-ups, marked "Last one", replace the first.
+   - **Day 21:** the status is **No response**. The notification says how many connection requests are still pending, and the page lists them with **Open LinkedIn ↗** so you can withdraw them.
+7. On a follow-up, click **I sent it** (don't send to a real person just to test). It shows **Sent**, and the history gets "Sent a follow-up".
+8. Click **Reopen**, then **Interview**: the status changes and **Stats** counts a callback. The day-5 page's **Yes, they replied** does the same in one tap.
+9. Click **Stats**: applications and callbacks per channel, the callback rate, the median days to a reply, and "Small sample" under 20 applications.
+
+### B. QStash for the dev site (you do this)
+
+1. Sign in to <https://console.upstash.com> with the account EarlyBird uses → **QStash**. Copy `QSTASH_URL`, `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY` and `QSTASH_NEXT_SIGNING_KEY`.
+   - Stay on the free plan. If anything asks for a card or an upgrade, **stop** and tell me.
+   - Paste these only into Vercel and your own `web/.env`.
+2. In Vercel → **`shortlist-<x>`** → **Settings** → **Environment Variables**, add the four values and `TASKS_BACKEND` = `qstash`. Tick all three environments, as before (Block 11 swaps Production to prod values). Leave `QSTASH_DAILY_BUDGET` unset (it's 250).
+   - Check that `WEB_BASE_URL` is `https://shortlist-<x>.vercel.app`. QStash signs that exact URL, so a different one makes every call fail with 401.
+3. Redeploy `shortlist-<x>` first (its build runs `migrate`), then `shortlist-ai-<x>`.
+4. Create the two schedules. Put `QSTASH_TOKEN` (and `QSTASH_URL`) in your local `web/.env`; with `TASKS_BACKEND=immediate` they change nothing locally. Then in `web/`, PowerShell:
+   ```powershell
+   $env:WEB_BASE_URL = "https://shortlist-<x>.vercel.app"
+   uv run python manage.py setup_schedules --dry-run
+   uv run python manage.py setup_schedules
+   Remove-Item Env:WEB_BASE_URL
+   ```
+   (Git Bash: `WEB_BASE_URL=https://shortlist-<x>.vercel.app uv run python manage.py setup_schedules`.)
+   - Expected: `✓ shortlist-daily-followups` and `✓ shortlist-maintenance`. Running it again updates them; it never touches EarlyBird's schedules.
+   - In the Upstash console → **QStash** → **Schedules**, both appear with `CRON_TZ=Asia/Kolkata` at 10:15 and 03:45, next to EarlyBird's.
+5. Test one delivery now. In `web/`, PowerShell (this uses the dev database from your `.env`):
+   ```powershell
+   $env:WEB_BASE_URL = "https://shortlist-<x>.vercel.app"; $env:TASKS_BACKEND = "qstash"
+   uv run python manage.py shell -c "from shortlist.tasks.maintenance import maintenance; print(maintenance.enqueue().id)"
+   Remove-Item Env:WEB_BASE_URL, Env:TASKS_BACKEND
+   ```
+   Within a minute, Upstash's **QStash** → **Logs** shows a delivery to `/internal/tasks/run` with status 200. If it shows 401 with a Vercel login page, the site has Vercel's Deployment Protection on: tell me.
+6. The next morning, in Supabase's **SQL Editor**:
+   ```sql
+   select task_path, status, attempts, error, enqueued_at from task_results order by enqueued_at desc limit 5;
+   select * from qstash_usage_daily order by day desc limit 3;
+   ```
+   Expected: `daily_followups` and `maintenance` rows with `SUCCESSFUL`, and a few messages a day.
+
+### C. Check the hardening
+
+In Supabase's **SQL Editor**, run:
+
+```sql
+select has_table_privilege('anon', 'public.applications', 'select') as apps,
+       has_table_privilege('anon', 'public.notifications', 'select') as notes,
+       has_table_privilege('anon', 'public.task_results', 'select') as tasks;
+```
+
+All three must be `false`. Then, without signing in, `curl -X POST https://shortlist-<x>.vercel.app/internal/tasks/run` must answer 401.
+
+### D. Send me
+
+- the dates you used and what each `run_followups` showed (the notification texts, and whether the follow-ups greeted the right first names);
+- whether a follow-up email opened in Gmail addressed to the person, with the "Re:" subject;
+- the `setup_schedules` output, and the status QStash's logs showed for the test delivery;
+- the `task_results` rows from step B6 the next morning;
+- anything that looked wrong.
+
+---
+
+## 10. Backups
 
 Supabase's free plan has **no daily backups**; they start at Pro. Take a manual dump before risky migrations, and on a regular schedule for prod:
 
@@ -579,7 +664,7 @@ supabase db dump --db-url "$DATABASE_URL_MIGRATIONS" -f backup.sql
 
 This is a placeholder; Block 14 completes this section.
 
-## 10. To be written (Block 14)
+## 11. To be written (Block 14)
 
 - Rotating each secret. For the Fernet keys the command exists: put the new key first in `FIELD_ENCRYPTION_KEYS` in both services, deploy, run `uv run python manage.py rotate_encryption` in `web/`, then remove the old key.
 - Gemini budget exhaustion.

@@ -449,3 +449,55 @@ One entry per build block: what was built, why, the alternatives, what breaks fi
    - Every part of the link is percent-encoded, so an address can't add a `cc` or `bcc`. The page escapes everything it shows.
    - Nothing is sent: Gmail opens a draft, and the user reads it and presses Send.
    - The address never reaches the AI service or the logs. httpx's own request logging, which would print the finder URL with the person's name, is pinned to WARNING.
+
+## Block 8: the tracker, follow-ups and background work (2026-12-07)
+
+### What was built
+
+- **"I applied"** on the job page creates an application. Its channels (applied on the site, asked for a referral, emailed someone) come pre-ticked from what the user marked sent, and those actions go into its history with their own dates. Marking something sent later adds the channel and an event.
+- **The plan:** `next_action` and `next_action_at` on each application, computed in pure functions (`tracker/plan.py`) in IST calendar days: check on day 5, follow-ups on days 7 and 14, close on day 21. The user can change the days.
+- **The daily pass** (`tracker/followups.py`): what's due, one row-locked step per application (`SELECT … FOR UPDATE SKIP LOCKED`), one step per run.
+  - Day 5: "Any reply from {company}?" → a three-button page.
+  - Days 7 and 14: follow-ups to the people reached → "Follow-up ready".
+  - Day 21: "No response" and a reminder about pending connection requests.
+- **The follow-up graph (AI service):** `load → decide → draft | template → fill`, behind `POST /v1/followups/draft`. The model writes one message with placeholders; it's used only if it passes the checks, otherwise the user's template. Web stores the drafts and shows them with Open in Gmail, Copy, Open LinkedIn and **I sent it**.
+- **Pages:** `/applications`, `/applications/<id>` (follow-ups, status buttons, channels and notes, history), the one-tap check, `/notifications` with a bell and unread badge in the header, and `/stats` (per channel, callback rate, median days to reply, small-sample note).
+- **Background work:** `QStashBackend` for Django 6.1's Tasks framework, the signed `/internal/tasks/run` and `/internal/schedules/<name>` endpoints, a daily delivery count with an admin warning, `setup_schedules`, `run_followups --now`, and the nightly `maintenance` task (retention).
+- **The UI went dark-first:** a slate-950 page, cards, tinted pills with rings, one set of components in `tailwind/input.css`, and every template moved to it.
+
+### Why this design
+
+- **The plan lives on the row.** A single indexed `next_action_at` (partial index on open steps) makes "what's due" one cheap query, and the step order is pure code that's easy to test with any clock. Events are history only; nothing is derived from replaying them.
+- **One step per application per run.** If the schedule misses a few days, an application doesn't get a check, two follow-ups and a close in one morning. It catches up a step a day.
+- **A failed follow-up stays due.** If the AI service is down, nothing is half-done: no notification, no step skipped. The next run tries again.
+- **The message carries only a row id.** Arguments stay in Postgres, so nothing personal sits in QStash's logs, and the row is the single record of status, attempts and the error class.
+- **Publish on commit.** QStash can deliver within milliseconds; publishing inside the transaction could deliver an id whose row isn't committed yet. `transaction.on_commit` closes that gap, and a 404 is retried anyway.
+- **Idempotent runner.** QStash delivers at least once. A row that succeeded answers 200 without running; a row running right now answers 202; a row stuck in RUNNING longer than a function can live was cut off and runs again.
+- **Schedules run inline.** A schedule that enqueued a task would cost two messages per run on a shared 1,000-a-day budget. Running at `/internal/schedules/<name>` costs one, and still records a row.
+
+### Alternatives considered
+
+- **Celery, RQ or Huey:** each needs a broker and a worker process that's always on. Vercel's functions aren't, and there's no free always-on host in the stack. QStash turns a queue into HTTP calls that a serverless function can answer.
+- **Vercel Cron:** Hobby allows daily crons but has no queue, no delays, no retries and no per-message signing. QStash does all four, and EarlyBird already uses it.
+- **Running the follow-up rules in the AI service's graph, as the spec sketches:** the AI service would need to write tracker tables and notifications. Keeping "what's due" and "who gets one" next to the tables, and only the words in the AI service, keeps one owner per table.
+- **Waiting for the day-5 answer before the day-7 follow-up:** most people never tap. The plan moves on, and a tap at any time still ends it.
+- **Event sourcing the application** (status derived from events): more flexible, but every list page would replay events. The status and plan are columns; events are the history.
+
+### What breaks first
+
+- **10× users:** the 10:15 pass does one AI call per follow-up step. At a few hundred due steps a morning, 200 seconds isn't enough; the task already hands the rest to a fresh task (same `now`), so it spreads out, but each hop is another QStash message.
+- **100× users:**
+  - The QStash budget. Each follow-up batch could become its own task with QStash's parallelism (max 10 on the free plan), but messages are the scarce resource. Batching several applications per AI call (one call, many people) is the better fix.
+  - Notifications grow fastest. Read ones go after 60 days, but unread ones stay forever; a cap per user would be needed.
+  - The stats query loads every application of a user into Python. Fine for hundreds; a `GROUP BY` over `unnest(channels)` would be needed for heavy users.
+
+### Likely interview questions
+
+1. **QStash delivers at least once. How do you avoid running a task twice?**
+   The message carries only the `task_results` row id, and the runner claims the row under `SELECT … FOR UPDATE`. A row that already succeeded answers 200 and doesn't run; one that another delivery is running answers 202. A row stuck in RUNNING for longer than Vercel lets a function live (6 minutes) was cut off, so it runs again. On top of that the tasks are written to be safe twice: the follow-up pass only takes steps that are still due, under a row lock with `SKIP LOCKED`, and the clean-up is a set of bounded deletes. Publishing uses the row id as QStash's deduplication id too.
+
+2. **How do you know a request to `/internal/tasks/run` really came from QStash?**
+   QStash signs every delivery with a JWT in `Upstash-Signature`, made with the account's current or next signing key. The JWT's subject must be exactly our URL and its `body` claim the SHA-256 of the exact bytes received, with issuer, expiry and not-before checked (5 seconds of clock tolerance). We verify with the SDK's `Receiver`, accept either key so rotation doesn't break anything, and fail closed when no keys are configured. Tests sign requests with test keys and check the other URL, changed body, expired, wrong issuer and missing cases.
+
+3. **How did you test a 21-day plan without waiting 21 days?**
+   The plan is pure functions of the application time and the user's days, and the pass takes `now` as an argument everywhere (`run_due(now)`, the task's `now` string, `run_followups --now`). The integration test applies on 1 December IST, then runs the pass at 10:15 IST on days 4, 5, 5 again, 7, 14 and 21. It checks the notifications, the drafts the mocked AI service returned, the request it was sent (first names only), the plan after each step and the close with the withdraw reminder. The same `--now` is how Yuvraj walks it by hand in the runbook.
