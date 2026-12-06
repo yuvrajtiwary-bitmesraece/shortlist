@@ -1,0 +1,60 @@
+"""AI service settings: environment variables (Vercel), or ai/.env for local development.
+
+ai/.env.example lists every variable. Empty variables count as unset, so a blank line
+in .env falls back to the default instead of becoming an empty model id.
+"""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", env_ignore_empty=True, extra="ignore"
+    )
+
+    # Shared with the web service.
+    ai_jwt_secret: SecretStr
+
+    # CORS: the only browser origin allowed to call this service.
+    web_origin: str = "http://localhost:8000"
+
+    # Models (verified 2026-12-06, see docs/spec-deltas.md).
+    llm_mode: Literal["real", "fake"] = "fake"
+    gemini_api_key: SecretStr | None = None
+    gemini_model_main: str = "gemini-3.5-flash-lite"
+    gemini_model_fallback: str = "gemini-3.1-flash-lite"
+    gemini_model_judge: str = "gemma-4-31b-it"
+    gemini_embed_model: str = "gemini-embedding-2"
+    embed_dim: int = 768
+
+    run_segment_timeout_s: int = 150
+    llm_call_timeout_s: int = 45
+
+    # Short git SHA of this deployment (Vercel sets VERCEL_GIT_COMMIT_SHA).
+    git_sha: str = Field(default="local", validation_alias="VERCEL_GIT_COMMIT_SHA")
+
+    @field_validator("ai_jwt_secret")
+    @classmethod
+    def _secret_long_enough(cls, value: SecretStr) -> SecretStr:
+        if len(value.get_secret_value().encode()) < 32:
+            raise ValueError("AI_JWT_SECRET must be at least 32 bytes.")
+        return value
+
+    @field_validator("web_origin")
+    @classmethod
+    def _no_trailing_slash(cls, value: str) -> str:
+        return value.rstrip("/")
+
+    @field_validator("git_sha")
+    @classmethod
+    def _short_sha(cls, value: str) -> str:
+        return value[:12]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()  # values come from the environment
