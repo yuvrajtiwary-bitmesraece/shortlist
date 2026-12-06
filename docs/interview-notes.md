@@ -501,3 +501,41 @@ One entry per build block: what was built, why, the alternatives, what breaks fi
 
 3. **How did you test a 21-day plan without waiting 21 days?**
    The plan is pure functions of the application time and the user's days, and the pass takes `now` as an argument everywhere (`run_due(now)`, the task's `now` string, `run_followups --now`). The integration test applies on 1 December IST, then runs the pass at 10:15 IST on days 4, 5, 5 again, 7, 14 and 21. It checks the notifications, the drafts the mocked AI service returned, the request it was sent (first names only), the plan after each step and the close with the withdraw reminder. The same `--now` is how Yuvraj walks it by hand in the runbook.
+
+## Block 9: trials, the daily budget, your own Gemini key, privacy (2026-12-07)
+
+### What was built
+
+- **Who pays, in one place per service.** `ai/shortlist_ai/quota.py` decides and enforces; `web/shortlist/runs/trials.py` shows the same answer on the job page before the click. A saved key that works pays for everything. Otherwise Shortlist's key pays, inside a per-Pacific-day budget, with 2 free runs per account (admins: no run limit, same budget). A key that stopped working is asked for again; there's no silent switch to Shortlist's key.
+- **Trials as a reservation.** `UPDATE profiles SET trial_runs_left = trial_runs_left - 1 WHERE … > 0 RETURNING` in the same transaction as the run insert, so a refused insert (one active run per user) gives it back. `runs.trial_reserved` marks a held trial: consumed at the review screen, refunded on failure, a "No" at the deal-breaker question, a stale run or a question left for a day. The settle is `UPDATE runs SET trial_reserved = false WHERE id = … AND trial_reserved RETURNING user_id`, so it happens exactly once.
+- **The concurrency cap** is a transaction-scoped advisory lock plus a count of app-key runs started in the last 10 minutes. Own-key runs aren't capped.
+- **Metering.** `MeteredLLM` and `MeteredEmbedder` wrap the clients and UPSERT `llm_usage_daily` (Pacific date, key owner, model) after each successful call. A counter that can't be written is logged, never raised.
+- **The own key** is decrypted only to build that request's clients. Google's 400 `API_KEY_INVALID` (checked against the live API) marks it invalid and shows "add it again"; its daily limit says when it resets, in IST.
+- **Privacy.** A public `/privacy` data map, a JSON export (no embeddings, key values or share tokens), and delete everything: Storage first (header-signed SigV4 DELETE, tested against AWS's published example), then checkpoints, usage rows and the user in one transaction, then sign-out.
+
+### Alternatives considered
+
+- **Count trials when the run starts, with no refund:** simpler, but a Gemini outage would burn people's only 2 runs. The spec asks for a refund, and a reservation makes it exact.
+- **Decrement trials at the end of the run:** two parallel starts could both pass a `trial_runs_left > 0` check. Reserving with a guarded UPDATE can't overspend.
+- **A Redis or in-memory counter for the budget:** no Redis in the stack, and serverless instances don't share memory. One UPSERT per call into Postgres is cheap at this volume.
+- **Checking the budget only in web:** the browser calls the AI service directly, so the AI service must enforce it. Web only predicts it for the page.
+- **Presigned DELETE URLs for Storage:** Supabase's docs don't say which methods presigning covers; header signing is what the AWS SDKs do.
+
+### What breaks first
+
+- **10× users:** the shared free budget runs out early in the day, so more people hit "try again after 1:30 pm IST" and must add a key. That is the design, but the page should say how many free runs are left today across everyone.
+- **100× users:**
+  - `llm_usage_daily` becomes a hot row: every app-key call updates the same (day, "app", model) row. A per-instance batch, or sharding the row by a small random bucket and summing, would spread the writes.
+  - The advisory lock serialises every app-key start; that's fine at 2 concurrent runs, but a bigger cap would want a semaphore table.
+  - Delete everything deletes PDFs one request at a time; S3's batch `DeleteObjects` (listed as supported) would cut it to one request per 1,000 files.
+
+### Likely interview questions
+
+1. **Two tabs click "Check my fit" at the same moment with 1 free run left. What happens?**
+   Both transactions try `UPDATE … WHERE trial_runs_left > 0`. Postgres row-locks the profile, so the second waits and then sees 0 and gets no row back. That start is refused with "You've used your 2 free runs". The one-active-run index stops the second insert anyway, and its rollback returns anything it reserved.
+
+2. **How is a trial refunded exactly once, even if the segment's clean-up runs twice?**
+   The refund is conditional on the run still holding it: `UPDATE runs SET trial_reserved = false WHERE id = … AND trial_reserved RETURNING user_id`. Only the call that flips it gets a row back and adds 1 to the profile, in the same transaction.
+
+3. **Why is the reset time "1:30 pm IST" in winter and "12:30 pm" in summer?**
+   Gemini's daily quotas reset at midnight Pacific time. India has no daylight saving time, so the gap is 13.5 hours under PST and 12.5 hours under PDT. The code takes the next Pacific midnight with `zoneinfo` and converts it to `Asia/Kolkata`. Tests cover both seasons and both days the US clocks change.

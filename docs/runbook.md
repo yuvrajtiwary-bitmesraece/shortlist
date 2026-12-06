@@ -307,7 +307,7 @@ Don't send the job text if it's from a private posting.
 
 ## 5. The tailored resume (Block 4)
 
-Until trials arrive (Block 9), only accounts in `ADMIN_EMAILS` get a tailored resume. Anyone else's run stops after the fit check with "Tailored resumes are open to test accounts only for now." (`TAILORING_ADMINS_ONLY=true`).
+Since Block 9 every account gets a tailored resume (2 free runs, then their own Gemini key). Until then only `ADMIN_EMAILS` accounts did, behind `TAILORING_ADMINS_ONLY`, which is gone now (section 10).
 
 ### A. Locally
 
@@ -322,7 +322,7 @@ Until trials arrive (Block 9), only accounts in `ADMIN_EMAILS` get a tailored re
      - `STORAGE_BUCKET=pdfs`
 
      If a file has no `STORAGE_S3_*` lines, copy them from its `.env.example`.
-   - `ai/.env`: `FIELD_ENCRYPTION_KEYS`, the same value as in `web/.env`. It puts your phone number on the PDF; without it the phone is left off. Also `TAILORING_ADMINS_ONLY=true`.
+   - `ai/.env`: `FIELD_ENCRYPTION_KEYS`, the same value as in `web/.env`. It puts your phone number on the PDF; without it the phone is left off.
    - `web/.env`: `ADMIN_EMAILS` = your Google email. Staff status follows this list at sign-in, so sign out and back in after changing it.
 4. Start both services as in section 4A step 5.
 5. Open a job you've already checked → **Check again**. After the fit report, new steps appear:
@@ -351,7 +351,7 @@ With `LLM_MODE=fake`, the one reworded line in the fixed reply is about a fictio
    - `STORAGE_S3_ACCESS_KEY_ID`
    - `STORAGE_S3_SECRET_ACCESS_KEY`
    - `STORAGE_BUCKET` = `pdfs`
-2. In **`shortlist-ai-<x>`** (ai), add the same five, plus `TAILORING_ADMINS_ONLY` = `true`. `FIELD_ENCRYPTION_KEYS` is already there from section 2B.
+2. In **`shortlist-ai-<x>`** (ai), add the same five. `FIELD_ENCRYPTION_KEYS` is already there from section 2B.
 3. Redeploy `shortlist-<x>` first (its build runs `migrate`), then `shortlist-ai-<x>`: **Deployments** → the latest → **⋯** → **Redeploy**.
 4. If the ai build fails with a size error, stop and tell me. The typst package adds about 28 MB; Vercel's limit for a Python function is 500 MB.
 5. On the dev site, with `LLM_MODE=real`, repeat steps A5–A9 on a real job.
@@ -593,7 +593,7 @@ After you apply for a job, press **I applied** on its page. Shortlist then asks 
    ```
    Each prints "Done 1". After each one, reload the site:
    - **Day 5:** the bell shows 1. The notification "Any reply from <company>…" opens a page with three big buttons. Don't tap one yet.
-   - **Day 7:** "Your follow-up for <company> is ready to send." The application page shows a follow-up email to the person you emailed (Open in Gmail, addressed to them, "Re:" + your first subject) and a LinkedIn message to the person you marked **Accepted**. Your account is in `ADMIN_EMAILS`, so the model writes it; other accounts get your follow-up template.
+   - **Day 7:** "Your follow-up for <company> is ready to send." The application page shows a follow-up email to the person you emailed (Open in Gmail, addressed to them, "Re:" + your first subject) and a LinkedIn message to the person you marked **Accepted**. The model writes it (on your own Gemini key, or on Shortlist's while today's budget lasts); otherwise it's your follow-up template.
    - **Day 14:** the last follow-ups, marked "Last one", replace the first.
    - **Day 21:** the status is **No response**. The notification says how many connection requests are still pending, and the page lists them with **Open LinkedIn ↗** so you can withdraw them.
 7. On a follow-up, click **I sent it** (don't send to a real person just to test). It shows **Sent**, and the history gets "Sent a follow-up".
@@ -654,7 +654,72 @@ All three must be `false`. Then, without signing in, `curl -X POST https://short
 
 ---
 
-## 10. Backups
+## 10. Free runs, your own Gemini key and privacy (Block 9)
+
+Every account now gets **2 free runs** on Shortlist's Gemini key, and the job page says how many are left. A free run is used up when your tailored resume reaches the review screen; a run that fails, or that you stop at a deal-breaker question, gives it back. After that, the page asks for your own free Gemini key and every run uses it. Accounts in `ADMIN_EMAILS` have no free-run limit but share Shortlist's daily budget (400 model calls and 800 embedding requests per day, Pacific time). The footer has a **Privacy** page with **Download my data** and **Delete everything**.
+
+### A. Locally
+
+1. Pull `main`, then run `uv sync` in `web/` and in `ai/`.
+2. In `web/`, run `uv run python manage.py migrate`. This creates `llm_usage_daily` and removes Supabase's `anon`/`authenticated` access to it.
+3. In `ai/.env`, delete the line `TAILORING_ADMINS_ONLY=true` (it's ignored now). Leave the four budget values out, or copy them from `ai/.env.example`. If you change one, change it in `web/.env` too.
+4. Restart both services.
+5. **Free runs.** In a private window, sign in with a **second Google account that isn't in `ADMIN_EMAILS`**. Upload a resume, confirm it and add a job.
+   - The job page says "2 free runs left." Click **Check my fit** and go on to the review screen. Reload: "1 free run left."
+   - Run it again on another job. When it reaches the review: no free runs are left. The page says "You've used your 2 free runs…" with **Add your free Gemini key (2 minutes)**, and **Check again** is gone.
+   - In Supabase's **SQL Editor**, give that account its runs back to keep testing (put in its email):
+     ```sql
+     update profiles set trial_runs_left = 2
+     where user_id = (select id from accounts_user where email = 'second-account@example.com');
+     ```
+6. **Your own Gemini key.** This is the part I couldn't check: I have no key, so I've never seen Google's answer to a good one.
+   - Use a key from a **different Google Cloud project** than Shortlist's own `GEMINI_API_KEY` (free limits are per project). The easiest: the second Google account's own AI Studio.
+   - On the second account, open a job → **Add your free Gemini key (2 minutes)**. Follow the 4 steps: **Open Google AI Studio ↗** → sign in → **Get API key** → **Create API key** → copy it → paste it → **Test and save**.
+     - **Don't** turn on billing, and don't pick any "set up billing" option. The free tier needs none.
+     - If AI Studio shows "Restrict key", click **Add restrictions** → **Restrict to Gemini API only** → **Restrict key**, then copy the key.
+   - Expected: "✓ Connected to Gemini.", then back on the job page: "Runs use your own Gemini key." Click **Check again**: it runs even with 0 free runs left.
+   - Locally with `LLM_MODE=fake`, the key test still calls Google for real, but runs use the fake model. To see your key do the work, set `LLM_MODE=real` in `ai/.env`.
+   - Then in AI Studio, **delete** that key and click **Check again** (with `LLM_MODE=real`). Expected: "Your Gemini key stopped working. Add it again (2 minutes) to keep going." The key screen says "Your key stopped working".
+7. **Today's budget.** Set `APP_DAILY_LLM_BUDGET=5` in **both** `web/.env` and `ai/.env`, restart, and open a job on a third account (or on the second, after deleting its key on the key screen). Expected: "Today's free runs are used up. Add your free Gemini key (2 minutes) or try again after 1:30 pm IST." Put it back to `400`.
+8. **Privacy.** Click **Privacy** in the footer.
+   - **Download my data** saves `shortlist-export-<date>.json`. Open it: your profile, evidence, jobs and resumes are there. Key values aren't (only their last 4 characters).
+   - With the **second** account: **Delete everything…** → type `delete` → **Delete everything and sign me out**. You're signed out. In Supabase **Storage** → `pdfs`, that account's folder (its user id) is gone. Signing in again makes a brand-new account with 2 free runs.
+
+### B. Dev site (Vercel)
+
+1. In **`shortlist-ai-<x>`** → **Settings** → **Environment Variables**, delete `TAILORING_ADMINS_ONLY`. The four budget values can stay unset (the defaults are right). If you set any, set the same in **`shortlist-<x>`**.
+2. Redeploy `shortlist-<x>` first (its build runs `migrate`), then `shortlist-ai-<x>`.
+3. Repeat A5, A6 and A8 on the dev site (`LLM_MODE=real` there).
+
+### C. Check the hardening
+
+In Supabase's **SQL Editor**:
+
+```sql
+select has_table_privilege('anon', 'public.llm_usage_daily', 'select') as usage;
+```
+
+It must be `false`.
+
+### D. Real screenshots for the key screen
+
+Take two screenshots: AI Studio's **API Keys** page after signing in, and the **Create API key** result with its copy button. **Blur or crop out the key itself.** Send them to me and I'll put them in place of `web/static/img/keys/gemini-1-ai-studio.svg` and `gemini-2-api-keys.svg`.
+
+### E. Send me
+
+- whether **Test and save** said "✓ Connected to Gemini." (or the exact message if not), and whether the deleted key gave "stopped working";
+- the free-run counts you saw after each run (2 → 1 → 0), and whether a run you stopped with **No** gave its run back;
+- after one real own-key run, the counts in both places for the same day, so I can check how Google counts embedding batches:
+  ```sql
+  select pacific_date, key_owner, model, requests from llm_usage_daily order by pacific_date desc, model;
+  ```
+  and AI Studio → **Usage** for that project (requests per model for the day);
+- whether **Delete everything** removed the account's PDF folder in Storage;
+- anything that looked wrong.
+
+---
+
+## 11. Backups
 
 Supabase's free plan has **no daily backups**; they start at Pro. Take a manual dump before risky migrations, and on a regular schedule for prod:
 
@@ -664,7 +729,7 @@ supabase db dump --db-url "$DATABASE_URL_MIGRATIONS" -f backup.sql
 
 This is a placeholder; Block 14 completes this section.
 
-## 11. To be written (Block 14)
+## 12. To be written (Block 14)
 
 - Rotating each secret. For the Fernet keys the command exists: put the new key first in `FIELD_ENCRYPTION_KEYS` in both services, deploy, run `uv run python manage.py rotate_encryption` in `web/`, then remove the old key.
 - Gemini budget exhaustion.
