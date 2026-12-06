@@ -134,6 +134,13 @@ def retry_delay_seconds(exc: BaseException) -> float | None:
     return None
 
 
+def key_rejected(exc: BaseException) -> bool:
+    """Google answers a revoked or mistyped key with 400 INVALID_ARGUMENT and reason
+    API_KEY_INVALID (seen 2026-12-07; web/tests/fixtures/gemini), not with 401/403."""
+    text = " ".join(str(e) for e in (exc, exc.__cause__) if e is not None)
+    return "API_KEY_INVALID" in text or "API key not valid" in text
+
+
 class RetryingLLM:
     """The retry and fallback policy, independent of any SDK. Subclasses implement
     `_call_once` and translate their SDK's errors into RateLimitHit / TransientError."""
@@ -224,6 +231,8 @@ class GeminiLLM(RetryingLLM):
         except (GoogleAuthenticationError, GooglePermissionDeniedError) as exc:
             raise LLMKeyInvalid() from exc
         except (GoogleAPIError, TimeoutError) as exc:
+            if key_rejected(exc):
+                raise LLMKeyInvalid() from exc
             raise TransientError(type(exc).__name__) from exc
         parsed = out.get("parsed") if isinstance(out, dict) else None
         if not isinstance(out, dict) or not isinstance(parsed, schema):
@@ -285,7 +294,7 @@ def fake_defaults() -> dict[Task, Any]:
 
 
 def get_llm(settings: Settings) -> LLMClient:
-    """The app's own client (trial and owner runs). Own-key clients arrive in Block 9."""
+    """The app's own client (trial and owner runs). quota.py builds own-key clients."""
     if settings.llm_mode == "fake":
         return FakeLLM(defaults=fake_defaults())
     if settings.gemini_api_key is None:

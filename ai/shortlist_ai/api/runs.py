@@ -3,7 +3,8 @@
 POST /v1/runs starts a run and streams Server-Sent Events until the first interrupt or
 the end. POST /v1/runs/{id}/resume answers an interrupt, or retries a failed run from
 its last checkpoint, and streams again. Errors before the stream starts are JSON with
-a user-safe `detail`.
+a user-safe `detail`: 403 (no free runs left, or the saved key stopped working) and 429
+(today's budget is used up, or too many runs at once) come with the way out in words.
 """
 
 from typing import Annotated, Any, Literal
@@ -58,13 +59,15 @@ async def start(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> StreamingResponse:
     user_id = UUID(user.subject)
+    app = runner.AppClients(llm, embedder)
     try:
-        run_id, billing = await runner.create_run(db, user_id, body.job_id)
+        started = await runner.create_run(db, settings, user_id, body.job_id, app)
     except runner.RunRejected as exc:
         raise HTTPException(exc.status_code, exc.message) from exc
-    initial = runner.initial_state(run_id, user_id, body.job_id, billing)
-    deps = Deps(db, runner.CountingLLM(llm), embedder, storage, settings)
-    return _stream(deps, settings, run_id, initial, initial)
+    payer = started.payer
+    initial = runner.initial_state(started.run_id, user_id, body.job_id, payer.billing)
+    deps = Deps(db, runner.CountingLLM(payer.llm), payer.embedder, storage, settings)
+    return _stream(deps, settings, started.run_id, initial, initial)
 
 
 @router.post("/{run_id}/resume")
@@ -79,11 +82,12 @@ async def resume(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> StreamingResponse:
     review = body.review.model_dump() if body.review is not None else None
+    app = runner.AppClients(llm, embedder)
     try:
-        graph_input, initial = await runner.prepare_resume(
-            db, run_id, UUID(user.subject), body.decision, review
+        graph_input, initial, payer = await runner.prepare_resume(
+            db, settings, run_id, UUID(user.subject), body.decision, app, review
         )
     except runner.RunRejected as exc:
         raise HTTPException(exc.status_code, exc.message) from exc
-    deps = Deps(db, runner.CountingLLM(llm), embedder, storage, settings)
+    deps = Deps(db, runner.CountingLLM(payer.llm), payer.embedder, storage, settings)
     return _stream(deps, settings, run_id, graph_input, initial)

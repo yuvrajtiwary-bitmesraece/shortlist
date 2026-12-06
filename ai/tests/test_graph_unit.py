@@ -94,8 +94,12 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
 
 
 def compile_graph(llm: FakeLLM) -> Any:
+    """The fit-check half: it stops before the draft (test_resume_graph_unit covers the
+    resume half)."""
     deps = Deps(db=None, llm=llm, embedder=None)  # type: ignore[arg-type]
-    return graph_module.build(deps).compile(checkpointer=InMemorySaver())
+    return graph_module.build(deps).compile(
+        checkpointer=InMemorySaver(), interrupt_before=["draft_resume"]
+    )
 
 
 async def drive(
@@ -107,8 +111,8 @@ async def drive(
     ):
         if mode == "custom":
             events.append(payload)
-        elif "__interrupt__" in payload:
-            interrupts.append(payload["__interrupt__"][0].value)
+        elif "__interrupt__" in payload:  # empty for a static interrupt_before stop
+            interrupts += [item.value for item in payload["__interrupt__"]]
     return events, interrupts
 
 
@@ -143,7 +147,7 @@ async def test_a_job_without_deal_breakers_runs_straight_through(world: World) -
     assert report["run_id"] == run_id and report["score"] == 60
     assert [r["status"] for r in report["requirements"]] == ["proven", "partial", "missing"]
     final = await graph.aget_state(config)
-    assert final.next == () and final.values["decision"] == "yes"
+    assert final.next == ("draft_resume",) and final.values["decision"] == "yes"
     assert [task for task, _, _ in llm.calls] == ["parse_job", "fit_check"]
 
 
@@ -157,9 +161,11 @@ async def test_an_already_parsed_job_skips_parsing(world: World) -> None:
     assert [task for task, _, _ in llm.calls] == ["fit_check"]
 
 
-@pytest.mark.parametrize(("answer", "decision"), [("yes", "yes"), ("no", "no")])
+@pytest.mark.parametrize(
+    ("answer", "decision", "after"), [("yes", "yes", ("draft_resume",)), ("no", "no", ())]
+)
 async def test_a_blocking_knockout_pauses_for_the_user(
-    world: World, answer: str, decision: str
+    world: World, answer: str, decision: str, after: tuple[str, ...]
 ) -> None:
     llm = FakeLLM({"parse_job": [{**PARSED, "min_years": 4}], "fit_check": [FIT]})
     graph = compile_graph(llm)
@@ -180,7 +186,7 @@ async def test_a_blocking_knockout_pauses_for_the_user(
     assert interrupts == []
     assert events[-1]["step"] == "knockout_gate"
     final = await graph.aget_state(config)
-    assert final.next == () and final.values["decision"] == decision
+    assert final.next == after and final.values["decision"] == decision
     assert [task for task, _, _ in llm.calls] == ["parse_job", "fit_check"]  # nothing redone
 
 

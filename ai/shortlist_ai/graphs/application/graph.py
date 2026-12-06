@@ -47,7 +47,6 @@ from .fit import Requirement, fit_check, requirements_from, resolve, score
 
 EVIDENCE_PER_REQUIREMENT = 3
 MAX_DRAFTS = 3  # the first draft and at most 2 redrafts (spec 3.6 node 9)
-NOT_YET = "Fit check done. Tailored resumes are open to test accounts only for now."
 READY = "Your tailored resume and messages are ready."
 
 
@@ -214,14 +213,10 @@ def build(deps: Deps) -> StateGraph[RunState]:
             "knockouts": [k.to_dict() for k in found],
         }
 
-    def may_tailor(state: RunState) -> bool:
-        return not deps.tailoring_admins_only or state.get("billing") == "owner"
-
     async def knockout_gate(state: RunState) -> RunState:
-        done: RunState = {} if may_tailor(state) else {"done_message": NOT_YET}
         blocks = [Knockout(**k) for k in state.get("knockouts") or [] if k["severity"] == "block"]
         if not blocks:
-            return {"decision": "yes", **done}
+            return {"decision": "yes"}
         answer = interrupt(
             {
                 "kind": "knockout_confirm",
@@ -236,10 +231,10 @@ def build(deps: Deps) -> StateGraph[RunState]:
             "knockout_gate",
             "You chose to continue." if decision == "yes" else "You chose to stop here.",
         )
-        return {"decision": decision, **done}
+        return {"decision": decision}
 
     def after_gate(state: RunState) -> Literal["draft_resume", "__end__"]:
-        if state.get("decision") != "yes" or not may_tailor(state):
+        if state.get("decision") != "yes":
             return "__end__"
         return "draft_resume"
 

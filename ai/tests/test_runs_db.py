@@ -4,6 +4,10 @@ fresh app (a new process as far as the run can tell), retry a failure from its
 checkpoint, one active run per user, no access to other users' jobs or runs, and an
 admin's run through the resume review to an approved one-page PDF and its messages.
 
+Trials (spec 3.12): exactly 2 runs per new account, reserved at the start, consumed at
+the review screen, refunded on failure, a stop or a stale run; the daily budget; the
+concurrency cap; and runs on the user's own Gemini key.
+
 The LLM is scripted (FakeLLM) and embeddings are FakeEmbedder; everything else is real.
 """
 
@@ -17,15 +21,17 @@ from typing import Any
 
 import httpx
 import pytest
+from cryptography.fernet import Fernet
 from fastapi import FastAPI
 from pydantic import BaseModel
 
+from shortlist_ai import quota
 from shortlist_ai.app import create_app
 from shortlist_ai.db import Database
 from shortlist_ai.embed.embedder import FakeEmbedder
 from shortlist_ai.embed.store import embed_pending
-from shortlist_ai.graphs.application.graph import NOT_YET, READY
-from shortlist_ai.llm import FakeLLM, Generation, LLMError, Task
+from shortlist_ai.graphs.application.graph import READY
+from shortlist_ai.llm import FakeLLM, Generation, LLMError, LLMKeyInvalid, Task
 from shortlist_ai.settings import Settings
 from shortlist_ai.setup_db import setup
 
@@ -51,6 +57,9 @@ PARSED: dict[str, Any] = {
     ],
     "nice_to_have": [{"text": "Kafka", "skills": ["Kafka"]}],
 }
+NO_LINES = "Your profile has no job or project lines to build a resume from."
+FERNET_KEY = Fernet.generate_key().decode()
+VERIFIED = {"bullets": [{"id": "b1", "supported": True}]}
 FIT: dict[str, Any] = {
     "requirements": [
         {"id": "r1", "status": "proven", "evidence": ["e1"], "note": "Built a DRF API."},
@@ -180,13 +189,28 @@ async def _insert_entry(db: Database, user_id: uuid.UUID) -> None:
 @pytest.fixture
 async def world(db: Database) -> AsyncIterator[dict[str, uuid.UUID]]:
     alice, bob = await _insert_user(db), await _insert_user(db)
-    owner = await _insert_user(db, staff=True)  # in ADMIN_EMAILS: may tailor
-    await _insert_evidence(db, alice)
+    owner = await _insert_user(db, staff=True)  # in ADMIN_EMAILS: billing "owner"
+    carol = await _insert_user(db)  # a trial user whose profile has resume lines
+    await _insert_evidence(db, alice)  # evidence but no lines: runs stop at the draft
     await _insert_entry(db, owner)
+    await _insert_entry(db, carol)
     job = await _insert_job(db, alice)
     owner_job = await _insert_job(db, owner)
-    yield {"alice": alice, "bob": bob, "job": job, "owner": owner, "owner_job": owner_job}
-    users = [alice, bob, owner]
+    carol_job = await _insert_job(db, carol)
+    yield {
+        "alice": alice,
+        "bob": bob,
+        "job": job,
+        "owner": owner,
+        "owner_job": owner_job,
+        "carol": carol,
+        "carol_job": carol_job,
+    }
+    users = [alice, bob, owner, carol]
+    await _execute(
+        db, "DELETE FROM llm_usage_daily WHERE key_owner = ANY(%s)", [str(u) for u in users]
+    )
+    await _execute(db, "DELETE FROM api_credentials WHERE user_id = ANY(%s)", users)
     runs = [
         r["id"] for r in await _execute(db, "SELECT id FROM runs WHERE user_id = ANY(%s)", users)
     ]
@@ -254,6 +278,47 @@ async def run_row(db: Database, run_id: str) -> dict[str, Any]:
     return row
 
 
+async def trials_left(db: Database, user_id: uuid.UUID) -> int:
+    (row,) = await _execute(db, "SELECT trial_runs_left FROM profiles WHERE user_id = %s", user_id)
+    return int(row["trial_runs_left"])
+
+
+async def app_requests(db: Database) -> int:
+    rows = await _execute(
+        db,
+        "SELECT coalesce(sum(requests), 0) AS n FROM llm_usage_daily "
+        "WHERE key_owner = 'app' AND pacific_date = %s",
+        quota.pacific_today(datetime.now(UTC)),
+    )
+    return int(rows[0]["n"])
+
+
+async def save_key(db: Database, user_id: uuid.UUID, status: str = "ok") -> None:
+    token = Fernet(FERNET_KEY.encode()).encrypt(b"AIzaTestKeyForShortlist1234").decode()
+    await _execute(
+        db,
+        """INSERT INTO api_credentials (id, user_id, provider, ciphertext, last4, status,
+               created_at)
+           VALUES (%s, %s, 'gemini', %s, '1234', %s, now())""",
+        uuid.uuid4(),
+        user_id,
+        token,
+        status,
+    )
+
+
+def to_review() -> FakeLLM:
+    """One run from the start to the review screen (4 calls)."""
+    return FakeLLM(
+        {
+            "parse_job": [PARSED],
+            "fit_check": [FIT],
+            "draft_resume": [DRAFT],
+            "verify_claims": [VERIFIED],
+        }
+    )
+
+
 async def test_parse_endpoint_parses_once_and_returns_this_users_knockouts(
     db: Database, world: dict[str, uuid.UUID]
 ) -> None:
@@ -285,6 +350,7 @@ async def test_a_run_streams_progress_and_stores_the_fit_report(
     db: Database, world: dict[str, uuid.UUID]
 ) -> None:
     llm = FakeLLM({"parse_job": [PARSED], "fit_check": [FIT]})
+    used_before = await app_requests(db)
     response = await post(
         make_app(llm), "/v1/runs", {"job_id": str(world["job"])}, user_headers(world["alice"])
     )
@@ -293,8 +359,8 @@ async def test_a_run_streams_progress_and_stores_the_fit_report(
     stream = events(response)
     assert stream[0][0] == "run"
     run_id = stream[0][1]["run_id"]
-    assert stream[-1] == ("end", {"status": "completed", "message": ""}, None)
-    assert stream[-2][1]["message"] == NOT_YET  # a trial user: tailoring is admins-only
+    # Alice has evidence but no resume lines: the fit check works, the draft can't.
+    assert stream[-1] == ("end", {"status": "failed", "message": NO_LINES}, None)
     stored = await _execute(
         db,
         "SELECT seq, type, message FROM run_events WHERE run_id = %s ORDER BY seq",
@@ -305,8 +371,10 @@ async def test_a_run_streams_progress_and_stores_the_fit_report(
     assert [(r["seq"], r["type"], r["message"]) for r in stored] == streamed
     assert [r["seq"] for r in stored] == list(range(1, len(stored) + 1))
     row = await run_row(db, run_id)
-    assert row["status"] == "completed" and row["finished_at"] is not None
+    assert row["status"] == "failed" and row["finished_at"] is not None
     assert row["billing"] == "trial" and row["llm_calls"] == 2
+    assert row["trial_reserved"] is False and await trials_left(db, world["alice"]) == 2
+    assert await app_requests(db) >= used_before + 2  # counted on Shortlist's key
     (report,) = await _execute(db, "SELECT * FROM fit_reports WHERE run_id = %s", uuid.UUID(run_id))
     assert report["score"] == 60 and report["recommendation"] == "apply"
     cited = report["requirements"][0]["evidence_ids"]
@@ -317,7 +385,7 @@ async def test_a_run_streams_progress_and_stores_the_fit_report(
     assert cited and owned[0]["n"] == len(cited)  # cites only Alice's own evidence
 
 
-@pytest.mark.parametrize(("answer", "status"), [("no", "cancelled"), ("yes", "completed")])
+@pytest.mark.parametrize(("answer", "status"), [("no", "cancelled"), ("yes", "failed")])
 async def test_knockout_pauses_and_resumes_from_a_fresh_process(
     db: Database, world: dict[str, uuid.UUID], answer: str, status: str
 ) -> None:
@@ -331,7 +399,9 @@ async def test_knockout_pauses_and_resumes_from_a_fresh_process(
     assert asked[0]["message"] == "This is a senior role. Prepare anyway?"
     assert asked[0]["data"]["kind"] == "knockout_confirm"
     assert stream[-1][1]["status"] == "awaiting_input"
-    assert (await run_row(db, run_id))["status"] == "awaiting_input"
+    waiting = await run_row(db, run_id)
+    assert waiting["status"] == "awaiting_input" and waiting["trial_reserved"] is True
+    assert await trials_left(db, world["alice"]) == 1  # held while the question waits
 
     # A brand-new app: new pool, new checkpointer, no memory of the first segment.
     second = FakeLLM()
@@ -347,44 +417,81 @@ async def test_knockout_pauses_and_resumes_from_a_fresh_process(
     assert second.calls == []  # nothing before the gate ran again
     row = await run_row(db, run_id)
     assert row["status"] == status and row["finished_at"] is not None
+    # "No" stops the run; "yes" goes on to the draft, which fails (no resume lines).
+    # Either way the trial comes back.
+    assert row["trial_reserved"] is False and await trials_left(db, world["alice"]) == 2
     (report,) = await _execute(
         db, "SELECT score FROM fit_reports WHERE run_id = %s", uuid.UUID(run_id)
     )
     assert report["score"] <= 40  # the fit report stays, capped by the deal-breaker
 
 
-async def test_one_active_run_per_user_and_stale_runs_expire(
-    db: Database, world: dict[str, uuid.UUID]
-) -> None:
-    stuck = uuid.uuid4()
+async def _insert_run(
+    db: Database,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+    status: str,
+    *,
+    billing: str = "trial",
+    reserved: bool = False,
+) -> uuid.UUID:
+    run_id = uuid.uuid4()
     await _execute(
         db,
         """INSERT INTO runs (id, user_id, job_id, kind, billing, status, thread_id,
                trial_reserved, llm_calls, input_tokens, output_tokens, error_code,
                error_message, started_at, created_at)
-           VALUES (%s, %s, %s, 'application', 'trial', 'running', %s, false, 0, 0, 0, '', '',
-               now(), now())""",
-        stuck,
-        world["alice"],
-        world["job"],
-        str(stuck),
+           VALUES (%s, %s, %s, 'application', %s, %s, %s, %s, 0, 0, 0, '', '', now(), now())""",
+        run_id,
+        user_id,
+        job_id,
+        billing,
+        status,
+        str(run_id),
+        reserved,
     )
+    if reserved:
+        await _execute(
+            db,
+            "UPDATE profiles SET trial_runs_left = trial_runs_left - 1 WHERE user_id = %s",
+            user_id,
+        )
+    return run_id
+
+
+async def test_one_active_run_per_user_and_stale_runs_expire(
+    db: Database, world: dict[str, uuid.UUID]
+) -> None:
+    alice, job = world["alice"], world["job"]
+    stuck = await _insert_run(db, alice, job, "running", reserved=True)
+    unanswered = await _insert_run(db, alice, job, "awaiting_input", reserved=True)
+    assert await trials_left(db, alice) == 0
     llm = FakeLLM({"parse_job": [PARSED], "fit_check": [FIT]})
-    busy = await post(
-        make_app(llm), "/v1/runs", {"job_id": str(world["job"])}, user_headers(world["alice"])
-    )
+    busy = await post(make_app(llm), "/v1/runs", {"job_id": str(job)}, user_headers(alice))
+    assert busy.status_code == 403  # both trials are held
+    assert busy.json()["detail"] == quota.no_trials(2)
+
+    await _execute(db, "UPDATE profiles SET trial_runs_left = 1 WHERE user_id = %s", alice)
+    busy = await post(make_app(llm), "/v1/runs", {"job_id": str(job)}, user_headers(alice))
     assert busy.status_code == 409
     assert "already have a run going" in busy.json()["detail"]
+    assert await trials_left(db, alice) == 1  # the refused insert gave its trial back
 
     await _execute(
         db, "UPDATE runs SET started_at = now() - interval '20 minutes' WHERE id = %s", stuck
     )
-    fresh = await post(
-        make_app(llm), "/v1/runs", {"job_id": str(world["job"])}, user_headers(world["alice"])
+    await _execute(
+        db, "UPDATE runs SET started_at = now() - interval '2 days' WHERE id = %s", unanswered
     )
+    fresh = await post(make_app(llm), "/v1/runs", {"job_id": str(job)}, user_headers(alice))
     assert fresh.status_code == 200
     expired = await run_row(db, str(stuck))
     assert expired["status"] == "failed" and expired["error_code"] == "stale"
+    waited = await run_row(db, str(unanswered))
+    assert waited["status"] == "cancelled" and waited["error_code"] == "unanswered"
+    assert not expired["trial_reserved"] and not waited["trial_reserved"]
+    # 1 + 2 refunds, then the new run reserved one and its failure refunded it.
+    assert await trials_left(db, alice) == 3
 
 
 async def test_other_users_cant_start_or_resume_alices_runs(
@@ -406,24 +513,25 @@ async def test_other_users_cant_start_or_resume_alices_runs(
 async def test_a_failed_run_retries_from_its_checkpoint(
     db: Database, world: dict[str, uuid.UUID]
 ) -> None:
+    carol, job = world["carol"], world["carol_job"]
     llm = FakeLLM({"parse_job": [PARSED], "fit_check": [LLMError()]})
-    response = await post(
-        make_app(llm), "/v1/runs", {"job_id": str(world["job"])}, user_headers(world["alice"])
-    )
+    response = await post(make_app(llm), "/v1/runs", {"job_id": str(job)}, user_headers(carol))
     stream = events(response)
     run_id = stream[0][1]["run_id"]
     assert stream[-1][1] == {"status": "failed", "message": LLMError.message}
     row = await run_row(db, run_id)
     assert row["status"] == "failed" and row["error_message"] == LLMError.message
+    assert await trials_left(db, carol) == 2  # the failure refunded the trial
 
-    retry_llm = FakeLLM({"fit_check": [FIT]})
-    retried = await post(
-        make_app(retry_llm), f"/v1/runs/{run_id}/resume", {}, user_headers(world["alice"])
-    )
-    assert events(retried)[-1][1]["status"] == "completed"
-    assert [task for task, _, _ in retry_llm.calls] == ["fit_check"]  # parsing wasn't redone
+    retry_llm = FakeLLM({"fit_check": [FIT], "draft_resume": [DRAFT], "verify_claims": [VERIFIED]})
+    retried = await post(make_app(retry_llm), f"/v1/runs/{run_id}/resume", {}, user_headers(carol))
+    assert events(retried)[-1][1]["status"] == "awaiting_input"  # the review screen
+    tasks = [task for task, _, _ in retry_llm.calls]
+    assert tasks == ["fit_check", "draft_resume", "verify_claims"]  # parsing wasn't redone
     finished = await run_row(db, run_id)
-    assert finished["status"] == "completed" and finished["error_message"] == ""
+    assert finished["status"] == "awaiting_input" and finished["error_message"] == ""
+    # The retry reserved a trial again, and reaching the review consumed it.
+    assert finished["trial_reserved"] is False and await trials_left(db, carol) == 1
     finished_events = await _execute(
         db, "SELECT type FROM run_events WHERE run_id = %s ORDER BY seq", uuid.UUID(run_id)
     )
@@ -565,3 +673,121 @@ async def test_an_admin_reviews_and_approves_a_one_page_pdf(
     assert email["subject"] == "Backend Engineer application — Test Owner"
     assert why_me["line"] in email["body"] and link in email["body"]
     assert all(d["user_id"] == owner and d["job_id"] == job for d in drafts)
+
+
+async def test_a_new_account_gets_exactly_two_runs(
+    db: Database, world: dict[str, uuid.UUID]
+) -> None:
+    carol, job = world["carol"], world["carol_job"]
+    llm = FakeLLM(
+        {
+            "parse_job": [PARSED],
+            "fit_check": [FIT, FIT],
+            "draft_resume": [DRAFT, DRAFT],
+            "verify_claims": [VERIFIED, VERIFIED],
+        }
+    )
+    for left in (1, 0):
+        response = await post(make_app(llm), "/v1/runs", {"job_id": str(job)}, user_headers(carol))
+        assert events(response)[-1][1]["status"] == "awaiting_input"
+        assert await trials_left(db, carol) == left
+    third = await post(make_app(llm), "/v1/runs", {"job_id": str(job)}, user_headers(carol))
+    assert third.status_code == 403
+    assert third.json()["detail"] == quota.no_trials(2)
+    assert "Add your free Gemini key" in third.json()["detail"]
+
+
+async def test_own_key_runs_use_no_trial_and_are_counted_under_the_user(
+    db: Database, world: dict[str, uuid.UUID]
+) -> None:
+    carol, job = world["carol"], world["carol_job"]
+    await _execute(db, "UPDATE profiles SET trial_runs_left = 0 WHERE user_id = %s", carol)
+    await save_key(db, carol)
+    app = make_app(to_review(), field_encryption_keys=FERNET_KEY)
+    response = await post(app, "/v1/runs", {"job_id": str(job)}, user_headers(carol))
+    assert response.status_code == 200, response.text
+    run = await run_row(db, events(response)[0][1]["run_id"])
+    assert run["billing"] == "own_key" and run["status"] == "awaiting_input"
+    assert run["trial_reserved"] is False and await trials_left(db, carol) == 0
+    (usage,) = await _execute(
+        db,
+        "SELECT sum(requests) AS n FROM llm_usage_daily WHERE key_owner = %s AND model = 'fake'",
+        str(carol),
+    )
+    assert usage["n"] == 4
+    (key,) = await _execute(
+        db, "SELECT last_used_at FROM api_credentials WHERE user_id = %s", carol
+    )
+    assert key["last_used_at"] is not None
+
+
+async def test_a_key_google_refuses_is_marked_and_asked_for_again(
+    db: Database, world: dict[str, uuid.UUID]
+) -> None:
+    carol, job = world["carol"], world["carol_job"]
+    await save_key(db, carol)
+    llm = FakeLLM({"parse_job": [PARSED], "fit_check": [LLMKeyInvalid()]})
+    app = make_app(llm, field_encryption_keys=FERNET_KEY)
+    response = await post(app, "/v1/runs", {"job_id": str(job)}, user_headers(carol))
+    assert events(response)[-1][1] == {"status": "failed", "message": quota.KEY_INVALID}
+    (key,) = await _execute(db, "SELECT status FROM api_credentials WHERE user_id = %s", carol)
+    assert key["status"] == "invalid"
+    assert await trials_left(db, carol) == 2  # no trial was touched
+
+    # The next start stops before any run: no quiet switch to Shortlist's key.
+    again = await post(
+        make_app(to_review(), field_encryption_keys=FERNET_KEY),
+        "/v1/runs",
+        {"job_id": str(job)},
+        user_headers(carol),
+    )
+    assert again.status_code == 403 and again.json()["detail"] == quota.KEY_INVALID
+
+
+async def test_when_todays_budget_is_used_up_trial_runs_wait(
+    db: Database, world: dict[str, uuid.UUID]
+) -> None:
+    carol, job = world["carol"], world["carol_job"]
+    # Fewer calls left than one run needs (10): blocked, with the reset time in IST.
+    app = make_app(to_review(), app_daily_llm_budget=5)
+    blocked = await post(app, "/v1/runs", {"job_id": str(job)}, user_headers(carol))
+    assert blocked.status_code == 429
+    detail = blocked.json()["detail"]
+    assert detail.startswith("Today's free runs are used up. Add your free Gemini key")
+    assert " IST" in detail
+    assert await trials_left(db, carol) == 2
+
+    # Admins are inside the same budget; own-key users aren't.
+    owner = await post(
+        make_app(to_review(), app_daily_llm_budget=5),
+        "/v1/runs",
+        {"job_id": str(world["owner_job"])},
+        user_headers(world["owner"]),
+    )
+    assert owner.status_code == 429
+    await save_key(db, carol)
+    own = await post(
+        make_app(to_review(), app_daily_llm_budget=5, field_encryption_keys=FERNET_KEY),
+        "/v1/runs",
+        {"job_id": str(job)},
+        user_headers(carol),
+    )
+    assert own.status_code == 200
+
+
+async def test_at_most_n_app_key_runs_at_once(db: Database, world: dict[str, uuid.UUID]) -> None:
+    carol, job = world["carol"], world["carol_job"]
+    await _insert_run(db, world["bob"], world["job"], "running", billing="owner")
+    app = make_app(to_review(), app_max_concurrent_runs=1)
+    busy = await post(app, "/v1/runs", {"job_id": str(job)}, user_headers(carol))
+    assert busy.status_code == 429 and busy.json()["detail"] == quota.BUSY
+    assert await trials_left(db, carol) == 2  # nothing reserved
+
+    await save_key(db, carol)  # own-key runs don't share Shortlist's key, so no cap
+    own = await post(
+        make_app(to_review(), app_max_concurrent_runs=1, field_encryption_keys=FERNET_KEY),
+        "/v1/runs",
+        {"job_id": str(job)},
+        user_headers(carol),
+    )
+    assert own.status_code == 200

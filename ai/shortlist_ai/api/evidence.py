@@ -1,7 +1,8 @@
 """Embeddings and hybrid search over a user's evidence (spec 3.4).
 
 Service token only: the web service decides which user is asking. The browser never
-calls these directly.
+calls these directly. Both run on Shortlist's key and are counted in today's usage;
+the budget doesn't block them (evidence must be searchable for any run to work).
 """
 
 from uuid import UUID
@@ -9,6 +10,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
+from .. import quota
 from ..auth import ServicePrincipal
 from ..deps import DB, EmbedderDep
 from ..embed import search as hybrid
@@ -62,9 +64,10 @@ def _ai_error(exc: LLMError) -> HTTPException:
 async def embed(
     body: EmbedRequest, _: ServicePrincipal, db: DB, embedder: EmbedderDep
 ) -> EmbedResponse:
+    metered = quota.MeteredEmbedder(embedder, db, quota.APP)
     try:
         async with db.connection() as conn:
-            count = await embed_pending(conn, embedder, body.user_id, body.evidence_ids)
+            count = await embed_pending(conn, metered, body.user_id, body.evidence_ids)
     except LLMError as exc:
         raise _ai_error(exc) from exc
     return EmbedResponse(embedded=count, model=embedder.model)
@@ -78,7 +81,8 @@ async def search(
     if not all(queries):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Empty query.")
     try:
-        results = await hybrid.search(db, embedder, body.user_id, queries, body.k)
+        metered = quota.MeteredEmbedder(embedder, db, quota.APP)
+        results = await hybrid.search(db, metered, body.user_id, queries, body.k)
     except LLMError as exc:
         raise _ai_error(exc) from exc
     return SearchResponse(results=[[SearchHit(**hit.__dict__) for hit in hits] for hits in results])

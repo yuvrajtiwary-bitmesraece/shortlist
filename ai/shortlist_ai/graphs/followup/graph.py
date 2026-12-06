@@ -8,10 +8,10 @@ Web collects what's due each morning and decides, by its rules, who gets a follo
 first names here, gets the messages back, stores them and notifies the user. Only the
 `draft` node uses AI.
 
-`decide` follows the same rule as tailoring until trials and the daily budget arrive
-(Block 9): the model for staff (ADMIN_EMAILS), the user's follow-up template for
-everyone else. A model error or a message that fails a check also means the template,
-so a follow-up is always ready.
+`decide` takes the endpoint's answer to who pays (spec 3.11): the model on the user's
+own key or within Shortlist's daily budget, otherwise the user's follow-up template. A
+model error or a message that fails a check also means the template, so a follow-up
+is always ready.
 
 No checkpointer: it's one short pass, and asking again writes it again.
 """
@@ -27,7 +27,6 @@ from ...jobs import store as job_store
 from ...jobs.store import JobRow
 from ...llm import LLMClient
 from ...outreach import drafts, followup, people, templates
-from ...runs import store as run_store
 
 
 @dataclass(frozen=True)
@@ -35,7 +34,7 @@ class Deps:
     db: Database
     llm: LLMClient
     web_origin: str
-    admins_only: bool = True
+    use_llm: bool = True  # False: nobody can pay for a model call today
 
 
 @dataclass(frozen=True)
@@ -56,7 +55,6 @@ class State(TypedDict, total=False):
     job: JobRow
     sender: drafts.Sender
     link: str
-    staff: bool
     use_llm: bool
     text: str
     source: str
@@ -67,19 +65,17 @@ class State(TypedDict, total=False):
 def build(deps: Deps) -> StateGraph[State]:
     async def load(state: State) -> State:
         user_id, job_id = UUID(state["user_id"]), UUID(state["job_id"])
-        staff = await run_store.start_check(deps.db, user_id, job_id)
         job = await job_store.job_for_user(deps.db, job_id, user_id)
-        if staff is None or job is None:
+        if job is None:
             raise NotFound
         return {
             "job": job,
-            "staff": staff,
             "sender": await drafts.sender(deps.db, user_id, job_id),
             "link": await people.share_link(deps.db, user_id, job_id, deps.web_origin),
         }
 
     def decide(state: State) -> State:
-        return {"use_llm": not deps.admins_only or bool(state.get("staff"))}
+        return {"use_llm": deps.use_llm}
 
     def route(state: State) -> Literal["draft", "template"]:
         return "draft" if state.get("use_llm") else "template"

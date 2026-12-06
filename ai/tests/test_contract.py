@@ -2,6 +2,7 @@
 web service's migrated schema. CI runs `manage.py migrate` into TEST_DATABASE_URL
 first. EXPLAIN plans a statement without running it, so nothing is written."""
 
+import datetime
 import os
 import uuid
 
@@ -44,16 +45,45 @@ SAMPLE_PARAMS = {
     },
     "PROFILE_FACTS": {"user_id": uuid.uuid4()},
     "RUN_START_CHECK": {"user_id": uuid.uuid4(), "job_id": uuid.uuid4()},
-    "EXPIRE_STALE_RUNS": {"user_id": uuid.uuid4(), "stale_s": 600, "message": "m"},
+    "USER_ACCESS": {"user_id": uuid.uuid4(), "job_id": uuid.uuid4()},
+    "EXPIRE_STALE_RUNS": {
+        "user_id": uuid.uuid4(),
+        "stale_s": 600,
+        "waiting_s": 86400,
+        "message": "m",
+        "waited_message": "w",
+    },
+    "APP_RUN_LOCK": None,
+    "ACTIVE_APP_RUNS": {"stale_s": 600},
+    "RESERVE_TRIAL": {"user_id": uuid.uuid4()},
+    "SETTLE_TRIAL": {"run_id": uuid.uuid4()},
+    "REFUND_TRIAL": {"user_id": uuid.uuid4()},
     "INSERT_RUN": {
         "run_id": uuid.uuid4(),
         "user_id": uuid.uuid4(),
         "job_id": uuid.uuid4(),
         "billing": "trial",
         "thread_id": "t",
+        "trial_reserved": True,
     },
+    "ADD_LLM_USAGE": {
+        "day": datetime.date(2026, 12, 7),
+        "key_owner": "app",
+        "model": "m",
+        "requests": 1,
+        "input_tokens": 10,
+        "output_tokens": 5,
+    },
+    "APP_USAGE_TODAY": {"day": datetime.date(2026, 12, 7)},
+    "MARK_GEMINI_KEY": {"user_id": uuid.uuid4(), "status": "invalid"},
+    "TOUCH_GEMINI_KEY": {"user_id": uuid.uuid4()},
     "RUN_FOR_USER": {"run_id": uuid.uuid4(), "user_id": uuid.uuid4()},
-    "RESTART_RUN": {"run_id": uuid.uuid4(), "user_id": uuid.uuid4(), "from_status": "failed"},
+    "RESTART_RUN": {
+        "run_id": uuid.uuid4(),
+        "user_id": uuid.uuid4(),
+        "from_status": "failed",
+        "reserve": False,
+    },
     "FINISH_SEGMENT": {
         "run_id": uuid.uuid4(),
         "status": "completed",

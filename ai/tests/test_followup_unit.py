@@ -13,9 +13,9 @@ from fastapi.testclient import TestClient
 from shortlist_ai.jobs import store as job_store
 from shortlist_ai.llm import FakeLLM, LLMRateLimited
 from shortlist_ai.outreach import drafts, followup, people, templates
-from shortlist_ai.runs import store as run_store
 
 from .conftest import service_headers
+from .test_outreach_unit import account, stub_quota
 
 JOB = job_store.JobRow(
     uuid.UUID("0193a0b4-7a51-7cc0-8000-000000000004"),
@@ -130,10 +130,8 @@ async def test_without_the_model_it_is_the_template() -> None:
 
 @pytest.fixture
 def stubbed(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    world: dict[str, Any] = {"job": JOB, "staff": True, "sender": SENDER}
-
-    async def start_check(*_args: Any) -> bool | None:
-        return None if world["job"] is None else world["staff"]
+    world: dict[str, Any] = {"job": JOB, "sender": SENDER}
+    stub_quota(monkeypatch, world)
 
     async def job_for_user(*_args: Any) -> Any:
         return world["job"]
@@ -144,7 +142,6 @@ def stubbed(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     async def share_link(*_args: Any) -> str:
         return LINK
 
-    monkeypatch.setattr(run_store, "start_check", start_check)
     monkeypatch.setattr(job_store, "job_for_user", job_for_user)
     monkeypatch.setattr(drafts, "sender", sender)
     monkeypatch.setattr(people, "share_link", share_link)
@@ -168,7 +165,9 @@ def post(client: TestClient, body: dict[str, Any]) -> Any:
     return client.post("/v1/followups/draft", json=body, headers=service_headers())
 
 
-def test_staff_get_the_models_follow_up(client: TestClient, stubbed: dict[str, Any]) -> None:
+def test_the_model_writes_it_while_the_budget_lasts(
+    client: TestClient, stubbed: dict[str, Any]
+) -> None:
     stubbed["llm"].add("followup", {"message": GOOD})
     response = post(client, BODY)
     assert response.status_code == 200
@@ -181,8 +180,17 @@ def test_staff_get_the_models_follow_up(client: TestClient, stubbed: dict[str, A
     assert meera["word_count"] == templates.words(meera["body"]) <= followup.MAX_WORDS
 
 
-def test_everyone_else_gets_their_template(client: TestClient, stubbed: dict[str, Any]) -> None:
-    stubbed["staff"] = False
+@pytest.mark.parametrize(
+    ("who", "left"),
+    [
+        (account(), (0, 800)),  # Shortlist's key: today's budget is used up
+        (account("invalid"), (400, 800)),  # their key stopped working
+    ],
+)
+def test_otherwise_it_is_their_template(
+    client: TestClient, stubbed: dict[str, Any], who: Any, left: tuple[int, int]
+) -> None:
+    stubbed["account"], stubbed["left"] = who, left
     custom = "Hi {first_name}, any news on the {role} role? Thanks, {my_name}"
     stubbed["sender"] = drafts.Sender(name="Asha Verma", templates={"followup": custom})
     data = post(client, BODY).json()
@@ -192,7 +200,9 @@ def test_everyone_else_gets_their_template(client: TestClient, stubbed: dict[str
 
 
 def test_follow_ups_need_the_users_own_job(client: TestClient, stubbed: dict[str, Any]) -> None:
-    stubbed["job"] = None
+    stubbed["account"] = None
+    assert post(client, BODY).status_code == 404
+    stubbed["account"], stubbed["job"] = account(), None  # gone between the two reads
     assert post(client, BODY).status_code == 404
 
 

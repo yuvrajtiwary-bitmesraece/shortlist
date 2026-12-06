@@ -92,8 +92,7 @@ LEFT JOIN profiles AS p ON p.user_id = me.id
 
 # --- Runs (spec 3.3, 3.6) ---
 
-# Starting a run: the job must be in the user's inbox. Staff (ADMIN_EMAILS) use
-# owner billing.
+# The job must be in the user's inbox; staff (ADMIN_EMAILS) are told apart.
 RUN_START_CHECK = """
 SELECT u.is_staff
 FROM user_jobs AS uj
@@ -101,13 +100,78 @@ JOIN accounts_user AS u ON u.id = uj.user_id
 WHERE uj.user_id = %(user_id)s AND uj.job_id = %(job_id)s
 """
 
+# Who pays (spec 3.12): staff, trials left and the saved Gemini key (still encrypted).
+# No row if the job isn't in the user's inbox.
+USER_ACCESS = """
+SELECT u.is_staff, p.trial_runs_left, k.ciphertext AS key_ciphertext, k.status AS key_status
+FROM user_jobs AS uj
+JOIN accounts_user AS u ON u.id = uj.user_id
+LEFT JOIN profiles AS p ON p.user_id = u.id
+LEFT JOIN api_credentials AS k ON k.user_id = u.id AND k.provider = 'gemini'
+WHERE uj.user_id = %(user_id)s AND uj.job_id = %(job_id)s
+"""
+
 # A run left "running" by a function that was killed would block the user forever
-# (one active run per user), so old ones are closed before a new one starts.
+# (one active run per user), so old ones are closed before a new one starts. So is a
+# run that waited too long at the deal-breaker question. Either way a reserved trial
+# goes back.
 EXPIRE_STALE_RUNS = """
+WITH old AS (
+    SELECT id, status, trial_reserved
+    FROM runs
+    WHERE user_id = %(user_id)s
+      AND ((status IN ('queued', 'running')
+            AND coalesce(started_at, created_at) < now() - make_interval(secs => %(stale_s)s))
+        OR (status = 'awaiting_input' AND trial_reserved
+            AND coalesce(started_at, created_at) < now() - make_interval(secs => %(waiting_s)s)))
+    FOR UPDATE
+), expired AS (
+    UPDATE runs AS r
+    SET status = CASE WHEN old.status = 'awaiting_input' THEN 'cancelled' ELSE 'failed' END,
+        error_code = CASE WHEN old.status = 'awaiting_input' THEN 'unanswered' ELSE 'stale' END,
+        error_message = CASE WHEN old.status = 'awaiting_input'
+                             THEN %(waited_message)s ELSE %(message)s END,
+        finished_at = now(), trial_reserved = false
+    FROM old
+    WHERE r.id = old.id
+    RETURNING old.trial_reserved AS refunded
+)
+UPDATE profiles
+SET trial_runs_left = trial_runs_left + (SELECT count(*) FROM expired WHERE refunded)
+WHERE user_id = %(user_id)s AND EXISTS (SELECT 1 FROM expired WHERE refunded)
+"""
+
+# The concurrency cap on Shortlist's key (APP_MAX_CONCURRENT_RUNS): one lock for every
+# app-key start, held until the transaction ends, so two starts can't both see room.
+APP_RUN_LOCK = "SELECT pg_advisory_xact_lock(hashtext('shortlist.app_runs'))"
+
+ACTIVE_APP_RUNS = """
+SELECT count(*) AS n
+FROM runs
+WHERE billing IN ('trial', 'owner') AND status IN ('queued', 'running')
+  AND coalesce(started_at, created_at) > now() - make_interval(secs => %(stale_s)s)
+"""
+
+# Reserve one trial (spec 3.12). No row: none left.
+RESERVE_TRIAL = """
+UPDATE profiles
+SET trial_runs_left = trial_runs_left - 1
+WHERE user_id = %(user_id)s AND trial_runs_left > 0
+RETURNING trial_runs_left
+"""
+
+# Consume or refund: the reservation ends exactly once. A row: it was still reserved.
+SETTLE_TRIAL = """
 UPDATE runs
-SET status = 'failed', error_code = 'stale', error_message = %(message)s, finished_at = now()
-WHERE user_id = %(user_id)s AND status IN ('queued', 'running')
-  AND coalesce(started_at, created_at) < now() - make_interval(secs => %(stale_s)s)
+SET trial_reserved = false
+WHERE id = %(run_id)s AND trial_reserved
+RETURNING user_id
+"""
+
+REFUND_TRIAL = """
+UPDATE profiles
+SET trial_runs_left = trial_runs_left + 1
+WHERE user_id = %(user_id)s
 """
 
 INSERT_RUN = """
@@ -115,7 +179,40 @@ INSERT INTO runs (id, user_id, job_id, kind, billing, status, thread_id, trial_r
                   llm_calls, input_tokens, output_tokens, error_code, error_message,
                   started_at, created_at)
 VALUES (%(run_id)s, %(user_id)s, %(job_id)s, 'application', %(billing)s, 'running',
-        %(thread_id)s, false, 0, 0, 0, '', '', now(), now())
+        %(thread_id)s, %(trial_reserved)s, 0, 0, 0, '', '', now(), now())
+"""
+
+# --- AI usage and the user's own key (spec 3.12) ---
+
+# Requests per Pacific day, key owner ("app" or a user id) and model.
+ADD_LLM_USAGE = """
+INSERT INTO llm_usage_daily (pacific_date, key_owner, model, requests, input_tokens,
+                             output_tokens)
+VALUES (%(day)s, %(key_owner)s, %(model)s, %(requests)s, %(input_tokens)s, %(output_tokens)s)
+ON CONFLICT (pacific_date, key_owner, model) DO UPDATE
+SET requests = llm_usage_daily.requests + EXCLUDED.requests,
+    input_tokens = llm_usage_daily.input_tokens + EXCLUDED.input_tokens,
+    output_tokens = llm_usage_daily.output_tokens + EXCLUDED.output_tokens
+"""
+
+# Shortlist's key today. Embedding models have "embedding" in their name.
+APP_USAGE_TODAY = """
+SELECT coalesce(sum(requests) FILTER (WHERE strpos(model, 'embedding') = 0), 0) AS llm,
+       coalesce(sum(requests) FILTER (WHERE strpos(model, 'embedding') > 0), 0) AS embed
+FROM llm_usage_daily
+WHERE pacific_date = %(day)s AND key_owner = 'app'
+"""
+
+MARK_GEMINI_KEY = """
+UPDATE api_credentials
+SET status = %(status)s
+WHERE user_id = %(user_id)s AND provider = 'gemini'
+"""
+
+TOUCH_GEMINI_KEY = """
+UPDATE api_credentials
+SET last_used_at = now()
+WHERE user_id = %(user_id)s AND provider = 'gemini'
 """
 
 RUN_FOR_USER = """
@@ -125,10 +222,11 @@ WHERE id = %(run_id)s AND user_id = %(user_id)s
 """
 
 # Resume (awaiting_input) or retry (failed): back to running, if still in that state.
+# A retried trial run holds a trial again (the failure gave it back).
 RESTART_RUN = """
 UPDATE runs
 SET status = 'running', started_at = now(), finished_at = NULL,
-    error_code = '', error_message = ''
+    error_code = '', error_message = '', trial_reserved = trial_reserved OR %(reserve)s
 WHERE id = %(run_id)s AND user_id = %(user_id)s AND status = %(from_status)s
 RETURNING id
 """
@@ -284,8 +382,18 @@ ALL_STATEMENTS = {
     "SAVE_PARSED_JOB": SAVE_PARSED_JOB,
     "PROFILE_FACTS": PROFILE_FACTS,
     "RUN_START_CHECK": RUN_START_CHECK,
+    "USER_ACCESS": USER_ACCESS,
     "EXPIRE_STALE_RUNS": EXPIRE_STALE_RUNS,
+    "APP_RUN_LOCK": APP_RUN_LOCK,
+    "ACTIVE_APP_RUNS": ACTIVE_APP_RUNS,
+    "RESERVE_TRIAL": RESERVE_TRIAL,
+    "SETTLE_TRIAL": SETTLE_TRIAL,
+    "REFUND_TRIAL": REFUND_TRIAL,
     "INSERT_RUN": INSERT_RUN,
+    "ADD_LLM_USAGE": ADD_LLM_USAGE,
+    "APP_USAGE_TODAY": APP_USAGE_TODAY,
+    "MARK_GEMINI_KEY": MARK_GEMINI_KEY,
+    "TOUCH_GEMINI_KEY": TOUCH_GEMINI_KEY,
     "RUN_FOR_USER": RUN_FOR_USER,
     "RESTART_RUN": RESTART_RUN,
     "FINISH_SEGMENT": FINISH_SEGMENT,
