@@ -28,6 +28,8 @@
          data-token-url="{% url 'ai_token' %}"
          data-events-url="{% url 'run_events' '00000000-0000-0000-0000-000000000000' %}"
          data-fit-url="{% url 'job_fit' job.id %}"
+         data-review-url="{% url 'run_review' '00000000-0000-0000-0000-000000000000' %}"
+         data-resume-url="{% url 'job_resume' job.id %}"
          {% if run %}data-run-id="{{ run.id }}" data-run-status="{{ run.status }}"{% endif %}
          data-last-seq="{{ last_seq }}">
       <p class="text-sm text-slate-600">Each requirement is checked against your own evidence. You'll see every step as it happens.</p>
@@ -48,6 +50,8 @@
   {% endif %}
   <div id="fit" class="mt-6" {% if has_report %}hx-get="{% url 'job_fit' job.id %}" hx-trigger="load"{% endif %}></div>
 </section>
+
+<div id="resume">{% include "resumes/_card.html" %}</div>
 
 <details class="card mt-6">
   <summary class="cursor-pointer font-medium">The job post</summary>

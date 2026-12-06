@@ -1,0 +1,67 @@
+{# The resume review (spec 3.6 human_review). run.js reads the choices and sends them. #}
+{% if closed %}
+<p class="text-sm text-slate-600">There's nothing to review right now. Reload the page to see where this run is.</p>
+{% else %}
+<form id="review-form" class="review" aria-labelledby="review-heading" novalidate>
+  <h3 id="review-heading" class="text-lg font-semibold">Review your tailored resume</h3>
+  <p class="mt-1 text-sm font-medium">{{ question.question }}</p>
+  <p class="mt-1 text-xs text-slate-600">Every line comes from your own resume. Where we changed the wording, <del class="diff-del">removed</del> and <ins class="diff-ins">added</ins> words are marked. Under each line is the evidence it rests on.</p>
+  {% if warnings %}
+    <p class="alert-warning mt-3" role="alert">Some of your edits name things your sources don't show. Check the marked lines. To keep them anyway, tick the box at the end.</p>
+  {% endif %}
+
+  {% for section in sections %}
+    <h4 class="mt-6 font-medium">{{ section.title }}</h4>
+    {% for item in section.items %}
+      <div class="mt-3">
+        <p class="text-sm font-medium">{{ item.heading }}</p>
+        {% if item.detail %}<p class="text-xs text-slate-500">{{ item.detail }}</p>{% endif %}
+        <ul class="mt-2 space-y-3">
+          {% for b in item.bullets %}
+            <li class="review-bullet" data-bullet-id="{{ b.id }}">
+              <fieldset>
+                <legend class="sr-only">Line {{ forloop.counter }} under {{ item.heading }}</legend>
+                <p class="text-sm">
+                  {% if b.changed %}<span class="pill pill-info mr-1">Reworded</span>{% endif %}
+                  {% if b.diff %}{% for seg in b.diff %}{% if seg.op == "del" %}<del class="diff-del">{{ seg.text }}</del>{% elif seg.op == "ins" %}<ins class="diff-ins">{{ seg.text }}</ins>{% else %}{{ seg.text }}{% endif %} {% endfor %}{% else %}{{ b.text }}{% endif %}
+                </p>
+                {% if b.note %}<p class="mt-1 text-xs text-slate-600">{{ b.note }}</p>{% endif %}
+                {% if b.warnings %}<p class="mt-1 text-xs font-medium text-amber-800">Not found in your sources: {{ b.warnings|join:" " }}</p>{% endif %}
+                {% if b.evidence %}
+                  <ul class="mt-2 flex flex-wrap gap-2" aria-label="Evidence for this line">
+                    {% for e in b.evidence %}<li class="chip" title="{{ e.source_ref }}">{{ e.text|truncatechars:160 }}</li>{% endfor %}
+                  </ul>
+                {% endif %}
+                <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                  <label class="inline-flex items-center gap-1.5"><input type="radio" name="decision-{{ b.id }}" value="keep" {% if b.action == "keep" %}checked{% endif %}> Keep{% if b.changed %} the new wording{% endif %}</label>
+                  {% if b.changed %}<label class="inline-flex items-center gap-1.5"><input type="radio" name="decision-{{ b.id }}" value="original" {% if b.action == "original" %}checked{% endif %}> Use my original</label>{% endif %}
+                  <label class="inline-flex items-center gap-1.5"><input type="radio" name="decision-{{ b.id }}" value="edit" {% if b.action == "edit" %}checked{% endif %}> Edit</label>
+                  <label class="inline-flex items-center gap-1.5"><input type="radio" name="decision-{{ b.id }}" value="remove" {% if b.action == "remove" %}checked{% endif %}> Remove</label>
+                </div>
+                <label class="review-edit mt-2 block">
+                  <span class="text-xs text-slate-600">Your wording (at most 300 characters)</span>
+                  <textarea name="text-{{ b.id }}" maxlength="300" rows="2" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">{{ b.edit_text }}</textarea>
+                </label>
+                {% if b.changed %}<p class="mt-1 text-xs text-slate-500">Your original: {{ b.original_text }}</p>{% endif %}
+              </fieldset>
+            </li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endfor %}
+  {% endfor %}
+
+  {% if skills %}<p class="mt-6 text-sm"><span class="font-medium">Skills:</span> {{ skills|join:", " }}</p>{% endif %}
+  <p class="mt-2 text-xs text-slate-500">Education and achievements come from your profile as they are.</p>
+
+  {% if warnings %}
+    <label class="mt-4 flex items-start gap-2 text-sm">
+      <input type="checkbox" name="confirm_unproven" value="1" class="mt-0.5">
+      <span>I've checked these lines. Keep my edits even though my sources don't show them.</span>
+    </label>
+  {% endif %}
+  <div class="mt-4 flex flex-wrap gap-2">
+    <button type="button" class="btn btn-primary" data-action="approve">Approve and make the PDF</button>
+  </div>
+</form>
+{% endif %}
