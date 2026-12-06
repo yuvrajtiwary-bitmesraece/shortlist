@@ -5,8 +5,28 @@
 // Authorization header). If the stream breaks while a run exists, the page falls back
 // to HTMX polling of /runs/<id>/events every 1.5 s, which reads run_events from the
 // database. Text from the server is only ever set with textContent.
+//
+// When the run pauses for the resume review, the review screen is an HTMX partial
+// (/runs/<id>/review); Approve sends the choices back to the AI service.
 (() => {
   "use strict";
+
+  // The resume card's Copy button (the card is outside #run).
+  document.addEventListener("click", async (event) => {
+    const button = event.target.closest('button[data-action="copy-link"]');
+    if (!button) return;
+    const input = document.getElementById(button.dataset.target);
+    const status = button.closest("section")?.querySelector("[data-copy-status]");
+    if (!input) return;
+    try {
+      await navigator.clipboard.writeText(input.value);
+      if (status) status.textContent = "Copied.";
+    } catch {
+      input.select();
+      if (status) status.textContent = "Press Ctrl+C to copy.";
+    }
+  });
+
   const root = document.getElementById("run");
   if (!root) return;
 
@@ -23,7 +43,9 @@
     token: null,
     tokenExpires: 0,
     busy: false,
+    reviewing: false,
   };
+  const MAX_EDIT_CHARS = 300;
 
   class RunError extends Error {
     constructor(message, status = 0) {
@@ -82,7 +104,43 @@
     return button;
   }
 
+  function loadReview() {
+    if (!window.htmx || !state.runId) return;
+    const url = root.dataset.reviewUrl.replace(PLACEHOLDER_ID, state.runId);
+    window.htmx.ajax("GET", url, { target: "#question", swap: "innerHTML" });
+  }
+
+  function reviewAnswer() {
+    const form = document.getElementById("review-form");
+    const decisions = {};
+    if (!form) return { decisions, confirm_unproven: false };
+    for (const item of form.querySelectorAll("[data-bullet-id]")) {
+      const checked = item.querySelector('input[type="radio"]:checked');
+      const action = checked ? checked.value : "keep";
+      if (action === "keep") continue;
+      const decision = { action };
+      if (action === "edit") {
+        const text = (item.querySelector("textarea")?.value || "").trim();
+        if (!text) continue; // nothing typed: the line stays as it is
+        decision.text = text.slice(0, MAX_EDIT_CHARS);
+      }
+      decisions[item.dataset.bulletId] = decision;
+    }
+    const confirm = form.querySelector('input[name="confirm_unproven"]');
+    return { decisions, confirm_unproven: Boolean(confirm && confirm.checked) };
+  }
+
+  function refreshResume() {
+    if (window.htmx && root.dataset.resumeUrl && document.getElementById("resume")) {
+      window.htmx.ajax("GET", root.dataset.resumeUrl, { target: "#resume", swap: "innerHTML" });
+    }
+  }
+
   function showQuestion(payload) {
+    if (payload.kind === "review") {
+      loadReview();
+      return;
+    }
     const box = document.createElement("div");
     box.className = "alert-warning";
     box.setAttribute("role", "group");
@@ -143,6 +201,7 @@
     startButton.textContent = "Check again";
     retryButton.hidden = status !== "failed";
     loadFit();
+    if (status === "completed") refreshResume();
   }
 
   function startPolling() {
@@ -201,6 +260,7 @@
   async function stream(path, body) {
     clearError();
     setBusy(true);
+    state.reviewing = Boolean(body && body.review);
     let ended = false;
     try {
       const response = await fetch(root.dataset.aiUrl + path, {
@@ -243,6 +303,7 @@
         setBusy(false);
         retryButton.hidden = root.dataset.runStatus !== "failed";
         showError(error.message);
+        if (state.reviewing) loadReview(); // put the review back so nothing is lost
       } else if (state.runId) {
         startPolling(); // the run exists: follow it from the database
       } else {
@@ -269,6 +330,10 @@
     } else if (action === "decide" && state.runId) {
       questionBox.replaceChildren();
       stream(`/v1/runs/${state.runId}/resume`, { decision: button.dataset.decision });
+    } else if (action === "approve" && state.runId) {
+      const review = reviewAnswer();
+      questionBox.replaceChildren();
+      stream(`/v1/runs/${state.runId}/resume`, { review });
     } else if (action === "retry" && state.runId) {
       stream(`/v1/runs/${state.runId}/resume`, {});
     }

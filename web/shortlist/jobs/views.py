@@ -18,6 +18,8 @@ from django_htmx.http import HttpResponseClientRedirect
 
 from shortlist.accounts.models import User
 from shortlist.profiles.models import EvidenceItem
+from shortlist.resumes.views import card_context as resume_card_context
+from shortlist.resumes.views import latest_approved
 from shortlist.runs.models import FitReport, Run
 
 from . import services
@@ -114,6 +116,7 @@ def detail(request: HttpRequest, job_id: UUID) -> HttpResponse:
         "has_report": bool(run and hasattr(run, "fit_report")),
         "profile_ready": EvidenceItem.objects.filter(user=user, archived_at__isnull=True).exists(),
         "ai_url": settings.AI_BASE_URL,
+        **resume_card_context(request, latest_approved(user, job_id)),
     }
     return render(request, "jobs/detail.html", context)
 

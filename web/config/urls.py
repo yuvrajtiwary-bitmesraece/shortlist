@@ -4,6 +4,7 @@ from django.urls import include, path
 
 from shortlist.common.views import home
 from shortlist.ops.views import healthz
+from shortlist.resumes import views as resumes
 from shortlist.runs.views import ai_token, run_events
 
 # The admin has no password form: it sends people to Google sign-in, and only
@@ -18,7 +19,12 @@ urlpatterns = [
     path("ai/token", ai_token, name="ai_token"),
     path("onboarding/", include("shortlist.profiles.urls")),
     path("jobs/", include("shortlist.jobs.urls")),
+    path("jobs/<uuid:job_id>/resume", resumes.card, name="job_resume"),
     path("runs/<uuid:run_id>/events", run_events, name="run_events"),
+    path("runs/<uuid:run_id>/review", resumes.review, name="run_review"),
+    path("resumes/<uuid:version_id>/pdf", resumes.download, name="resume_pdf"),
+    path("resumes/<uuid:version_id>/revoke", resumes.revoke, name="resume_revoke"),
+    path("r/<str:token>", resumes.shared, name="shared_resume"),
     path("accounts/", include("allauth.urls")),
     path("admin/", admin.site.urls),
 ]
