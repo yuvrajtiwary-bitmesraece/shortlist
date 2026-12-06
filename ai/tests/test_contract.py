@@ -119,6 +119,7 @@ SAMPLE_PARAMS = {
         "meta": Jsonb({}),
     },
     "LATEST_SHARE_LINK": {"user_id": uuid.uuid4(), "job_id": uuid.uuid4()},
+    "LATEST_WHY_ME": {"user_id": uuid.uuid4(), "job_id": uuid.uuid4()},
 }
 
 

@@ -1,6 +1,6 @@
-"""Outreach (spec 3.8, 3.9): template filling and trimming, the "why me" line,
-application answers, notes for named people, and their endpoints. No database: data
-access is stubbed."""
+"""Outreach (spec 3.8, 3.9, 3.10): template filling and trimming, the "why me" line,
+application answers, messages for named people (notes and cold emails), and their
+endpoints. No database: data access is stubbed."""
 
 import json
 import uuid
@@ -237,6 +237,8 @@ def test_compose_builds_three_drafts() -> None:
     assert "Job ID" not in referral["body"] and referral["body"].endswith(LINK)
     assert email["kind"] == "cold_email" and "I built Django REST APIs." in email["body"]
     assert email["meta"]["why_me_evidence_ids"] == ["e-uuid"] and email["meta"]["why_me"]
+    # Kept, so an email to a named person reuses it without the model.
+    assert email["meta"]["why_me_line"] == "I built Django REST APIs."
     assert "GitHub" not in email["body"]
 
 
@@ -564,6 +566,53 @@ def test_each_person_gets_their_own_name_in_both_messages() -> None:
     assert second["connection_note"]["body"] == job_note.body
 
 
+def test_only_the_messages_asked_for_are_written() -> None:
+    meera = uuid.uuid4()
+    (only_email,) = people.write(
+        SENDER, JOB, LINK, [people.Person(meera, "Meera", ("cold_email",))]
+    )
+    assert set(only_email) == {"id", "cold_email"}
+    (default,) = people.write(SENDER, JOB, LINK, [people.Person(meera, "Meera")])
+    assert set(default) == {"id", "connection_note", "referral_request"}
+
+
+def test_a_cold_email_to_a_named_person() -> None:
+    line = "I built Django REST APIs for 2,000 merchants."
+    (out,) = people.write(
+        SENDER,
+        JOB,
+        LINK,
+        [people.Person(uuid.uuid4(), "Priya", ("cold_email",))],
+        why_me_line=line,
+    )
+    email = out["cold_email"]
+    assert email["subject"] == "Backend Engineer application — Asha Verma"
+    lines = email["body"].splitlines()
+    assert lines[:3] == [
+        "Hi Priya,",
+        "",
+        "I've applied for the Backend Engineer role at Acme. " + line,
+    ]
+    assert line in email["body"] and LINK in email["body"] and email["why_me"]
+    assert email["word_count"] <= email["max_words"] == 120
+    # The same email the job's own card has, with the name instead of "there".
+    job_email = templates.cold_email(
+        DEFAULTS["cold_email_subject"],
+        DEFAULTS["cold_email_body"],
+        drafts.given(SENDER, {"company": "Acme", "title": "Backend Engineer", "location": "Pune"},
+                     {"job_id": "R-1234"}, LINK, why_me_line=line),
+    )  # fmt: skip
+    assert email["body"] == job_email.body.replace("Hi there,", "Hi Priya,", 1)
+
+
+def test_without_a_kept_line_the_email_goes_without_one() -> None:
+    (out,) = people.write(SENDER, JOB, LINK, [people.Person(uuid.uuid4(), "", ("cold_email",))])
+    email = out["cold_email"]
+    assert email["body"].startswith("Hi there,") and not email["why_me"]
+    # Nothing is left dangling where the line would go.
+    assert "I've applied for the Backend Engineer role at Acme." in email["body"].splitlines()
+
+
 def test_a_long_name_still_fits_the_note() -> None:
     long_brief = drafts.Sender(name="Asha Verma", brief="Built things " * 30)
     (out,) = people.write(long_brief, JOB, LINK, [people.Person(uuid.uuid4(), "Bartholomew")])
@@ -590,6 +639,17 @@ class _DB:
     @asynccontextmanager
     async def connection(self) -> AsyncIterator[_Rows]:
         yield _Rows(self.row)
+
+
+@pytest.mark.parametrize(
+    ("row", "line"),
+    [({"why_me_line": "I built Django REST APIs."}, "I built Django REST APIs."),
+     ({"why_me_line": None}, ""),
+     (None, "")],
+)  # fmt: skip
+async def test_the_jobs_why_me_line_is_reused(row: dict[str, Any] | None, line: str) -> None:
+    db: Any = _DB(row)
+    assert await people.why_me(db, uuid.uuid4(), uuid.uuid4()) == line
 
 
 @pytest.mark.parametrize(
@@ -626,7 +686,13 @@ def notes_stubbed(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> dict[str, An
 
     monkeypatch.setattr(job_store, "job_for_user", job_for_user)
     monkeypatch.setattr(drafts, "sender", sender)
+
+    async def why_me_line(*_args: Any) -> str:
+        world["why_me_asked"] = True
+        return "I built Django REST APIs."
+
     monkeypatch.setattr(people, "share_link", share_link)
+    monkeypatch.setattr(people, "why_me", why_me_line)
     app.state.db = object()
     world["llm"] = app.state.llm = FakeLLM()
     return world
@@ -654,6 +720,37 @@ def test_people_notes_endpoint(client: TestClient, notes_stubbed: dict[str, Any]
     assert note["connection_note"]["body"].startswith("Hi Meera,")
     assert LINK in note["referral_request"]["body"]
     assert notes_stubbed["llm"].calls == []  # templates only, no model
+    assert "cold_email" not in note and "why_me_asked" not in notes_stubbed
+
+
+def test_people_emails_endpoint(client: TestClient, notes_stubbed: dict[str, Any]) -> None:
+    body = {
+        **PEOPLE_BODY,
+        "people": [
+            {"id": "0193a0b4-7a51-7cc0-8000-0000000000a1", "first_name": "Meera",
+             "kinds": ["connection_note", "referral_request", "cold_email"]},
+            {"id": "0193a0b4-7a51-7cc0-8000-0000000000a2", "first_name": "Priya",
+             "kinds": ["cold_email", "cold_email"]},
+        ],
+    }  # fmt: skip
+    response = client.post("/v1/outreach/people", json=body, headers=service_headers())
+    assert response.status_code == 200
+    meera, priya = response.json()["notes"]
+    assert set(meera) == {"id", "connection_note", "referral_request", "cold_email"}
+    assert set(priya) == {"id", "cold_email"}
+    assert priya["cold_email"]["body"].startswith("Hi Priya,")
+    assert "I built Django REST APIs." in priya["cold_email"]["body"]
+    assert notes_stubbed["llm"].calls == []  # the line is reused, not written again
+
+
+@pytest.mark.parametrize("kinds", [[], ["followup"], ["cold_email"] * 4])
+def test_people_endpoint_refuses_unknown_kinds(
+    client: TestClient, notes_stubbed: dict[str, Any], kinds: list[str]
+) -> None:
+    body = {**PEOPLE_BODY, "people": [{"id": str(uuid.uuid4()), "kinds": kinds}]}
+    assert (
+        client.post("/v1/outreach/people", json=body, headers=service_headers()).status_code == 422
+    )
 
 
 def test_people_notes_need_the_users_own_job(

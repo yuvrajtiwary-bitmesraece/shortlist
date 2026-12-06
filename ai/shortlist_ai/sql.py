@@ -254,6 +254,20 @@ ORDER BY approved_at DESC NULLS LAST, created_at DESC
 LIMIT 1
 """
 
+# The "why me" line of the latest approved resume's cold email, so an email to a named
+# person reuses it instead of asking the model again (spec 3.10). Drafts written before
+# Block 7 don't have it stored.
+LATEST_WHY_ME = """
+SELECT d.meta ->> 'why_me_line' AS why_me_line
+FROM resume_versions v
+JOIN outreach_drafts d
+  ON d.run_id = v.run_id AND d.user_id = v.user_id AND d.kind = 'cold_email'
+ AND d.candidate_id IS NULL
+WHERE v.user_id = %(user_id)s AND v.job_id = %(job_id)s AND v.status = 'approved'
+ORDER BY v.approved_at DESC NULLS LAST, v.created_at DESC
+LIMIT 1
+"""
+
 INSERT_OUTREACH_DRAFT = """
 INSERT INTO outreach_drafts (id, user_id, job_id, run_id, kind, candidate_id, subject, body,
                              char_count, meta, created_at, updated_at)
@@ -291,4 +305,5 @@ ALL_STATEMENTS = {
     "DELETE_RUN_DRAFTS": DELETE_RUN_DRAFTS,
     "INSERT_OUTREACH_DRAFT": INSERT_OUTREACH_DRAFT,
     "LATEST_SHARE_LINK": LATEST_SHARE_LINK,
+    "LATEST_WHY_ME": LATEST_WHY_ME,
 }

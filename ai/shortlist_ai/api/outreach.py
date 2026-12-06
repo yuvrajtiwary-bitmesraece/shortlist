@@ -1,9 +1,10 @@
-"""Messages for named people (spec 3.9). Called by the web service only (service token).
+"""Messages for named people (spec 3.9, 3.10). Called by the web service only (service
+token).
 
 Templates only, no model, so it isn't limited to test accounts the way tailoring is.
 """
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -17,10 +18,17 @@ from ..settings import Settings, get_settings
 
 router = APIRouter()
 
+Kind = Literal["connection_note", "referral_request", "cold_email"]
+
+
+def _note_kinds() -> list[Kind]:
+    return ["connection_note", "referral_request"]  # people.NOTE_KINDS
+
 
 class PersonIn(BaseModel):
     id: UUID
     first_name: str = Field(default="", max_length=200)
+    kinds: list[Kind] = Field(default_factory=_note_kinds, min_length=1, max_length=3)
 
 
 class PeopleRequest(BaseModel):
@@ -39,5 +47,5 @@ async def people_notes(
     job = await job_store.job_for_user(db, body.job_id, body.user_id)
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "We couldn't find that job.")
-    found = [people.Person(p.id, p.first_name) for p in body.people]
+    found = [people.Person(p.id, p.first_name, tuple(dict.fromkeys(p.kinds))) for p in body.people]
     return {"notes": await people.notes(db, body.user_id, job, found, settings.web_origin)}
