@@ -166,3 +166,75 @@ One entry per build block: what was built, why, the alternatives, what breaks fi
    With gemini-embedding-2, a list of plain strings is treated as one multi-part input and comes back as **one** aggregated vector. Every bullet would get the same embedding, and search would silently return garbage. Each text therefore goes in its own `Content`. The embedder also refuses any reply whose vector count doesn't match the input count, and a unit test pins the request shape. The same verification turned up two other surprises:
    - the model has no `task_type`; it uses query/document text prefixes instead;
    - the SDK's retries ignore the server's retry delay.
+
+## Block 3: jobs, parsing, deal-breakers and the fit check agent (2026-12-06)
+
+### What was built
+
+- **Adding a job (web):** pasted text (≤ 12,000 characters) or a link.
+  - Greenhouse, Lever and Ashby links go through their public JSON APIs.
+  - Other links are fetched by an SSRF-safe client: HTTPS on port 443 only; every DNS answer must be public; the connection is pinned to the checked IP; at most 2 redirects, each re-checked; 8 s and 2 MB caps.
+  - LinkedIn and Naukri links are never fetched: the user is asked to paste the text.
+  - The same text pasted twice by one user is one job (a SHA-256 of the tidied text, unique per owner).
+- **Parsing (ai):** `POST /v1/jobs/parse` asks Gemini for EarlyBird's fields (seniority, role category, must-haves ≤ 12, nice-to-haves ≤ 8, …). The parse is cached on the job. The same call returns this user's deal-breakers, worked out in code from their profile: years, seniority, onsite city, degree. The job page loads it with HTMX after the page renders. A new parse counts against 10 per user per day; a failed one doesn't.
+- **The agent, part 1 (ai, LangGraph):** `load_context → parse_job (only if needed) → retrieve_evidence → fit_check → knockout_gate`.
+  - `retrieve_evidence` embeds every requirement in one batch and runs the hybrid searches concurrently.
+  - `fit_check` gets the requirements and short evidence ids (`e1`, `e2`, …). Code maps the ids back, drops unknown ones, turns uncited "proven" into "missing", and computes the score: must proven 1, partial 0.5, nice-to-haves at half weight, and a `block` deal-breaker caps it at 40.
+  - `knockout_gate` pauses with `interrupt()` and resumes with `Command(resume=…)` in a new request, from the Postgres checkpoint.
+- **Runs:** `runs`, `run_events` and `fit_reports` tables (Django owns them; the AI service writes them).
+  - A partial unique index allows one `queued`/`running` run per user.
+  - `POST /v1/runs` and `/v1/runs/{id}/resume` stream SSE: a `run` event first, then every timeline event (the SSE id is the event's `seq`), then `end`. A keep-alive comment goes out every 10 s.
+  - Timeouts: 45 s per LLM call, 150 s per segment.
+  - A failed run retries from its last checkpoint.
+- **Job page (web):** `run.js` gets a 10-minute token, streams with `fetch` + `TextDecoderStream`, and renders the timeline, the question and errors (text only, never HTML). If streaming fails, it switches to HTMX polling of `/runs/<id>/events?after=<seq>`. The polling reply appends to the timeline and re-arms the poller with out-of-band swaps, and stops it with an `HX-Trigger` event. The fit report is a server-rendered partial: each requirement shows its status and the evidence it cites.
+- **Deploy:** the ai build hook runs `python -m shortlist_ai.setup_db` (checkpoint tables, then revoke Supabase's API roles on them). `--check` round-trips a checkpoint through the transaction pooler.
+
+### Why this design
+
+- **Code decides; the model only marks.** The model says proven/partial/missing and cites ids. Code owns the score, the cap, the deal-breakers and the id validation. A model can't inflate a score, and it can't cite evidence that isn't in this user's search results.
+- **Parse once, judge per user.** A job's requirements don't depend on who reads them, so the parse is cached on the job (EarlyBird jobs will be shared). Deal-breakers depend on the user's profile, so they're computed fresh on every call, in code, at no LLM cost.
+- **Write the fit report before the gate.** On resume, LangGraph re-runs the interrupted node from its start. Anything with side effects belongs in the node before `interrupt()`. Saving the report in `fit_check` means a "No" (or a dropped connection at the question) still leaves the report on the page.
+- **Every event goes to the database first, then the stream.** The SSE stream is a convenience. `run_events` is the record, so a reload, a dropped stream or a background run all show the same timeline through polling.
+- **The browser talks to the AI service directly** with a short-lived JWT. The web function isn't tied up proxying a stream for up to 150 s, and the AI service checks the token's user against the run's owner on every call.
+- **Pin the IP, not just the check.** Checking a hostname and then letting the HTTP client resolve it again is a time-of-check/time-of-use gap (DNS rebinding). The custom network backend connects to the address that passed the check, and TLS still verifies the hostname.
+
+### Alternatives considered
+
+- **Proxying the SSE stream through Django:** one origin, no CORS, but a web function is held for the whole segment, and Django's sync views don't stream well on serverless.
+- **`EventSource`:** simpler on the client, but it can't send `POST` or an `Authorization` header, so the token would go in the URL (and into logs).
+- **Celery or a queue for interactive runs:** more infrastructure for a run that is short and user-attended. Background runs (Block 10) will use QStash.
+- **LangGraph's `from_conn_string` checkpointer:** it prepares every statement (`prepare_threshold=0`), which Supabase's transaction pooler can't hold. The saver uses the service's own pool instead.
+- **An LLM-computed score:** not reproducible, not explainable, and easy to talk up. The formula is four lines and is shown on the page.
+- **Readability-style extraction for ATS HTML:** the API already returns only job text, so a small lxml converter that keeps bullets is more faithful.
+
+### What breaks first
+
+- **10× users:**
+  - Gemini's per-minute limit during busy minutes: each new job is 1 parse call and each run is 1 fit call (plus 1 embedding call). The retry-then-fallback policy absorbs short bursts.
+  - Until Block 9 there's no app-wide daily budget and no trial accounting, so a few heavy users can use up the free daily quota. Block 9's budget table and the 2-run trial close that.
+- **100× users:**
+  - **Concurrent runs:** each active stream holds a Vercel function and a database connection for up to 150 s. The pool and Supabase's connection limit (the transaction pooler helps) come before CPU. `APP_MAX_CONCURRENT_RUNS` (Block 9) caps it.
+  - **Checkpoint tables grow** with every run (several checkpoints per run, with blobs). They need a retention job that deletes threads of finished runs after some days.
+  - **`run_events` polling** at 1.5 s per open tab is cheap per request but adds up. It's only a fallback; if it became common, a longer interval or an ETag/`after` short-circuit would come first.
+
+### Likely interview questions
+
+1. **How does pause and resume work across serverless invocations?**
+   The graph runs with a Postgres checkpointer and `thread_id = run_id`. When `knockout_gate` calls `interrupt()`, LangGraph saves the state (with `durability="sync"`, before the stream says "paused") and the segment ends. The run is marked `awaiting_input`, and the question is stored as a `run_events` row. The "Yes" goes to `POST /v1/runs/{id}/resume`, which may land on a different function instance. That instance builds the graph, loads the checkpoint by thread id, and calls `astream(Command(resume="yes"))`. LangGraph re-runs the gate node from its start, and this time `interrupt()` returns "yes". Because of that re-run, the gate does nothing before `interrupt()` except compute the question. CI tests this with a brand-new app instance for the resume.
+
+2. **How do you stop the fit check from claiming evidence the user doesn't have?**
+   The model never sees evidence it could cite wrongly by accident:
+   - it gets only this user's top search results per requirement, under short ids;
+   - code maps ids back and drops any id it didn't hand out;
+   - "proven" or "partial" with no valid citation is turned into "missing" with a note;
+   - the score is computed from those checked marks, and a `block` deal-breaker caps it at 40.
+
+   On the page, every "proven" shows the evidence text it rests on, filtered to the user's own evidence, so the user can see why.
+
+3. **Your server fetches arbitrary URLs. How is that not an SSRF hole?**
+   - Only `https` on port 443, with no `user:pass@`.
+   - Every A/AAAA answer must be globally routable. That blocks private, loopback, link-local (cloud metadata), carrier-grade NAT, multicast, and IPv4 hidden inside IPv6 (mapped, 6to4, Teredo).
+   - The connection goes to the IP that passed the check (a custom httpcore backend), so a DNS answer that changes between check and connect can't redirect it. TLS still verifies the certificate against the hostname.
+   - Redirects are followed by hand, at most two, each re-checked.
+   - There's an 8 s deadline and a byte cap on what's read.
+   - LinkedIn and Naukri are never fetched at all; that's their terms, not a technical limit.
