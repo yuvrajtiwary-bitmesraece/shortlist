@@ -1,7 +1,8 @@
 """Runs end to end against a real Postgres with web's schema and LangGraph's checkpoint
 tables (spec 9): parse once, stream a run, pause at the knockout gate, resume from a
 fresh app (a new process as far as the run can tell), retry a failure from its
-checkpoint, one active run per user, and no access to other users' jobs or runs.
+checkpoint, one active run per user, no access to other users' jobs or runs, and an
+admin's run through the resume review to an approved one-page PDF.
 
 The LLM is scripted (FakeLLM) and embeddings are FakeEmbedder; everything else is real.
 """
@@ -11,6 +12,7 @@ import json
 import os
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -22,6 +24,7 @@ from shortlist_ai.app import create_app
 from shortlist_ai.db import Database
 from shortlist_ai.embed.embedder import FakeEmbedder
 from shortlist_ai.embed.store import embed_pending
+from shortlist_ai.graphs.application.graph import NOT_YET, READY
 from shortlist_ai.llm import FakeLLM, Generation, LLMError, Task
 from shortlist_ai.settings import Settings
 from shortlist_ai.setup_db import setup
@@ -73,15 +76,16 @@ async def _execute(db: Database, statement: str, *params: Any) -> list[dict[str,
         return await cursor.fetchall() if cursor.description else []
 
 
-async def _insert_user(db: Database, years: float = 1) -> uuid.UUID:
+async def _insert_user(db: Database, years: float = 1, staff: bool = False) -> uuid.UUID:
     user_id = uuid.uuid4()
     await _execute(
         db,
         """INSERT INTO accounts_user (id, password, is_superuser, first_name, last_name, email,
                is_staff, is_active, date_joined)
-           VALUES (%s, '', false, '', '', %s, false, true, now())""",
+           VALUES (%s, '', false, '', '', %s, %s, true, now())""",
         user_id,
         f"{user_id}@example.com",
+        staff,
     )
     await _execute(
         db,
@@ -138,13 +142,51 @@ async def _insert_job(db: Database, owner: uuid.UUID) -> uuid.UUID:
     return job_id
 
 
+async def _insert_entry(db: Database, user_id: uuid.UUID) -> None:
+    """One job with the three bullets as its own lines, as a confirmed resume leaves it."""
+    entry_id = uuid.uuid4()
+    await _execute(
+        db,
+        """INSERT INTO profile_entries (id, user_id, kind, org, title, field, location,
+               start_date, end_date, score, tech, url, sort_order, archived_at, created_at)
+           VALUES (%s, %s, 'experience', 'Test Logistics', 'Backend Intern', '', 'Pune',
+               'Jan 2025', 'Jun 2025', '', '{}', '', 0, NULL, now())""",
+        entry_id,
+        user_id,
+    )
+    for i, text in enumerate(BULLETS):
+        await _execute(
+            db,
+            """INSERT INTO evidence_items (id, user_id, entry_id, source, source_ref, text, url,
+                   embedding_model, created_at)
+               VALUES (%s, %s, %s, 'resume_bullet', %s, %s, '', '', %s)""",
+            uuid.uuid4(),
+            user_id,
+            entry_id,
+            f"Experience › Test Logistics › bullet {i + 1}",
+            text,
+            datetime.now(UTC) + timedelta(seconds=i),  # resume order
+        )
+    await _execute(
+        db,
+        """UPDATE profiles SET full_name = 'Test Owner', contact_email = 'owner@example.com',
+               skills = '{Python,Django,PostgreSQL}' WHERE user_id = %s""",
+        user_id,
+    )
+    async with db.connection() as conn:
+        await embed_pending(conn, FakeEmbedder(), user_id)
+
+
 @pytest.fixture
 async def world(db: Database) -> AsyncIterator[dict[str, uuid.UUID]]:
     alice, bob = await _insert_user(db), await _insert_user(db)
+    owner = await _insert_user(db, staff=True)  # in ADMIN_EMAILS: may tailor
     await _insert_evidence(db, alice)
+    await _insert_entry(db, owner)
     job = await _insert_job(db, alice)
-    yield {"alice": alice, "bob": bob, "job": job}
-    users = [alice, bob]
+    owner_job = await _insert_job(db, owner)
+    yield {"alice": alice, "bob": bob, "job": job, "owner": owner, "owner_job": owner_job}
+    users = [alice, bob, owner]
     runs = [
         r["id"] for r in await _execute(db, "SELECT id FROM runs WHERE user_id = ANY(%s)", users)
     ]
@@ -152,11 +194,13 @@ async def world(db: Database) -> AsyncIterator[dict[str, uuid.UUID]]:
     for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
         await _execute(db, f"DELETE FROM {table} WHERE thread_id = ANY(%s)", threads)  # noqa: S608
     await _execute(db, "DELETE FROM run_events WHERE run_id = ANY(%s)", runs)
+    await _execute(db, "DELETE FROM resume_versions WHERE run_id = ANY(%s)", runs)
     await _execute(db, "DELETE FROM fit_reports WHERE run_id = ANY(%s)", runs)
     await _execute(db, "DELETE FROM runs WHERE id = ANY(%s)", runs)
     await _execute(db, "DELETE FROM user_jobs WHERE user_id = ANY(%s)", users)
     await _execute(db, "DELETE FROM jobs WHERE owner_id = ANY(%s)", users)
     await _execute(db, "DELETE FROM evidence_items WHERE user_id = ANY(%s)", users)
+    await _execute(db, "DELETE FROM profile_entries WHERE user_id = ANY(%s)", users)
     await _execute(db, "DELETE FROM profiles WHERE user_id = ANY(%s)", users)
     await _execute(db, "DELETE FROM accounts_user WHERE id = ANY(%s)", users)
 
@@ -249,7 +293,7 @@ async def test_a_run_streams_progress_and_stores_the_fit_report(
     assert stream[0][0] == "run"
     run_id = stream[0][1]["run_id"]
     assert stream[-1] == ("end", {"status": "completed", "message": ""}, None)
-    assert stream[-2][1]["message"] == "Fit check done."
+    assert stream[-2][1]["message"] == NOT_YET  # a trial user: tailoring is admins-only
     stored = await _execute(
         db,
         "SELECT seq, type, message FROM run_events WHERE run_id = %s ORDER BY seq",
@@ -405,3 +449,93 @@ async def test_a_segment_that_runs_too_long_fails_with_try_again(
     assert "took too long" in stream[-1][1]["message"]
     row = await run_row(db, stream[0][1]["run_id"])
     assert row["status"] == "failed" and row["error_code"] == "timeout"
+
+
+class MemoryStorage:
+    def __init__(self) -> None:
+        self.objects: dict[str, tuple[bytes, str]] = {}
+
+    async def put(self, key: str, body: bytes, content_type: str) -> None:
+        self.objects[key] = (body, content_type)
+
+
+DRAFT: dict[str, Any] = {
+    "entries": [
+        {
+            "id": "x1",
+            "bullets": [
+                {
+                    "source": "e2",
+                    "text": "Cut nightly ETL runtime by 35% by batching PostgreSQL upserts",
+                },
+                {"source": "e1", "text": None},
+                {"source": "e3", "text": None},
+            ],
+        }
+    ],
+    "skills": ["Django", "PostgreSQL", "pytest"],
+}
+
+
+async def test_an_admin_reviews_and_approves_a_one_page_pdf(
+    db: Database, world: dict[str, uuid.UUID]
+) -> None:
+    llm = FakeLLM(
+        {
+            "parse_job": [PARSED],
+            "fit_check": [FIT],
+            "draft_resume": [DRAFT],
+            "verify_claims": [{"bullets": [{"id": "b1", "supported": True}]}],
+        }
+    )
+    owner, job = world["owner"], world["owner_job"]
+    response = await post(make_app(llm), "/v1/runs", {"job_id": str(job)}, user_headers(owner))
+    stream = events(response)
+    run_id = stream[0][1]["run_id"]
+    asked = [d for e, d, _ in stream if e == "awaiting_input"]
+    assert asked[0]["data"]["kind"] == "review"
+    assert stream[-1][1]["status"] == "awaiting_input"
+    run = await run_row(db, run_id)
+    assert run["billing"] == "owner" and run["llm_calls"] == 4
+    (draft,) = await _execute(
+        db, "SELECT * FROM resume_versions WHERE run_id = %s", uuid.UUID(run_id)
+    )
+    assert asked[0]["data"]["resume_version_id"] == str(draft["id"])
+    assert draft["status"] == "draft" and draft["user_id"] == owner and draft["job_id"] == job
+    bullets = draft["content"]["sections"][0]["items"][0]["bullets"]
+    assert [(b["id"], b["change"]) for b in bullets] == [
+        ("b1", "edited"),
+        ("b2", "none"),
+        ("b3", "none"),
+    ]
+    assert draft["verification"]["llm_checked"] == 1 and draft["critic"]["passed"] is True
+
+    # A yes/no isn't an answer to the review.
+    wrong = await post(
+        make_app(FakeLLM()), f"/v1/runs/{run_id}/resume", {"decision": "yes"}, user_headers(owner)
+    )
+    assert wrong.status_code == 400 and "review" in wrong.json()["detail"]
+
+    storage = MemoryStorage()
+    app = make_app(FakeLLM())
+    app.state.storage = storage
+    review = {"decisions": {"b3": {"action": "remove"}}, "confirm_unproven": False}
+    resumed = await post(app, f"/v1/runs/{run_id}/resume", {"review": review}, user_headers(owner))
+    stream = events(resumed)
+    assert stream[-1][1]["status"] == "completed"
+    assert stream[-2][1]["message"] == READY
+    (version,) = await _execute(db, "SELECT * FROM resume_versions WHERE id = %s", draft["id"])
+    assert version["status"] == "approved" and version["approved_at"] is not None
+    assert version["pages"] == 1 and len(version["share_token"]) == 22
+    assert version["share_enabled"] is True
+    kept = version["content"]["sections"][0]["items"][0]["bullets"]
+    assert [b["id"] for b in kept] == ["b1", "b2"]
+    key = f"{owner}/{draft['id']}/Test_Owner_Northwind_Labs_Backend_Engineer.pdf"
+    assert version["pdf_path"] == key
+    body, content_type = storage.objects[key]
+    assert body.startswith(b"%PDF-") and content_type == "application/pdf"
+    (user_job,) = await _execute(
+        db, "SELECT status FROM user_jobs WHERE user_id = %s AND job_id = %s", owner, job
+    )
+    assert user_job["status"] == "prepared"
+    assert (await run_row(db, run_id))["status"] == "completed"

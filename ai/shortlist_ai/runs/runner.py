@@ -77,11 +77,16 @@ def sse(event: str, data: dict[str, Any], event_id: int | None = None) -> str:
     return f"{head}event: {event}\ndata: {payload}\n\n"
 
 
-def initial_state(run_id: UUID, user_id: UUID, job_id: UUID) -> dict[str, Any]:
-    return {"run_id": str(run_id), "user_id": str(user_id), "job_id": str(job_id)}
+def initial_state(run_id: UUID, user_id: UUID, job_id: UUID, billing: str) -> dict[str, Any]:
+    return {
+        "run_id": str(run_id),
+        "user_id": str(user_id),
+        "job_id": str(job_id),
+        "billing": billing,
+    }
 
 
-async def create_run(db: Database, user_id: UUID, job_id: UUID) -> UUID:
+async def create_run(db: Database, user_id: UUID, job_id: UUID) -> tuple[UUID, str]:
     is_staff = await store.start_check(db, user_id, job_id)
     if is_staff is None:
         raise RunRejected(404, "We couldn't find that job.")
@@ -95,14 +100,19 @@ async def create_run(db: Database, user_id: UUID, job_id: UUID) -> UUID:
         raise RunRejected(
             409, "You already have a run going. Wait for it to finish, then try again."
         ) from exc
-    return run_id
+    return run_id, billing
 
 
 async def prepare_resume(
-    db: Database, run_id: UUID, user_id: UUID, decision: str | None
+    db: Database,
+    run_id: UUID,
+    user_id: UUID,
+    decision: str | None,
+    review: dict[str, Any] | None = None,
 ) -> tuple[Any, dict[str, Any]]:
-    """What to feed the graph next: the user's answer to an interrupt, or None to retry a
-    failed segment from its last checkpoint. Marks the run running again."""
+    """What to feed the graph next: the user's answer to the pending question (a yes/no
+    for a deal-breaker, review decisions for the resume), or None to retry a failed
+    segment from its last checkpoint. Marks the run running again."""
     from langgraph.types import Command
 
     run = await store.run_for_user(db, run_id, user_id)
@@ -110,9 +120,14 @@ async def prepare_resume(
         raise RunRejected(404, "We couldn't find that run.")
     graph_input: Any
     if run.status == "awaiting_input":
-        if decision is None:
-            raise RunRejected(400, "Choose yes or no.")
-        graph_input = Command(resume=decision)
+        if await store.pending_interrupt(db, run_id) == "review":
+            if review is None:
+                raise RunRejected(400, "Send your review: keep, edit or remove each line.")
+            graph_input = Command(resume=review)
+        else:
+            if decision is None:
+                raise RunRejected(400, "Choose yes or no.")
+            graph_input = Command(resume=decision)
     elif run.status == "failed":
         graph_input = None
     elif run.status in ("queued", "running"):
@@ -127,7 +142,7 @@ async def prepare_resume(
         ) from exc
     if not moved:
         raise RunRejected(409, "This run has moved on. Reload the page.")
-    return graph_input, initial_state(run_id, user_id, run.job_id)
+    return graph_input, initial_state(run_id, user_id, run.job_id, run.billing)
 
 
 async def _execute(
@@ -179,7 +194,8 @@ async def _execute(
             await record("completed", "", STOPPED, {"status": status})
         else:
             status = "completed"
-            await record("completed", "", DONE, {"status": status})
+            done = str(snapshot.values.get("done_message") or DONE)
+            await record("completed", "", done, {"status": status})
         error_code = error_message = ""
     except TimeoutError:
         status, error_code, error_message = "failed", "timeout", TIMED_OUT

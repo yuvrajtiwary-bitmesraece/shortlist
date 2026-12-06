@@ -52,6 +52,20 @@ def test_resume_only_takes_yes_or_no(app: FastAPI, client: TestClient) -> None:
     assert response.status_code == 422
 
 
+def test_resume_rejects_a_malformed_review(app: FastAPI, client: TestClient) -> None:
+    app.state.db = object()  # never reached: the body is rejected first
+    run = "0193a0b4-7a51-7cc0-8000-000000000002"
+    for review in (
+        {"decisions": {"b1": {"action": "rewrite"}}},
+        {"decisions": {"b1": {"action": "edit", "text": "x" * 301}}},
+        {"decisions": {}, "approve": True},
+    ):
+        response = client.post(
+            f"/v1/runs/{run}/resume", json={"review": review}, headers=bearer(make_token())
+        )
+        assert response.status_code == 422, review
+
+
 def test_job_parse_is_for_the_web_service_only(client: TestClient) -> None:
     body = {**JOB, "user_id": "0193a0b4-7a51-7cc0-8000-000000000003"}
     assert client.post("/v1/jobs/parse", json=body, headers=bearer(make_token())).status_code == 403

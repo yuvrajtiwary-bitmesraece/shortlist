@@ -1,0 +1,292 @@
+"""The agent past the knockout gate (spec 3.6 nodes 6-12), with an in-memory checkpointer
+and stubbed data access: who may tailor, the draft → verify → critic loop, the review
+interrupt, unproven edits, the PDF upload and a retry after a failed upload. The
+Postgres version of the happy path is in test_runs_db.py (CI)."""
+
+import hashlib
+import io
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+import pytest
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
+from pypdf import PdfReader
+
+from shortlist_ai.graphs.application import graph as graph_module
+from shortlist_ai.graphs.application.deps import Deps, RunFailure
+from shortlist_ai.llm import FakeLLM, fake_defaults
+from shortlist_ai.resumes import store as resume_store
+from shortlist_ai.resumes.content import items
+from shortlist_ai.settings import Settings
+from shortlist_ai.storage import NOT_CONFIGURED, MissingStorage, Storage, StorageError
+
+from . import resume_data
+from .test_graph_unit import FIT, PARSED, World, drive, world  # noqa: F401
+
+VERSION_ID = uuid.UUID("00000000-0000-7000-8000-0000000000f1")
+
+
+@dataclass
+class Resumes:
+    drafts: list[dict[str, Any]] = field(default_factory=list)
+    approved: list[dict[str, Any]] = field(default_factory=list)
+    prepared: list[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=list)
+
+
+@pytest.fixture
+def resumes(monkeypatch: pytest.MonkeyPatch, world: World) -> Resumes:  # noqa: F811
+    state = Resumes()
+
+    async def material(_db: Any, _user: uuid.UUID) -> dict[str, Any]:
+        return resume_data.material()
+
+    async def header(_db: Any, _user: uuid.UUID) -> resume_store.Header:
+        return resume_data.header()
+
+    async def save_draft(_db: Any, **kwargs: Any) -> uuid.UUID:
+        state.drafts.append(kwargs)
+        return VERSION_ID
+
+    async def approve(_db: Any, **kwargs: Any) -> tuple[uuid.UUID, str]:
+        state.approved.append(kwargs)
+        return VERSION_ID, kwargs["share_token"]
+
+    async def mark_prepared(_db: Any, user_id: uuid.UUID, job_id: uuid.UUID) -> None:
+        state.prepared.append((user_id, job_id))
+
+    monkeypatch.setattr(resume_store, "material", material)
+    monkeypatch.setattr(resume_store, "header", header)
+    monkeypatch.setattr(resume_store, "save_draft", save_draft)
+    monkeypatch.setattr(resume_store, "approve", approve)
+    monkeypatch.setattr(resume_store, "mark_prepared", mark_prepared)
+    return state
+
+
+class MemoryStorage:
+    def __init__(self) -> None:
+        self.objects: dict[str, tuple[bytes, str]] = {}
+
+    async def put(self, key: str, body: bytes, content_type: str) -> None:
+        self.objects[key] = (body, content_type)
+
+
+def compile_graph(
+    llm: FakeLLM,
+    storage: Storage | None = None,
+    settings: Settings | None = None,
+    saver: InMemorySaver | None = None,
+) -> Any:
+    deps = Deps(None, llm, None, storage or MemoryStorage(), settings)  # type: ignore[arg-type]
+    return graph_module.build(deps).compile(checkpointer=saver or InMemorySaver())
+
+
+def start(billing: str = "owner") -> tuple[dict[str, str], Any]:
+    run_id = uuid.uuid4()
+    state = {
+        "run_id": str(run_id),
+        "user_id": str(uuid.uuid4()),
+        "job_id": str(uuid.uuid4()),
+        "billing": billing,
+    }
+    return state, {"configurable": {"thread_id": str(run_id)}}
+
+
+def tasks(llm: FakeLLM) -> list[str]:
+    return [task for task, _, _ in llm.calls]
+
+
+async def test_an_owner_gets_a_reviewed_one_page_pdf(world: World, resumes: Resumes) -> None:  # noqa: F811
+    llm = FakeLLM({"parse_job": [PARSED], "fit_check": [FIT]}, defaults=fake_defaults())
+    storage = MemoryStorage()
+    graph = compile_graph(llm, storage)
+    state, config = start()
+    events, interrupts = await drive(graph, state, config)
+
+    steps = [(e["type"], e["step"]) for e in events][8:]  # after the fit check
+    assert steps == [
+        ("step_started", "draft_resume"),
+        ("step_finished", "draft_resume"),
+        ("step_started", "verify_claims"),
+        ("step_finished", "verify_claims"),
+        ("progress", "critic"),
+        ("step_finished", "prepare_review"),
+    ]
+    assert events[9]["message"] == "Picked 5 lines for this job; reworded 1."
+    assert events[11]["message"] == "Every line is backed by your evidence."
+    (asked,) = interrupts
+    assert asked == {
+        "kind": "review",
+        "step": "human_review",
+        "question": "Check each line, then approve your resume.",
+        "resume_version_id": str(VERSION_ID),
+        "warnings": {},
+        "decisions": {},
+    }
+    (saved,) = resumes.drafts
+    assert saved["run_id"] == uuid.UUID(state["run_id"])
+    assert [b["change"] for i in items(saved["content"], "experience") for b in i["bullets"]] == [
+        "none",
+        "edited",
+        "none",
+    ]
+    assert tasks(llm) == ["parse_job", "fit_check", "draft_resume", "verify_claims"]
+    # Contact details never reach the model.
+    for _, system, user in llm.calls:
+        assert "Asha" not in user and "asha@example.com" not in user and "Asha" not in system
+
+    events, interrupts = await drive(graph, Command(resume={"decisions": {}}), config)
+    assert interrupts == []
+    assert [(e["step"], e["message"]) for e in events] == [
+        ("human_review", "You approved your resume."),
+        ("render_pdf", "Making your one-page PDF…"),
+        ("render_pdf", "Your one-page PDF is ready."),
+    ]
+    key = f"{state['user_id']}/{VERSION_ID}/Asha_Verma_Backend_Engineer.pdf"
+    body, content_type = storage.objects[key]
+    assert content_type == "application/pdf" and len(PdfReader(io.BytesIO(body)).pages) == 1
+    (approved,) = resumes.approved
+    assert approved["pdf_path"] == key and approved["pages"] == 1
+    assert approved["pdf_sha256"] == hashlib.sha256(body).hexdigest()
+    assert len(approved["share_token"]) == 22
+    assert resumes.prepared == [(uuid.UUID(state["user_id"]), uuid.UUID(state["job_id"]))]
+    final = await graph.aget_state(config)
+    assert final.next == () and final.values["done_message"] == graph_module.READY
+    assert tasks(llm) == ["parse_job", "fit_check", "draft_resume", "verify_claims"]
+
+
+async def test_tailoring_is_for_admins_only_while_the_flag_is_on(
+    world: World,  # noqa: F811
+    resumes: Resumes,
+) -> None:
+    llm = FakeLLM({"parse_job": [PARSED], "fit_check": [FIT]}, defaults=fake_defaults())
+    graph = compile_graph(llm)
+    state, config = start(billing="trial")
+    _, interrupts = await drive(graph, state, config)
+    assert interrupts == []
+    final = await graph.aget_state(config)
+    assert final.next == () and final.values["done_message"] == graph_module.NOT_YET
+    assert tasks(llm) == ["parse_job", "fit_check"] and resumes.drafts == []
+
+    # With the flag off, a trial run goes on to the review.
+    llm = FakeLLM({"parse_job": [PARSED], "fit_check": [FIT]}, defaults=fake_defaults())
+    settings = Settings(_env_file=None, ai_jwt_secret="x" * 32, tailoring_admins_only=False)
+    graph = compile_graph(llm, settings=settings)
+    state, config = start(billing="trial")
+    _, interrupts = await drive(graph, state, config)
+    assert [i["kind"] for i in interrupts] == ["review"]
+
+
+def _bad_draft() -> dict[str, Any]:
+    return {
+        "entries": [
+            {
+                "id": "x1",
+                "bullets": [
+                    {"source": "e1"},
+                    {"source": "e2", "text": "Cut ledger API latency by 60% with Kafka"},
+                ],
+            }
+        ],
+        "skills": ["Python"],
+    }
+
+
+async def test_unsupported_lines_are_redrafted_twice_then_reverted(
+    world: World,  # noqa: F811
+    resumes: Resumes,
+) -> None:
+    llm = FakeLLM(
+        {"parse_job": [PARSED], "fit_check": [FIT], "draft_resume": [_bad_draft()] * 3},
+        defaults=fake_defaults(),
+    )
+    graph = compile_graph(llm)
+    state, config = start()
+    events, interrupts = await drive(graph, state, config)
+    # The first draft and two redrafts; the deterministic check catches the claim, so
+    # the model check never runs.
+    assert tasks(llm) == ["parse_job", "fit_check", "draft_resume", "draft_resume", "draft_resume"]
+    redrafts = [e for e in events if e["message"].startswith("Rewriting the lines")]
+    assert len(redrafts) == 2
+    second_prompt = llm.calls[3][2]
+    assert "<feedback>" in second_prompt
+    assert '"60%" isn\'t in the evidence it cites.' in second_prompt
+    assert '"Kafka" isn\'t in the evidence it cites.' in second_prompt
+    assert [i["kind"] for i in interrupts] == ["review"]
+    (saved,) = resumes.drafts
+    _, b2 = items(saved["content"], "experience")[0]["bullets"]
+    assert b2["text"] == b2["original_text"] and b2["change"] == "none"
+    assert b2["note"].startswith('We kept your original line: "60%"')
+
+
+async def test_an_unproven_edit_is_asked_about_before_the_pdf(
+    world: World,  # noqa: F811
+    resumes: Resumes,
+) -> None:
+    llm = FakeLLM({"parse_job": [PARSED], "fit_check": [FIT]}, defaults=fake_defaults())
+    storage = MemoryStorage()
+    graph = compile_graph(llm, storage)
+    state, config = start()
+    await drive(graph, state, config)
+
+    decisions = {
+        "b1": {"action": "edit", "text": "Built Kafka pipelines for 2,000 merchants"},
+        "b4": {"action": "remove"},
+    }
+    events, interrupts = await drive(graph, Command(resume={"decisions": decisions}), config)
+    (asked,) = interrupts
+    assert asked["question"] == "Some of your edits aren't in your sources. Keep them anyway?"
+    assert asked["warnings"] == {"b1": ['"Kafka" isn\'t in the evidence it cites.']}
+    assert asked["decisions"] == decisions  # the review screen restores them
+    assert events[0]["message"] == "1 edit(s) name something your evidence doesn't. Check them."
+    assert storage.objects == {} and resumes.approved == []
+
+    answer = {"decisions": decisions, "confirm_unproven": True}
+    _, interrupts = await drive(graph, Command(resume=answer), config)
+    assert interrupts == []
+    (approved,) = resumes.approved
+    (job,) = items(approved["content"], "experience")
+    assert job["bullets"][0]["text"] == "Built Kafka pipelines for 2,000 merchants"
+    assert job["bullets"][0]["change"] == "edited_by_you"
+    (project,) = items(approved["content"], "projects")
+    assert [b["id"] for b in project["bullets"]] == ["b5"]
+
+
+async def test_a_failed_upload_retries_from_the_pdf_step(
+    world: World,  # noqa: F811
+    resumes: Resumes,
+) -> None:
+    llm = FakeLLM({"parse_job": [PARSED], "fit_check": [FIT]}, defaults=fake_defaults())
+    saver = InMemorySaver()
+    graph = compile_graph(llm, MissingStorage(), saver=saver)
+    state, config = start()
+    await drive(graph, state, config)
+    with pytest.raises(RunFailure) as caught:
+        await drive(graph, Command(resume={"decisions": {}}), config)
+    assert caught.value.message == NOT_CONFIGURED
+    assert (await graph.aget_state(config)).next == ("render_pdf",)
+
+    storage = MemoryStorage()
+    retry = compile_graph(llm, storage, saver=saver)
+    events, _ = await drive(retry, None, config)
+    assert [e["step"] for e in events] == ["render_pdf", "render_pdf"]
+    assert len(storage.objects) == 1 and len(resumes.approved) == 1
+    assert tasks(llm) == ["parse_job", "fit_check", "draft_resume", "verify_claims"]
+
+
+async def test_a_storage_error_message_reaches_the_user(
+    world: World,  # noqa: F811
+    resumes: Resumes,
+) -> None:
+    class Refusing:
+        async def put(self, key: str, body: bytes, content_type: str) -> None:
+            raise StorageError()
+
+    llm = FakeLLM({"parse_job": [PARSED], "fit_check": [FIT]}, defaults=fake_defaults())
+    graph = compile_graph(llm, Refusing())
+    state, config = start()
+    await drive(graph, state, config)
+    with pytest.raises(RunFailure, match="couldn't save your PDF"):
+        await drive(graph, Command(resume={"decisions": {}}), config)
+    assert resumes.approved == []

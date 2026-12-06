@@ -1,0 +1,233 @@
+"""Resume drafting (spec 3.6 node 6, Appendix D).
+
+The model sees short ids: entries x1, x2, … and evidence e1, e2, …. It returns which
+entries to include, which of each entry's own bullets to use (by evidence id), how to
+word them (null keeps the original), and an ordered skills list. It never writes org
+names, titles or dates: `resolve()` copies those from the user's entries.
+
+`resolve()` also makes the output safe: unknown ids are dropped, a bullet must come
+from its own entry, and every bullet cites at least the evidence it started from.
+"""
+
+import re
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from ...llm import Generation, LLMClient
+from ...profile.extract import prompt
+from ...resumes.content import renumber, same_wording
+
+MAX_OUTPUT_TOKENS = 6144
+MAX_SKILLS = 30
+MAX_BULLET_INPUT_CHARS = 300  # longer model text is cut; the critic flags > 180
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
+
+
+class DraftBullet(_Strict):
+    source: str = Field(description="Evidence id of the entry's own bullet this is based on.")
+    text: str | None = Field(
+        default=None, description="The bullet as it should read. Null keeps the original."
+    )
+    cites: list[str] = Field(
+        default_factory=list, description="Other evidence ids that support this bullet."
+    )
+
+
+class DraftEntry(_Strict):
+    id: str = Field(description="Entry id, for example x1.")
+    bullets: list[DraftBullet]
+
+
+class Draft(_Strict):
+    entries: list[DraftEntry] = Field(description="Entries to include, most relevant first.")
+    skills: list[str] = Field(description="Skills section, most relevant to the job first.")
+
+
+def _strip_tags(text: str) -> str:
+    return re.sub(
+        r"</?\s*(job|requirements|entries|evidence|skills|feedback)\s*>", "", text, flags=re.I
+    )
+
+
+def system_prompt() -> str:
+    return prompt("resume_drafting") + "\n" + prompt("common")
+
+
+def user_prompt(
+    job: dict[str, Any],
+    fit_rows: list[dict[str, Any]],
+    material: dict[str, Any],
+    feedback: list[str],
+) -> str:
+    to_short = {e["id"]: e["short"] for e in material["evidence"]}
+    texts = {e["short"]: e for e in material["evidence"]}
+    lines = ["<job>", _strip_tags(f"{job.get('title') or ''} at {job.get('company') or ''}")]
+    lines += ["</job>", "<requirements>"]
+    for row in fit_rows:
+        cited = ", ".join(to_short[i] for i in row.get("evidence_ids") or [] if i in to_short)
+        status = row["status"] + (f" by {cited}" if cited else "")
+        lines.append(f"{row['id']} ({row['kind']}-have, {status}): {_strip_tags(row['text'])}")
+    lines += ["</requirements>", "<entries>"]
+    for entry in material["entries"]:
+        if entry["kind"] == "experience":
+            name = f"{entry['title']}, {entry['org']}".strip(", ")
+        else:
+            tech = f" ({', '.join(entry['tech'])})" if entry["tech"] else ""
+            name = f"{entry['title']}{tech}"
+        lines.append(f"{entry['short']} {entry['kind']}: {_strip_tags(name)}")
+        for short in entry["bullets"]:
+            lines.append(f"  {short}: {_strip_tags(texts[short]['text'])}")
+    lines += ["</entries>", "<evidence>"]
+    in_entries = {s for entry in material["entries"] for s in entry["bullets"]}
+    for item in material["evidence"]:
+        if item["short"] not in in_entries:
+            source = _strip_tags(item["source_ref"])
+            lines.append(f"{item['short']} [{source}]: {_strip_tags(item['text'])}")
+    lines += ["</evidence>", "<skills>", _strip_tags(", ".join(material["skills"])), "</skills>"]
+    if feedback:
+        lines += ["<feedback>", *(_strip_tags(f) for f in feedback), "</feedback>"]
+    return "\n".join(lines)
+
+
+async def draft(
+    llm: LLMClient,
+    job: dict[str, Any],
+    fit_rows: list[dict[str, Any]],
+    material: dict[str, Any],
+    feedback: list[str],
+) -> Generation[Draft]:
+    return await llm.structured(
+        "draft_resume",
+        Draft,
+        system_prompt(),
+        user_prompt(job, fit_rows, material, feedback),
+        max_output_tokens=MAX_OUTPUT_TOKENS,
+    )
+
+
+def resolve(output: Draft, material: dict[str, Any]) -> dict[str, Any]:
+    """The model's choices → resume content (see resumes/content.py)."""
+    evidence = {e["short"]: e for e in material["evidence"]}
+    entries = {e["short"]: e for e in material["entries"]}
+    used_entries: set[str] = set()
+    experience: list[dict[str, Any]] = []
+    projects: list[dict[str, Any]] = []
+    for chosen in output.entries:
+        short = chosen.id.strip().lower()
+        entry = entries.get(short)
+        if entry is None or short in used_entries:
+            continue
+        used_entries.add(short)
+        bullets = []
+        seen_sources: set[str] = set()
+        for b in chosen.bullets:
+            source = b.source.strip().lower()
+            if source not in entry["bullets"] or source in seen_sources:
+                continue  # bullets come only from the entry's own lines, once each
+            seen_sources.add(source)
+            original = evidence[source]["text"]
+            text = " ".join((b.text or "").split())[:MAX_BULLET_INPUT_CHARS] or original
+            cited = [evidence[source]["id"]]
+            for extra in b.cites:
+                item = evidence.get(extra.strip().lower())
+                if item is not None and item["id"] not in cited:
+                    cited.append(item["id"])
+            bullets.append(
+                {
+                    "id": "",
+                    "text": text,
+                    "evidence_ids": cited,
+                    "source_id": evidence[source]["id"],
+                    "original_text": original,
+                    "change": "none" if same_wording(text, original) else "edited",
+                    "note": "",
+                }
+            )
+        if entry["kind"] == "experience":
+            experience.append(
+                {
+                    "entry_id": entry["id"],
+                    "org": entry["org"],
+                    "title": entry["title"],
+                    "location": entry["location"],
+                    "start": entry["start"],
+                    "end": entry["end"],
+                    "bullets": bullets,
+                }
+            )
+        else:
+            projects.append(
+                {
+                    "entry_id": entry["id"],
+                    "name": entry["title"],
+                    "tech": entry["tech"],
+                    "url": entry["url"],
+                    "bullets": bullets,
+                }
+            )
+    skills: list[str] = []
+    for skill in output.skills:
+        name = " ".join(skill.split())[:60]
+        if name and name.casefold() not in {s.casefold() for s in skills}:
+            skills.append(name)
+    content = {
+        "sections": [
+            {"kind": "experience", "items": experience},
+            {"kind": "projects", "items": projects},
+        ],
+        "education": material["education"],
+        "skills": skills[:MAX_SKILLS],
+        "achievements": material["achievements"],
+    }
+    renumber(content)
+    return content
+
+
+def original_content(material: dict[str, Any]) -> dict[str, Any]:
+    """Every entry with its bullets word for word: the fallback when a draft comes back
+    with no usable bullets (the budget is applied later, by review.settle)."""
+    entries = [
+        DraftEntry(id=e["short"], bullets=[DraftBullet(source=s) for s in e["bullets"]])
+        for e in material["entries"]
+    ]
+    return resolve(Draft(entries=entries, skills=material["skills"]), material)
+
+
+def feedback_lines(
+    content: dict[str, Any],
+    verification: dict[str, Any],
+    critic: dict[str, Any],
+    material: dict[str, Any],
+) -> list[str]:
+    """What to fix, in terms the model knows (its own ids), for the redraft."""
+    to_short = {e["id"]: e["short"] for e in material["evidence"]}
+    by_id = {}
+    for section in content["sections"]:
+        for item in section["items"]:
+            for bullet in item["bullets"]:
+                by_id[bullet["id"]] = bullet
+    lines = []
+    for bullet_id, found in (verification.get("bullets") or {}).items():
+        bullet = by_id.get(bullet_id)
+        if bullet is None or not found.get("problems"):
+            continue
+        source = to_short.get(bullet["source_id"], "?")
+        problems = " ".join(found["problems"])
+        lines.append(f'The bullet from {source} ("{bullet["text"]}"): {problems}')
+    for skill in verification.get("skills_unsupported") or []:
+        lines.append(f"Skill \"{skill}\" isn't in the candidate's skills or evidence.")
+    for missing in critic.get("missing") or []:
+        ids = ", ".join(to_short[i] for i in missing["evidence_ids"] if i in to_short)
+        if ids:
+            lines.append(f"{missing['id']} is proven but not in the resume; use {ids}.")
+    lines.extend(critic.get("budget") or [])
+    for found in critic.get("style") or []:
+        bullet = by_id.get(found["bullet"])
+        if bullet is not None:
+            source = to_short.get(bullet["source_id"], "?")
+            lines.append(f"The bullet from {source}: {found['problem']}")
+    return lines
