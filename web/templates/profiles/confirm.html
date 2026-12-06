@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block head_title %}Check your profile · Shortlist{% endblock head_title %}
 {% block content %}
-<p class="text-sm font-medium text-indigo-700">Step 2 of 2</p>
+<p class="text-sm font-medium text-indigo-300">Step 2 of 2</p>
 <h1 class="mt-1 text-2xl font-semibold">Check what we read</h1>
-<p class="mt-2 max-w-2xl text-slate-600">Fix anything that's wrong, then save. Bullets are kept word for word: they're the evidence every tailored resume must cite.</p>
+<p class="mt-2 max-w-2xl text-slate-400">Fix anything that's wrong, then save. Bullets are kept word for word: they're the evidence every tailored resume must cite.</p>
 {% if flagged_count %}
   <p class="alert-warning mt-4 max-w-2xl" role="status">{{ flagged_count }} line{{ flagged_count|pluralize }} didn't match your PDF word for word. They're marked below; check them before saving.</p>
 {% endif %}
@@ -25,7 +25,7 @@
       {% include "profiles/_field.html" with field=profile_form.grad_year %}
       {% include "profiles/_field.html" with field=profile_form.years_experience %}
     </div>
-    <p class="text-xs text-slate-500">Your phone number is stored encrypted. These details never go to the AI.</p>
+    <p class="text-xs text-slate-400">Your phone number is stored encrypted. These details never go to the AI.</p>
   </section>
 
   <section class="card space-y-4" aria-labelledby="education-heading">
@@ -46,7 +46,7 @@
         {% include "profiles/_remove.html" %}
       </fieldset>
     {% endfor %}
-    <p class="text-xs text-slate-500">To add one, fill in the empty block. To drop one, tick "Remove".</p>
+    <p class="text-xs text-slate-400">To add one, fill in the empty block. To drop one, tick "Remove".</p>
   </section>
 
   <section class="card space-y-4" aria-labelledby="experience-heading">

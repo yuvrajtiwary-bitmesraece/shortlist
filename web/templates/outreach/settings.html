@@ -7,8 +7,8 @@
 
 <section class="card mt-6" aria-labelledby="keys-heading">
   <h2 id="keys-heading" class="text-lg font-semibold">Your keys</h2>
-  <p class="mt-1 text-sm text-slate-600">Free keys for the services Shortlist uses for you. They're stored encrypted, and we only ever show their last 4 characters.</p>
-  <ul class="mt-3 divide-y divide-slate-100">
+  <p class="mt-1 text-sm text-slate-400">Free keys for the services Shortlist uses for you. They're stored encrypted, and we only ever show their last 4 characters.</p>
+  <ul class="mt-3 divide-y divide-slate-800">
     {% for item in keys %}
       <li class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
         <span><span class="font-medium">{{ item.guide.name }}</span>:
@@ -24,7 +24,7 @@
 
 <section class="card mt-6" aria-labelledby="messages-heading">
   <h2 id="messages-heading" class="text-lg font-semibold">Your messages</h2>
-  <p class="mt-1 text-sm text-slate-600">Shortlist fills these in for each job you approve a resume for. You can use:
+  <p class="mt-1 text-sm text-slate-400">Shortlist fills these in for each job you approve a resume for. You can use:
     {% for name in placeholders %}<code class="chip">{{ "{" }}{{ name }}{{ "}" }}</code>{% if not forloop.last %} {% endif %}{% endfor %}.
     The cold email can also use
     {% for name in email_only %}<code class="chip">{{ "{" }}{{ name }}{{ "}" }}</code>{% if not forloop.last %} {% endif %}{% endfor %}.
@@ -40,7 +40,7 @@
         <label for="{{ form.brief_line.id_for_label }}" class="text-sm font-medium">{{ form.brief_line.label }}</label>
         <span class="counter" data-count-for="{{ form.brief_line.id_for_label }}">{{ form.brief_line.value|default:""|length }} / 200</span>
       </div>
-      <p class="text-xs text-slate-600">{{ form.brief_line.help_text }}</p>
+      <p class="text-xs text-slate-400">{{ form.brief_line.help_text }}</p>
       {{ form.brief_line }}
       {% if form.brief_line.errors %}<ul class="errorlist">{% for e in form.brief_line.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
     </div>
@@ -56,7 +56,7 @@
           <label for="{{ field.id_for_label }}" class="text-sm font-medium">{{ field.label }}</label>
           <span class="counter" data-count-for="{{ field.id_for_label }}">{{ field.value|default:""|length }} / {{ field.field.max_length }}</span>
         </div>
-        {% if field.help_text %}<p class="text-xs text-slate-600">{{ field.help_text }}</p>{% endif %}
+        {% if field.help_text %}<p class="text-xs text-slate-400">{{ field.help_text }}</p>{% endif %}
         {{ field }}
         {% if field.errors %}<ul class="errorlist">{% for e in field.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
       </div>

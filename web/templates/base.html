@@ -1,8 +1,9 @@
 {% load static %}<!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="bg-slate-950">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#020617">
   <title>{% block head_title %}Shortlist{% endblock head_title %}</title>
   <meta name="description" content="Turn a job post into an honest, tailored application in minutes, then track what gets you callbacks.">
   {# No eval, no inline styles or scripts from htmx: keeps the strict CSP intact. #}
@@ -11,20 +12,30 @@
   <script src="{% static 'js/htmx.min.js' %}" defer></script>
   {% block extra_head %}{% endblock extra_head %}
 </head>
-<body class="flex min-h-screen flex-col bg-slate-50 text-slate-900 antialiased" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+<body class="flex min-h-screen flex-col bg-slate-950 text-slate-100 antialiased" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
   <a href="#main" class="skip-link">Skip to content</a>
-  <header class="border-b border-slate-200 bg-white">
+  <header class="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/80 backdrop-blur">
     <div class="page flex items-center justify-between gap-4 py-3">
-      <a href="{% url 'home' %}" class="rounded text-lg font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600">Shortlist</a>
+      <a href="{% url 'home' %}" class="flex items-center gap-2 rounded text-lg font-semibold tracking-tight text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400">
+        <span class="inline-flex size-7 items-center justify-center rounded-lg bg-indigo-500 text-sm font-bold text-white shadow-md shadow-indigo-950/60" aria-hidden="true">S</span>
+        Shortlist
+      </a>
       <nav aria-label="Account">
         {% if user.is_authenticated %}
-          <form method="post" action="{% url 'account_logout' %}" class="flex items-center gap-3">
+          <form method="post" action="{% url 'account_logout' %}" class="flex flex-wrap items-center justify-end gap-1 sm:gap-2">
             {% csrf_token %}
-            <a href="{% url 'jobs' %}" class="link text-sm">Jobs</a>
-            <a href="{% url 'onboarding_done' %}" class="link text-sm">Evidence</a>
-            <a href="{% url 'settings' %}" class="link text-sm">Settings</a>
-            <span class="hidden text-sm text-slate-600 sm:inline">{{ user.email }}</span>
-            <button type="submit" class="btn btn-secondary">Sign out</button>
+            <a href="{% url 'jobs' %}" class="nav-link">Jobs</a>
+            <a href="{% url 'applications' %}" class="nav-link">Applications</a>
+            <a href="{% url 'stats' %}" class="nav-link hidden sm:inline">Stats</a>
+            <a href="{% url 'onboarding_done' %}" class="nav-link hidden sm:inline">Evidence</a>
+            <a href="{% url 'settings' %}" class="nav-link">Settings</a>
+            {% with count=unread_notifications %}
+            <a href="{% url 'notifications' %}" class="nav-link inline-flex items-center gap-1" aria-label="Notifications{% if count %}, {{ count }} unread{% endif %}">
+              <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+              {% if count %}<span class="badge">{{ count }}</span>{% endif %}
+            </a>
+            {% endwith %}
+            <button type="submit" class="btn btn-secondary ml-1 px-3 py-1.5">Sign out</button>
           </form>
         {% else %}
           <a href="{% url 'account_login' %}" class="btn btn-secondary">Sign in</a>
@@ -43,8 +54,8 @@
     {% block body %}{% block content %}{% endblock content %}{% endblock body %}
   </main>
 
-  <footer class="border-t border-slate-200 bg-white">
-    <p class="page py-6 text-sm text-slate-600">Shortlist prepares; you send. Nothing goes out on your behalf.</p>
+  <footer class="border-t border-slate-800/80">
+    <p class="page py-6 text-sm text-slate-400">Shortlist prepares; you send. Nothing goes out on your behalf.{% if user.is_authenticated %} <span class="hidden sm:inline">Signed in as {{ user.email }}.</span>{% endif %}</p>
   </footer>
   {% block extra_body %}{% endblock extra_body %}
 </body>

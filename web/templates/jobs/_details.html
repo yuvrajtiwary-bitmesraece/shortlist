@@ -1,11 +1,11 @@
 <h2 id="details-heading" class="text-lg font-semibold">What the job asks for</h2>
 <dl class="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
-  {% if parsed.title %}<div><dt class="text-slate-500">Role</dt><dd>{{ parsed.title }}</dd></div>{% endif %}
-  {% if parsed.company %}<div><dt class="text-slate-500">Company</dt><dd>{{ parsed.company }}</dd></div>{% endif %}
-  {% if parsed.location %}<div><dt class="text-slate-500">Location</dt><dd>{{ parsed.location }}{% if parsed.work_mode and parsed.work_mode != "unknown" %} · {{ parsed.work_mode|title }}{% endif %}</dd></div>{% endif %}
-  {% if parsed.min_years is not None %}<div><dt class="text-slate-500">Experience</dt><dd>{{ parsed.min_years|floatformat:"-1" }}{% if parsed.max_years %}–{{ parsed.max_years|floatformat:"-1" }}{% else %}+{% endif %} years</dd></div>{% endif %}
-  {% if level %}<div><dt class="text-slate-500">Level</dt><dd>{{ level }}</dd></div>{% endif %}
-  {% if parsed.job_id %}<div><dt class="text-slate-500">Job id</dt><dd>{{ parsed.job_id }}</dd></div>{% endif %}
+  {% if parsed.title %}<div><dt class="text-slate-400">Role</dt><dd>{{ parsed.title }}</dd></div>{% endif %}
+  {% if parsed.company %}<div><dt class="text-slate-400">Company</dt><dd>{{ parsed.company }}</dd></div>{% endif %}
+  {% if parsed.location %}<div><dt class="text-slate-400">Location</dt><dd>{{ parsed.location }}{% if parsed.work_mode and parsed.work_mode != "unknown" %} · {{ parsed.work_mode|title }}{% endif %}</dd></div>{% endif %}
+  {% if parsed.min_years is not None %}<div><dt class="text-slate-400">Experience</dt><dd>{{ parsed.min_years|floatformat:"-1" }}{% if parsed.max_years %}–{{ parsed.max_years|floatformat:"-1" }}{% else %}+{% endif %} years</dd></div>{% endif %}
+  {% if level %}<div><dt class="text-slate-400">Level</dt><dd>{{ level }}</dd></div>{% endif %}
+  {% if parsed.job_id %}<div><dt class="text-slate-400">Job id</dt><dd>{{ parsed.job_id }}</dd></div>{% endif %}
 </dl>
 
 {% if knockouts %}
@@ -21,12 +21,12 @@
     <h3 class="font-medium">Must-haves</h3>
     {% if parsed.must_have %}
       <ul class="mt-2 list-disc space-y-1 pl-5 text-sm">{% for r in parsed.must_have %}<li>{{ r.text }}</li>{% endfor %}</ul>
-    {% else %}<p class="mt-2 text-sm text-slate-600">None stated.</p>{% endif %}
+    {% else %}<p class="mt-2 text-sm text-slate-400">None stated.</p>{% endif %}
   </div>
   <div>
     <h3 class="font-medium">Nice-to-haves</h3>
     {% if parsed.nice_to_have %}
       <ul class="mt-2 list-disc space-y-1 pl-5 text-sm">{% for r in parsed.nice_to_have %}<li>{{ r.text }}</li>{% endfor %}</ul>
-    {% else %}<p class="mt-2 text-sm text-slate-600">None stated.</p>{% endif %}
+    {% else %}<p class="mt-2 text-sm text-slate-400">None stated.</p>{% endif %}
   </div>
 </div>

@@ -1,10 +1,10 @@
 {% if report %}
-<div class="border-t border-slate-100 pt-5">
+<div class="border-t border-slate-800 pt-5">
   <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-    <p class="text-4xl font-semibold">{{ report.score }}<span class="text-lg font-normal text-slate-500">/100</span></p>
+    <p class="text-4xl font-semibold">{{ report.score }}<span class="text-lg font-normal text-slate-400">/100</span></p>
     <p class="font-medium">{{ recommendation }}</p>
   </div>
-  {% if report.summary %}<p class="mt-2 max-w-2xl text-sm text-slate-700">{{ report.summary }}</p>{% endif %}
+  {% if report.summary %}<p class="mt-2 max-w-2xl text-sm text-slate-300">{{ report.summary }}</p>{% endif %}
   {% if knockouts %}
     <ul class="mt-3 space-y-1" aria-label="Deal-breakers">
       {% for k in knockouts %}<li class="flex items-start gap-2 text-sm"><span class="pill pill-{{ k.severity }}">{% if k.severity == "block" %}Deal-breaker{% elif k.severity == "warn" %}Check{% else %}Note{% endif %}</span> {{ k.detail }}</li>{% endfor %}
@@ -14,9 +14,9 @@
   <h3 class="mt-6 font-medium">Must-haves</h3>
   {% include "jobs/_requirements.html" with rows=must %}
   {% if nice %}
-    <h3 class="mt-6 font-medium">Nice-to-haves <span class="text-sm font-normal text-slate-500">(count half)</span></h3>
+    <h3 class="mt-6 font-medium">Nice-to-haves <span class="text-sm font-normal text-slate-400">(count half)</span></h3>
     {% include "jobs/_requirements.html" with rows=nice %}
   {% endif %}
-  <p class="mt-4 text-xs text-slate-500">The score is worked out from these marks: proven counts 1, partly 0.5. A deal-breaker caps it at 40.</p>
+  <p class="mt-4 text-xs text-slate-400">The score is worked out from these marks: proven counts 1, partly 0.5. A deal-breaker caps it at 40.</p>
 </div>
 {% endif %}

@@ -6,18 +6,18 @@
   <a href="{% url 'jobs_new' %}" class="btn btn-primary">Add a job</a>
 </div>
 {% if items %}
-  <ul class="card mt-6 divide-y divide-slate-100 p-0">
+  <ul class="card mt-6 divide-y divide-slate-800 p-0">
     {% for item in items %}
       <li>
-        <a href="{% url 'job_detail' item.job_id %}" class="flex items-center justify-between gap-4 px-5 py-3 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-indigo-600">
+        <a href="{% url 'job_detail' item.job_id %}" class="flex items-center justify-between gap-4 px-5 py-3 hover:bg-slate-800/60 focus-visible:outline-2 focus-visible:outline-indigo-400">
           <span class="min-w-0">
             <span class="block truncate font-medium">{{ item.job.display_title }}</span>
-            <span class="block truncate text-sm text-slate-600">{{ item.job.display_company|default:"Company not read yet" }} · added {{ item.created_at|date:"j M" }}</span>
+            <span class="block truncate text-sm text-slate-400">{{ item.job.display_company|default:"Company not read yet" }} · added {{ item.created_at|date:"j M" }}</span>
           </span>
           {% if item.fit_score is not None %}
             <span class="pill pill-missing" title="Fit score">{{ item.fit_score }}/100</span>
           {% else %}
-            <span class="text-xs text-slate-500">Not checked</span>
+            <span class="text-xs text-slate-400">Not checked</span>
           {% endif %}
         </a>
       </li>
@@ -26,7 +26,7 @@
 {% else %}
   <section class="card mt-6 max-w-xl">
     <p class="font-medium">No jobs yet.</p>
-    <p class="mt-1 text-sm text-slate-600">Paste a job post or a link, and Shortlist checks each requirement against your own evidence.</p>
+    <p class="mt-1 text-sm text-slate-400">Paste a job post or a link, and Shortlist checks each requirement against your own evidence.</p>
     <a href="{% url 'jobs_new' %}" class="btn btn-primary mt-4">Add your first job</a>
   </section>
 {% endif %}

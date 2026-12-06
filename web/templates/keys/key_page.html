@@ -4,14 +4,14 @@
 {% block content %}
 <a href="{% if next %}{{ next }}{% else %}{% url 'settings' %}{% endif %}" class="link text-sm">← Back</a>
 <h1 class="mt-2 text-2xl font-semibold">Your {{ guide.name }} key</h1>
-<p class="mt-1 text-slate-600">{{ guide.used_for }}</p>
+<p class="mt-1 text-slate-400">{{ guide.used_for }}</p>
 
 {% if credential %}
   <section class="card mt-6" aria-labelledby="key-status-heading">
     <h2 id="key-status-heading" class="text-lg font-semibold">
       {% if credential.status == "invalid" %}Your key stopped working{% elif credits_left == 0 %}Your credits are used up{% else %}✓ Connected{% endif %}
     </h2>
-    <p class="mt-1 text-sm text-slate-600">Key ending <span class="font-mono">{{ credential.last4 }}</span>{% if credential.validated_at %}, checked {{ credential.validated_at|date:"j M Y" }}{% endif %}.
+    <p class="mt-1 text-sm text-slate-400">Key ending <span class="font-mono">{{ credential.last4 }}</span>{% if credential.validated_at %}, checked {{ credential.validated_at|date:"j M Y" }}{% endif %}.
       {% if credits_left is not None %}{{ credits_left }} credits left this month.{% endif %}</p>
     {% if credential.status == "invalid" %}<p class="alert-warning mt-3">{{ guide.site_label }} didn't accept this key last time we used it. Paste the current one below.</p>{% endif %}
     <form method="post" class="mt-4">
@@ -37,8 +37,8 @@
       <div class="mt-2 grid gap-4 sm:grid-cols-2">
         {% for shot in guide.shots %}
           <figure>
-            <img src="{% static shot.path %}" alt="{{ shot.alt }}" class="w-full rounded-lg border border-slate-200" width="640" height="400" loading="lazy">
-            <figcaption class="mt-1 text-sm text-slate-600">{{ shot.caption }}</figcaption>
+            <img src="{% static shot.path %}" alt="{{ shot.alt }}" class="w-full rounded-lg border border-slate-800" width="640" height="400" loading="lazy">
+            <figcaption class="mt-1 text-sm text-slate-400">{{ shot.caption }}</figcaption>
           </figure>
         {% endfor %}
       </div>
@@ -52,7 +52,7 @@
         {{ form.key }}
         {% if form.key.errors %}<ul class="errorlist" role="alert">{% for e in form.key.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
         <h3 class="mt-6 font-medium">4. We test it</h3>
-        <p class="mt-1 text-sm text-slate-600">We check the key with {{ guide.site_label }} straight away. It uses no credits. If it works, you'll see “✓ Connected”.</p>
+        <p class="mt-1 text-sm text-slate-400">We check the key with {{ guide.site_label }} straight away. It uses no credits. If it works, you'll see “✓ Connected”.</p>
         <button type="submit" class="btn btn-primary mt-3">Test and save</button>
       </form>
     </li>
@@ -61,7 +61,7 @@
 
 <section class="card mt-6" aria-labelledby="notes-heading">
   <h2 id="notes-heading" class="text-lg font-semibold">Good to know</h2>
-  <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+  <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-300">
     {% for note in guide.notes %}<li>{{ note }}</li>{% endfor %}
   </ul>
 </section>
@@ -70,13 +70,13 @@
   <h2 id="faq-heading" class="text-lg font-semibold">Stuck?</h2>
   <div class="mt-2 space-y-2">
     {% for question, answer in guide.faq %}
-      <details class="rounded-lg border border-slate-200 p-3">
+      <details class="rounded-lg border border-slate-800 p-3">
         <summary class="cursor-pointer text-sm font-medium">{{ question }}</summary>
-        <p class="mt-2 text-sm text-slate-700">{{ answer }}</p>
+        <p class="mt-2 text-sm text-slate-300">{{ answer }}</p>
       </details>
     {% endfor %}
   </div>
   {# Placeholder: Yuvraj records a short walkthrough video later (spec 3.12). #}
-  <p class="mt-4 text-sm text-slate-600">A short video walkthrough is coming soon.</p>
+  <p class="mt-4 text-sm text-slate-400">A short video walkthrough is coming soon.</p>
 </section>
 {% endblock content %}
