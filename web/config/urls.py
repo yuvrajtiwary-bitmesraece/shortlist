@@ -3,6 +3,7 @@ from django.contrib import admin
 from django.urls import include, path
 
 from shortlist.common.views import home
+from shortlist.emails import views as emails
 from shortlist.keys import views as keys
 from shortlist.ops.views import healthz
 from shortlist.outreach import views as outreach
@@ -37,6 +38,19 @@ urlpatterns = [
         "jobs/<uuid:job_id>/referrers/<uuid:candidate_id>/replace",
         referrers.replace,
         name="referrer_replace",
+    ),
+    path(
+        "jobs/<uuid:job_id>/referrers/<uuid:candidate_id>/email",
+        emails.find_email,
+        name="referrer_find_email",
+    ),
+    path("jobs/<uuid:job_id>/emails", emails.hr_card, name="emails_card"),
+    path("jobs/<uuid:job_id>/emails/hr", emails.find_hr, name="emails_find_hr"),
+    path("jobs/<uuid:job_id>/emails/drafts", emails.write_drafts, name="emails_drafts"),
+    path(
+        "jobs/<uuid:job_id>/emails/<uuid:contact_id>/verify",
+        emails.verify,
+        name="email_verify",
     ),
     path("settings", outreach.settings_page, name="settings"),
     path("keys/<slug:provider>", keys.key_page, name="key_page"),
