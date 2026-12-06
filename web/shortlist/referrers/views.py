@@ -1,8 +1,9 @@
-"""The job page's referrers card and its actions (spec 3.9). HTMX partials.
+"""The job page's referrers card and its actions (spec 3.9, and 3.10's "Find email").
+HTMX partials.
 
 Every lookup goes through the user's own `user_jobs` row and their own candidates, so
 nobody can see or change another user's referrers by guessing an id. Nothing is sent
-to anyone: the user opens LinkedIn and connects themselves.
+to anyone: the user opens LinkedIn or Gmail and sends things themselves.
 """
 
 from dataclasses import dataclass
@@ -18,8 +19,11 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from shortlist.accounts.models import User
+from shortlist.emails import cards as email_cards
+from shortlist.emails import services as emails
 from shortlist.jobs.models import Job, UserJob
 from shortlist.keys.models import ApiCredential
+from shortlist.outreach import personal
 from shortlist.outreach.models import OutreachDraft
 from shortlist.outreach.views import LINKEDIN_NOTE_LIMIT, in_words
 from shortlist.profiles.services import get_profile
@@ -40,6 +44,7 @@ class Card:
     note: OutreachDraft | None
     referral: OutreachDraft | None
     shortened: str
+    email: email_cards.EmailBox | None = None  # once Hunter found their address
 
 
 def _user(request: HttpRequest) -> User:
@@ -72,10 +77,13 @@ def card_context(
     profile = get_profile(user)
     current = notes.basis(user, job, profile) if people else ""
     found = notes.drafts_for(user, job, [p.id for p in people])
+    contacts = emails.for_people(user, job, [p.id for p in people])
+    sent_to = personal.email_drafts(user, job, [c.id for c in contacts.values()])
     cards = []
     for person in people:
         mine = found.get(person.id, {})
         note = mine.get(OutreachDraft.Kind.CONNECTION_NOTE)
+        contact = contacts.get(person.id)
         cards.append(
             Card(
                 person=person,
@@ -83,6 +91,7 @@ def card_context(
                 note=note,
                 referral=mine.get(OutreachDraft.Kind.REFERRAL_REQUEST),
                 shortened=in_words(list((note.meta or {}).get("shortened") or [])) if note else "",
+                email=email_cards.box(contact, sent_to.get(contact.id)) if contact else None,
             )
         )
     company = job.display_company
@@ -96,7 +105,7 @@ def card_context(
         "searched": services.latest_find(user, job) is not None,
         "cards": [c for c in cards if c.person.status != ReferrerCandidate.Status.LEFT],
         "left_cards": [c for c in cards if c.person.status == ReferrerCandidate.Status.LEFT],
-        "needs_notes": auto_notes and bool(notes.stale(people, found, current)),
+        "needs_notes": auto_notes and bool(notes.todo(people, found, current, contacts, sent_to)),
         "free_links": links.free_links(
             company=company,
             role=services.job_role(job),
@@ -109,6 +118,7 @@ def card_context(
         "message": message,
         "error": error,
         "linkedin_note_limit": LINKEDIN_NOTE_LIMIT,
+        "hunter": email_cards.hunter_context(user, job, anchor="referrers"),
     }
 
 
@@ -153,12 +163,20 @@ def status(request: HttpRequest, job_id: UUID, candidate_id: UUID) -> HttpRespon
 @login_required
 @require_POST
 def write_notes(request: HttpRequest, job_id: UUID) -> HttpResponse:
-    """Write missing or out-of-date notes for everyone on the card. Never triggers
-    itself again, so a failure can't loop."""
+    """Write missing or out-of-date messages for everyone on the card (notes, and emails
+    for people whose address Hunter found). Never triggers itself again, so a failure
+    can't loop."""
     user = _user(request)
     job = _job(request, job_id)
     people = services.visible(user, job)
     current = notes.basis(user, job, get_profile(user))
-    todo = notes.stale(people, notes.drafts_for(user, job, [p.id for p in people]), current)
+    contacts = emails.for_people(user, job, [p.id for p in people])
+    todo = notes.todo(
+        people,
+        notes.drafts_for(user, job, [p.id for p in people]),
+        current,
+        contacts,
+        personal.email_drafts(user, job, [c.id for c in contacts.values()]),
+    )
     ok = notes.write(user, job, todo, current) if todo else True
     return _card(request, job, error="" if ok else NOTES_FAILED, auto_notes=False)

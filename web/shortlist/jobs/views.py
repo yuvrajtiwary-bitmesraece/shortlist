@@ -17,6 +17,7 @@ from django.views.decorators.http import require_GET, require_http_methods
 from django_htmx.http import HttpResponseClientRedirect
 
 from shortlist.accounts.models import User
+from shortlist.emails.views import hr_context
 from shortlist.outreach import brief
 from shortlist.outreach.views import messages_context
 from shortlist.profiles.models import EvidenceItem
@@ -123,6 +124,7 @@ def detail(request: HttpRequest, job_id: UUID) -> HttpResponse:
         **resume_card_context(request, latest_approved(user, job_id)),
         **messages_context(user, job_id),
         **referrers_card_context(user, user_job.job),
+        "hr": hr_context(user, user_job.job),
     }
     # The messages a run writes need a brief: fill in the default if it's still empty.
     brief.ensure(user, get_profile(user))
