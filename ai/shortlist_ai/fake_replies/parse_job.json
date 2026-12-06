@@ -1,0 +1,25 @@
+{
+  "title": "Backend Engineer (Python)",
+  "company": "Northwind Labs",
+  "location": "Bengaluru, India (hybrid)",
+  "cities": ["Bengaluru"],
+  "work_mode": "hybrid",
+  "employment_type": "full_time",
+  "min_years": 1,
+  "max_years": 3,
+  "seniority": "junior",
+  "role_category": "backend",
+  "must_have": [
+    {"text": "Experience building REST APIs in Python with Django or Flask", "skills": ["Python", "Django", "Flask"]},
+    {"text": "Working knowledge of PostgreSQL, including query tuning", "skills": ["PostgreSQL"]},
+    {"text": "Writing automated tests and working with CI", "skills": ["pytest", "CI"]}
+  ],
+  "nice_to_have": [
+    {"text": "Experience with Docker", "skills": ["Docker"]},
+    {"text": "Exposure to message queues such as Kafka", "skills": ["Kafka"]}
+  ],
+  "education_requirements": {"text": "B.Tech/B.E. in Computer Science or related field", "min_degree": "bachelor", "required": false, "fields": ["Computer Science"]},
+  "other_requirements": [],
+  "application_questions": ["Why do you want to work at Northwind Labs?"],
+  "job_id": null
+}
