@@ -32,7 +32,7 @@
          data-review-url="{% url 'run_review' '00000000-0000-0000-0000-000000000000' %}"
          data-resume-url="{% url 'job_resume' job.id %}"
          data-messages-url="{% url 'job_messages' job.id %}"
-         data-key-url="{{ key_url }}"
+         data-key-url="{{ gemini_key_url }}"
          {% if run %}data-run-id="{{ run.id }}" data-run-status="{{ run.status }}"{% endif %}
          data-last-seq="{{ last_seq }}">
       <p class="text-sm text-slate-400">Each requirement is checked against your own evidence. You'll see every step as it happens.</p>
@@ -47,7 +47,7 @@
           {% if run %}Check again{% else %}Check my fit{% endif %}
         </button>
         {% if access.needs_key %}
-          <a href="{{ key_url }}" class="btn {% if access.can_start %}btn-secondary{% else %}btn-primary{% endif %}">Add your free Gemini key (2 minutes)</a>
+          <a href="{{ gemini_key_url }}" class="btn {% if access.can_start %}btn-secondary{% else %}btn-primary{% endif %}">Add your free Gemini key (2 minutes)</a>
         {% endif %}
         <button type="button" class="btn btn-secondary" data-action="retry" {% if run.status != "failed" %}hidden{% endif %}>Try again from where it stopped</button>
       </div>
