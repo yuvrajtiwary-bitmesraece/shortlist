@@ -314,7 +314,7 @@ def test_the_nightly_clean_up(user: User) -> None:
     new_event = RunEvent.objects.create(run=run, seq=2, type="progress", message="m")
     _age(RunEvent, old_event.pk, 31)
     # Rate windows after 2 days; finished task rows after 30; QStash days after 90.
-    RateCounter.objects.create(
+    old_window = RateCounter.objects.create(
         user=user, bucket="x", window_start=timezone.now() - timedelta(days=3), count=1
     )
     old_task = row(status="SUCCESSFUL", finished_at=timezone.now() - timedelta(days=31))
@@ -331,7 +331,9 @@ def test_the_nightly_clean_up(user: User) -> None:
     assert list(EmailContact.objects.values_list("pk", flat=True)) == [applied_job_contact.pk]
     assert set(Notification.objects.values_list("pk", flat=True)) == {unread.pk}
     assert list(RunEvent.objects.values_list("pk", flat=True)) == [new_event.pk]
-    assert not RateCounter.objects.exists()
+    # The old window goes; today's (adding the jobs above made one) stays.
+    assert not RateCounter.objects.filter(pk=old_window.pk).exists()
+    assert RateCounter.objects.filter(bucket="job_add").exists()
     assert not TaskRecord.objects.filter(pk=old_task.pk).exists()
     assert QStashDay.objects.count() == 1
     assert counts["referrer_candidates"] == 1 and counts["email_contacts"] == 1
