@@ -36,6 +36,9 @@ from shortlist_ai.settings import Settings
 from shortlist_ai.setup_db import setup
 
 from .conftest import SECRET, bearer, make_token, service_headers
+from .qstash_sign import AI_BASE
+from .qstash_sign import SETTINGS as QSTASH
+from .qstash_sign import signature as qstash_signature
 
 pytestmark = pytest.mark.integration
 
@@ -791,3 +794,84 @@ async def test_at_most_n_app_key_runs_at_once(db: Database, world: dict[str, uui
         user_headers(carol),
     )
     assert own.status_code == 200
+
+
+# --- Background runs (EarlyBird auto-prepare, Block 10) ---
+
+
+async def deliver(app: FastAPI, run_id: uuid.UUID, *, sign: bool = True) -> httpx.Response:
+    """What QStash sends: the run id, signed for this exact URL."""
+    path = f"/internal/runs/{run_id}/execute"
+    body = json.dumps({"run_id": str(run_id)}).encode()
+    headers = {"Content-Type": "application/json"}
+    if sign:
+        headers["Upstash-Signature"] = qstash_signature(AI_BASE + path, body)
+    transport = httpx.ASGITransport(app=app)
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url=AI_BASE) as client:
+            return await client.post(path, content=body, headers=headers, timeout=60)
+    finally:
+        if app.state.db is not None:
+            await app.state.db.close()
+
+
+async def queued(db: Database, user_id: uuid.UUID, job_id: uuid.UUID, billing: str) -> uuid.UUID:
+    run_id = await _insert_run(db, user_id, job_id, "queued", billing=billing)
+    await _execute(db, "UPDATE runs SET started_at = NULL WHERE id = %s", run_id)
+    return run_id
+
+
+async def test_a_background_run_stops_at_the_review_screen_once(
+    db: Database, world: dict[str, uuid.UUID]
+) -> None:
+    carol, job = world["carol"], world["carol_job"]
+    await save_key(db, carol)
+    run_id = await queued(db, carol, job, "own_key")
+    app = make_app(to_review(), field_encryption_keys=FERNET_KEY, **QSTASH)
+    response = await deliver(app, run_id)
+    assert response.status_code == 200 and response.json() == {"status": "awaiting_input"}
+    run = await run_row(db, str(run_id))
+    assert run["status"] == "awaiting_input" and run["llm_calls"] == 4
+    assert run["trial_reserved"] is False and await trials_left(db, carol) == 2
+    kinds = await _execute(db, "SELECT type FROM run_events WHERE run_id = %s", run_id)
+    assert "awaiting_input" in {k["type"] for k in kinds}  # the timeline shows it later
+
+    # QStash delivers the same message again: nothing runs twice.
+    again = await deliver(make_app(FakeLLM(), field_encryption_keys=FERNET_KEY, **QSTASH), run_id)
+    assert again.json() == {"status": "awaiting_input"}
+    assert (await run_row(db, str(run_id)))["llm_calls"] == 4
+
+
+async def test_a_background_run_needs_a_signature(
+    db: Database, world: dict[str, uuid.UUID]
+) -> None:
+    carol, job = world["carol"], world["carol_job"]
+    run_id = await queued(db, carol, job, "own_key")
+    response = await deliver(make_app(FakeLLM(), **QSTASH), run_id, sign=False)
+    assert response.status_code == 401
+    assert (await run_row(db, str(run_id)))["status"] == "queued"
+
+
+@pytest.mark.parametrize(
+    ("billing", "with_key", "message"),
+    [
+        ("own_key", False, quota.KEY_INVALID),  # the key was removed since
+        ("trial", True, None),  # never spends a free run without a click
+    ],
+)
+async def test_a_background_run_needs_the_users_own_key(
+    db: Database, world: dict[str, uuid.UUID], billing: str, with_key: bool, message: str | None
+) -> None:
+    from shortlist_ai.runs.runner import BACKGROUND_NEEDS_KEY
+
+    carol, job = world["carol"], world["carol_job"]
+    if with_key:
+        await save_key(db, carol)
+    run_id = await queued(db, carol, job, billing)
+    app = make_app(to_review(), field_encryption_keys=FERNET_KEY, **QSTASH)
+    response = await deliver(app, run_id)
+    assert response.status_code == 200 and response.json() == {"status": "failed"}
+    run = await run_row(db, str(run_id))
+    assert run["status"] == "failed" and run["llm_calls"] == 0
+    assert run["error_message"] == (message or BACKGROUND_NEEDS_KEY)
+    assert await trials_left(db, carol) == 2

@@ -135,6 +135,31 @@ async def run_for_user(db: Database, run_id: UUID, user_id: UUID) -> RunRow | No
     return RunRow(id=row["id"], job_id=row["job_id"], status=row["status"], billing=row["billing"])
 
 
+@dataclass(frozen=True)
+class Claimed:
+    user_id: UUID
+    job_id: UUID
+    billing: str
+
+
+async def claim_queued(db: Database, run_id: UUID) -> Claimed | None:
+    """Queued → running, for a background run. None if it isn't queued (already
+    started by an earlier delivery, finished, or gone)."""
+    async with db.connection() as conn:
+        cursor = await conn.execute(sql.CLAIM_QUEUED_RUN, {"run_id": run_id})
+        row = await cursor.fetchone()
+    if row is None:
+        return None
+    return Claimed(user_id=row["user_id"], job_id=row["job_id"], billing=row["billing"])
+
+
+async def run_status(db: Database, run_id: UUID) -> str | None:
+    async with db.connection() as conn:
+        cursor = await conn.execute(sql.RUN_STATUS, {"run_id": run_id})
+        row = await cursor.fetchone()
+    return str(row["status"]) if row else None
+
+
 class _Moved(Exception):
     """The run left `from_status` first: roll the restart back."""
 

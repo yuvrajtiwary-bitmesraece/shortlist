@@ -5,6 +5,7 @@ Every request needs `Authorization: Bearer <JWT>` (never a query parameter):
 - service tokens (scope "internal", subject "service:web", 2 minutes) for server calls.
 """
 
+import logging
 import uuid
 from dataclasses import dataclass
 from typing import Annotated
@@ -12,6 +13,8 @@ from typing import Annotated
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from qstash import Receiver
+from qstash.errors import SignatureError
 
 from .settings import Settings, get_settings
 
@@ -25,6 +28,8 @@ REQUIRED_CLAIMS = ["exp", "iat", "iss", "aud", "sub", "scope"]
 CLOCK_LEEWAY_S = 10
 
 _bearer = HTTPBearer(auto_error=False)
+logger = logging.getLogger(__name__)
+QSTASH_CLOCK_TOLERANCE_S = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,3 +99,25 @@ def require_service(principal: Annotated[Principal, Depends(_principal)]) -> Pri
 
 UserPrincipal = Annotated[Principal, Depends(require_user)]
 ServicePrincipal = Annotated[Principal, Depends(require_service)]
+
+
+def qstash_signed(settings: Settings, signature: str, body: bytes, path: str) -> bool:
+    """True only for a request QStash signed for exactly AI_BASE_URL + `path` and this
+    body (spec 3.13, 7): the `Upstash-Signature` JWT, checked by the qstash SDK against
+    the current or the next signing key. No keys configured: nothing passes."""
+    current = settings.qstash_current_signing_key
+    upcoming = settings.qstash_next_signing_key
+    if current is None or upcoming is None or not signature:
+        return False
+    try:
+        text = body.decode("utf-8")
+        Receiver(current.get_secret_value(), upcoming.get_secret_value()).verify(
+            signature=signature,
+            body=text,
+            url=settings.ai_base_url + path,
+            clock_tolerance=QSTASH_CLOCK_TOLERANCE_S,
+        )
+    except (SignatureError, UnicodeDecodeError):
+        logger.warning("qstash signature refused path=%s", path)
+        return False
+    return True

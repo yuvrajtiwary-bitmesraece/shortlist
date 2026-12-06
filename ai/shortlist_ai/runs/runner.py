@@ -235,6 +235,43 @@ async def prepare_resume(
     return graph_input, initial_state(run_id, user_id, run.job_id, run.billing), payer
 
 
+BACKGROUND_NEEDS_KEY = (
+    "Shortlist prepares jobs in the background only with your own Gemini key. Open the "
+    "job and start the check yourself."
+)
+
+
+async def run_in_background(
+    db: Database, settings: Settings, run_id: UUID, app: AppClients, storage: Any
+) -> str:
+    """A background run (EarlyBird auto-prepare, spec 3.6, 3.14): QStash delivers it, it
+    runs to its first stop (the review screen, or a deal-breaker question) and the run
+    row says how it went. Only own-key runs go in the background, so no trial is ever
+    spent without a click. Returns the run's status afterwards; a second delivery of
+    the same message changes nothing."""
+    claimed = await store.claim_queued(db, run_id)
+    if claimed is None:
+        return await store.run_status(db, run_id) or "missing"
+    try:
+        if claimed.billing != quota.OWN_KEY:
+            raise RunRejected(403, BACKGROUND_NEEDS_KEY)
+        payer = await _payer_for_run(
+            db, settings, claimed.user_id, claimed.job_id, claimed.billing, app
+        )
+    except RunRejected as exc:
+        seq = await store.last_event_seq(db, run_id) + 1
+        await store.insert_event(db, run_id, seq, "error", "", exc.message, {"code": "key"})
+        await store.finish_segment(
+            db, run_id, "failed", store.Usage(), error_code="key", error_message=exc.message
+        )
+        return "failed"
+    deps = Deps(db, CountingLLM(payer.llm), payer.embedder, storage, settings)
+    initial = initial_state(run_id, claimed.user_id, claimed.job_id, claimed.billing)
+    queue: asyncio.Queue[str | None] = asyncio.Queue()  # nobody listens; events are saved
+    await _execute(deps, settings, run_id, initial, initial, queue)
+    return await store.run_status(db, run_id) or "missing"
+
+
 def settle_for(status: str, interrupt_kind: str | None) -> store.Settle:
     """Spec 3.12: consume at the review screen (the expensive work is done) or when the
     run completes; refund when it fails or the user stops; keep it while it waits at
