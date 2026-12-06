@@ -33,11 +33,11 @@ def _post(path: str, payload: dict[str, Any], timeout_s: float) -> dict[str, Any
     except httpx.HTTPError as exc:
         logger.warning("ai call failed path=%s error=%s", path, type(exc).__name__)
         raise AIServiceError() from exc
-    if response.status_code == 429:
-        raise AIServiceError(BUSY, status=429)
     if response.status_code >= 400:
         logger.warning("ai call failed path=%s status=%s", path, response.status_code)
-        # The AI service puts user-safe messages in "detail" for 4xx errors it raises.
+        # The AI service puts user-safe messages in "detail" for 4xx errors it raises:
+        # a 429 says which limit (today's budget with its reset time, or the user's own
+        # key's daily limit). A 429 without one (the platform's) is just "busy".
         detail = ""
         if response.status_code < 500:
             try:
@@ -45,7 +45,8 @@ def _post(path: str, payload: dict[str, Any], timeout_s: float) -> dict[str, Any
                 detail = body.get("detail") if isinstance(body.get("detail"), str) else ""
             except ValueError:
                 detail = ""
-        raise AIServiceError(detail or UNAVAILABLE, status=response.status_code)
+        fallback = BUSY if response.status_code == 429 else UNAVAILABLE
+        raise AIServiceError(detail or fallback, status=response.status_code)
     data: dict[str, Any] = response.json()
     return data
 

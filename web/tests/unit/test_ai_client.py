@@ -46,7 +46,9 @@ def test_embed_and_search_payloads() -> None:
 @pytest.mark.parametrize(
     ("status", "body", "message"),
     [
-        (429, {"detail": "busy"}, ai_client.BUSY),
+        (429, {"detail": "Today's free runs are used up."}, "Today's free runs are used up."),
+        (429, {}, ai_client.BUSY),
+        (429, {"detail": {"code": 1}}, ai_client.BUSY),
         (502, {"detail": "Traceback: secret internals"}, ai_client.UNAVAILABLE),
         (503, {}, ai_client.UNAVAILABLE),
         (422, {"detail": "Empty query."}, "Empty query."),

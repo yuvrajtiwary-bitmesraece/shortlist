@@ -8,8 +8,13 @@ steps don't mention a card.
 Hunter's were checked in its API docs and pricing page in December 2026: sign-up at
 hunter.io/users/sign_up, keys at hunter.io/api-keys, and a free plan of 50 credits a
 month. The pricing page doesn't say whether a card or a work email is needed, so the
-notes don't promise either; Yuvraj checks at sign-up (runbook). Gemini comes with its
-block.
+notes don't promise either; Yuvraj checks at sign-up (runbook).
+
+Gemini's were checked in Google's API key, pricing and rate-limit docs in December
+2026: AI Studio makes a Google Cloud project and a key for a new user once they accept
+its terms; the free tier is free of charge and its content is used to improve Google's
+products; daily limits reset at midnight Pacific time, per project; and unrestricted
+old-style keys are refused ("Restrict to Gemini API only" fixes them).
 """
 
 from dataclasses import dataclass
@@ -137,4 +142,59 @@ HUNTER = Guide(
     ),
 )
 
-GUIDES = {PDL.provider: PDL, HUNTER.provider: HUNTER}
+GEMINI = Guide(
+    provider="gemini",
+    name="Gemini",
+    used_for="With your own key, every run (fit check, tailored resume, messages) uses "
+    "Google's free daily limit on your key instead of Shortlist's free runs, so you can "
+    "keep going after your 2 free runs.",
+    site_label="Google AI Studio",
+    site_url="https://aistudio.google.com/apikey",
+    key_page_url="https://aistudio.google.com/apikey",
+    shots=(
+        Shot(
+            "img/keys/gemini-1-ai-studio.svg",
+            "Google AI Studio's API Keys page after signing in with Google",
+            "Sign in with your Google account and accept AI Studio's terms. It makes a "
+            "project and a key for you.",
+        ),
+        Shot(
+            "img/keys/gemini-2-api-keys.svg",
+            "The API Keys page in Google AI Studio, with the key's copy button",
+            "On the API Keys page, copy your key. No key yet? Click Create API key.",
+        ),
+    ),
+    notes=(
+        "Free: AI Studio's free tier costs nothing and needs no card.",
+        "Don't turn on billing in Google Cloud for this project. Then it can never "
+        "charge you: when the free daily limit is used, requests just stop until it "
+        "resets (midnight Pacific time, 12:30 or 1:30 pm IST).",
+        "What goes where: your key is stored encrypted, and only Shortlist's AI service "
+        "uses it, to call Gemini for your runs. Gemini gets your resume lines with your "
+        "name, email, phone and links removed, and the job post; never your key or your "
+        "contact details. We only ever show the key's last 4 characters.",
+        "On the free tier, Google may use what's sent to Gemini to improve its products.",
+        "You can delete the key here anytime.",
+    ),
+    faq=(
+        (
+            "Shortlist says my key isn't valid.",
+            "Open API Keys in AI Studio, copy the key with its copy button and paste all "
+            "of it. If the key shows as Unrestricted, click Add restrictions, choose "
+            "Restrict to Gemini API only, then Restrict key: Google refuses unrestricted "
+            "older keys.",
+        ),
+        (
+            "It says my free daily limit is used.",
+            "Google's free tier has a daily limit per project. It resets at midnight "
+            "Pacific time (12:30 or 1:30 pm IST). Don't turn on billing to get past it.",
+        ),
+        (
+            "AI Studio isn't available for my account.",
+            "A school or work Google account may have it turned off. Try a personal Google "
+            "account.",
+        ),
+    ),
+)
+
+GUIDES = {GEMINI.provider: GEMINI, PDL.provider: PDL, HUNTER.provider: HUNTER}

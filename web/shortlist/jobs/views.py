@@ -13,6 +13,8 @@ from django.db.models import OuterRef, Subquery
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
+from django.utils.http import urlencode
 from django.views.decorators.http import require_GET, require_http_methods
 from django_htmx.http import HttpResponseClientRedirect
 
@@ -25,6 +27,7 @@ from shortlist.profiles.services import get_profile
 from shortlist.referrers.views import card_context as referrers_card_context
 from shortlist.resumes.views import card_context as resume_card_context
 from shortlist.resumes.views import latest_approved
+from shortlist.runs import trials
 from shortlist.runs.models import FitReport, Run
 from shortlist.tracker.views import card_context as tracker_card_context
 
@@ -122,6 +125,10 @@ def detail(request: HttpRequest, job_id: UUID) -> HttpResponse:
         "has_report": bool(run and hasattr(run, "fit_report")),
         "profile_ready": EvidenceItem.objects.filter(user=user, archived_at__isnull=True).exists(),
         "ai_url": settings.AI_BASE_URL,
+        "access": trials.access(user, timezone.now()),
+        "key_url": reverse("key_page", args=["gemini"])
+        + "?"
+        + urlencode({"next": request.get_full_path()}),
         **resume_card_context(request, latest_approved(user, job_id)),
         **messages_context(user, job_id),
         **referrers_card_context(user, user_job.job),
