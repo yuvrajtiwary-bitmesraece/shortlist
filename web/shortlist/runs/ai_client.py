@@ -1,0 +1,69 @@
+"""Server-to-server calls from web to the AI service (spec 3.1, 3.2).
+
+Every call carries a fresh 2-minute service token. Errors become AIServiceError with a
+message that's safe to show; the details go to the log, never to the user.
+"""
+
+import logging
+from typing import Any
+
+import httpx
+from django.conf import settings
+
+from .ai_tokens import issue_service_token
+
+logger = logging.getLogger(__name__)
+
+UNAVAILABLE = "Our AI service didn't answer. Please try again in a minute."
+BUSY = "Our AI is busy right now. Please try again in a minute."
+
+
+class AIServiceError(Exception):
+    def __init__(self, message: str = UNAVAILABLE, status: int | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status = status
+
+
+def _post(path: str, payload: dict[str, Any], timeout_s: float) -> dict[str, Any]:
+    url = f"{settings.AI_BASE_URL}{path}"
+    headers = {"Authorization": f"Bearer {issue_service_token()}"}
+    try:
+        response = httpx.post(url, json=payload, headers=headers, timeout=timeout_s)
+    except httpx.HTTPError as exc:
+        logger.warning("ai call failed path=%s error=%s", path, type(exc).__name__)
+        raise AIServiceError() from exc
+    if response.status_code == 429:
+        raise AIServiceError(BUSY, status=429)
+    if response.status_code >= 400:
+        logger.warning("ai call failed path=%s status=%s", path, response.status_code)
+        # The AI service puts user-safe messages in "detail" for 4xx errors it raises.
+        detail = ""
+        if response.status_code < 500:
+            try:
+                body = response.json()
+                detail = body.get("detail") if isinstance(body.get("detail"), str) else ""
+            except ValueError:
+                detail = ""
+        raise AIServiceError(detail or UNAVAILABLE, status=response.status_code)
+    data: dict[str, Any] = response.json()
+    return data
+
+
+def extract_profile(masked_text: str) -> dict[str, Any]:
+    """Structured profile from masked resume text (never send unmasked text)."""
+    return _post("/v1/profile/extract", {"text": masked_text}, timeout_s=55)
+
+
+def embed_evidence(user_id: Any, evidence_ids: list[Any] | None = None) -> dict[str, Any]:
+    """Embed the user's active evidence that has no embedding yet (or only `evidence_ids`)."""
+    payload: dict[str, Any] = {"user_id": str(user_id)}
+    if evidence_ids is not None:
+        payload["evidence_ids"] = [str(i) for i in evidence_ids]
+    return _post("/v1/embed", payload, timeout_s=55)
+
+
+def search_evidence(user_id: Any, queries: list[str], k: int = 3) -> dict[str, Any]:
+    return _post(
+        "/v1/evidence/search", {"user_id": str(user_id), "queries": queries, "k": k}, timeout_s=30
+    )

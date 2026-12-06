@@ -1,0 +1,86 @@
+{
+  "data": {
+    "user": {
+      "login": "octocat",
+      "repositories": {
+        "nodes": [
+          {
+            "nameWithOwner": "octocat/Spoon-Knife",
+            "description": "This repo is for demonstration purposes only.",
+            "url": "https://github.com/octocat/Spoon-Knife",
+            "stargazerCount": 14262,
+            "languages": {
+              "nodes": [
+                {
+                  "name": "HTML"
+                },
+                {
+                  "name": "CSS"
+                }
+              ]
+            }
+          },
+          {
+            "nameWithOwner": "octocat/Hello-World",
+            "description": "My first repository on GitHub!",
+            "url": "https://github.com/octocat/Hello-World",
+            "stargazerCount": 4096,
+            "languages": {
+              "nodes": []
+            }
+          },
+          {
+            "nameWithOwner": "octocat/octocat.github.io",
+            "description": null,
+            "url": "https://github.com/octocat/octocat.github.io",
+            "stargazerCount": 1223,
+            "languages": {
+              "nodes": [
+                {
+                  "name": "CSS"
+                },
+                {
+                  "name": "HTML"
+                },
+                {
+                  "name": "JavaScript"
+                }
+              ]
+            }
+          },
+          {
+            "nameWithOwner": "octocat/hello-worId",
+            "description": "My first repository on GitHub.",
+            "url": "https://github.com/octocat/hello-worId",
+            "stargazerCount": 850,
+            "languages": {
+              "nodes": []
+            }
+          },
+          {
+            "nameWithOwner": "octocat/git-consortium",
+            "description": "This repo is for demonstration purposes only.",
+            "url": "https://github.com/octocat/git-consortium",
+            "stargazerCount": 639,
+            "languages": {
+              "nodes": []
+            }
+          },
+          {
+            "nameWithOwner": "octocat/test-repo1",
+            "description": null,
+            "url": "https://github.com/octocat/test-repo1",
+            "stargazerCount": 514,
+            "languages": {
+              "nodes": []
+            }
+          }
+        ]
+      }
+    },
+    "search": {
+      "issueCount": 0,
+      "nodes": []
+    }
+  }
+}

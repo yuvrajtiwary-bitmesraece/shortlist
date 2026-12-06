@@ -26,6 +26,34 @@
   .toast {
     @apply rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-900;
   }
+  .toast-info {
+    @apply border-sky-200 bg-sky-50 text-sky-900;
+  }
+  .toast-warning,
+  .alert-warning {
+    @apply rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900;
+  }
+  .toast-error,
+  .alert-error {
+    @apply rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-900;
+  }
+  .errorlist {
+    @apply mt-1 text-sm text-red-700;
+  }
+  .entry {
+    @apply border-t border-slate-100 pt-4 first-of-type:border-t-0 first-of-type:pt-0;
+  }
+  .spinner {
+    @apply inline-block size-4 animate-spin rounded-full border-2 border-slate-300 border-t-indigo-600;
+  }
+  /* HTMX indicators (htmx's own inline indicator styles are off for the CSP). */
+  .htmx-indicator {
+    @apply hidden;
+  }
+  .htmx-request .htmx-indicator,
+  .htmx-request.htmx-indicator {
+    @apply inline-flex;
+  }
   .skip-link {
     @apply sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:rounded-md focus:bg-white focus:px-3 focus:py-2 focus:shadow;
   }

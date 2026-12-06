@@ -32,7 +32,7 @@
 
   {% if messages %}
     <div class="page mt-4 space-y-2" role="status">
-      {% for message in messages %}<p class="toast">{{ message }}</p>{% endfor %}
+      {% for message in messages %}<p class="toast toast-{{ message.level_tag }}">{{ message }}</p>{% endfor %}
     </div>
   {% endif %}
 

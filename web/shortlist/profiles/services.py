@@ -1,0 +1,414 @@
+"""Onboarding work behind the views (spec 3.4): read an upload, save the confirmed
+profile as entries + evidence, import GitHub, and ask the AI service to embed.
+
+Views stay thin; everything here is testable without HTTP.
+"""
+
+import hashlib
+import logging
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from django.conf import settings
+from django.db import transaction
+from django.db.models import OuterRef, Subquery, Value
+from django.db.models.functions import Coalesce
+from django.utils import timezone
+
+from shortlist.accounts.models import User
+from shortlist.common import ratelimit
+from shortlist.runs import ai_client
+
+from . import contact as contact_mod
+from . import github, pdf
+from .contact import ContactDetails
+from .models import EVIDENCE_TEXT_MAX, EvidenceItem, Profile, ProfileEntry, ResumeUpload
+
+logger = logging.getLogger(__name__)
+
+MAX_MASKED_CHARS = 40_000  # the AI service's limit
+TOO_LONG = "This resume has more text than we can read. Upload a shorter version."
+UPLOAD_LIMIT = "You've uploaded 10 resumes today. Try again tomorrow."
+
+
+class UploadLimitReached(Exception):
+    message = UPLOAD_LIMIT
+
+
+@dataclass(frozen=True)
+class UploadResult:
+    upload: ResumeUpload
+    reused: bool  # same file as before: no PDF reading, no AI call
+
+
+@dataclass(frozen=True)
+class GitHubImport:
+    created: int
+    kept: int
+    archived: int
+
+
+def get_profile(user: User) -> Profile:
+    profile, _ = Profile.objects.get_or_create(user=user)
+    return profile
+
+
+def contact_for(profile: Profile, upload: ResumeUpload | None) -> ContactDetails:
+    """What we know about the user's contact details, for masking and unmasking."""
+    return ContactDetails(
+        name=profile.full_name,
+        emails=[profile.contact_email] if profile.contact_email else [],
+        phones=[profile.phone] if profile.phone_enc else [],
+        urls=dict(upload.url_map) if upload else {},
+    )
+
+
+def _save_contact(profile: Profile, found: ContactDetails, github_username: str) -> None:
+    """A new resume is the latest truth: overwrite what it states, keep the rest."""
+    if found.name:
+        profile.full_name = found.name[:200]
+    if found.email:
+        profile.contact_email = found.email[:254]
+    if found.phone:
+        profile.phone = found.phone[:30]
+    links = dict(profile.links or {})
+    for key in ("linkedin", "github", "portfolio"):
+        if value := getattr(found, key):
+            links[key] = value[:500]
+    profile.links = links
+    username = github_username or found.github_username
+    if username:
+        profile.github_username = username
+        links["github"] = f"https://github.com/{username}"
+
+
+def process_upload(user: User, data: bytes, github_username: str = "") -> UploadResult:
+    """PDF → text → masked text → AI extraction, saved for the confirm screen.
+
+    Raises pdf.ResumeFileError, UploadLimitReached or ai_client.AIServiceError, all
+    with messages that are safe to show."""
+    sha256 = hashlib.sha256(data).hexdigest()
+    profile = get_profile(user)
+
+    existing = ResumeUpload.objects.filter(user=user, sha256=sha256).first()
+    if existing is not None and existing.extraction:
+        if github_username:
+            profile.github_username = github_username
+            profile.links = {**profile.links, "github": f"https://github.com/{github_username}"}
+        profile.onboarding_state = Profile.Onboarding.CONFIRM
+        profile.save()
+        return UploadResult(existing, reused=True)
+
+    parsed = pdf.extract_text(data)
+    masked = contact_mod.split_contact(parsed.text, parsed.links)
+    if len(masked.text) > MAX_MASKED_CHARS:
+        raise pdf.ResumeFileError(TOO_LONG)
+    if not ratelimit.hit(user.pk, ratelimit.RESUME_UPLOADS):
+        raise UploadLimitReached()
+
+    # Only the masked text leaves this service. The PDF and raw text are dropped here.
+    extraction = ai_client.extract_profile(masked.text)
+
+    with transaction.atomic():
+        _save_contact(profile, masked.contact, github_username)
+        profile.onboarding_state = Profile.Onboarding.CONFIRM
+        profile.save()
+        upload, _ = ResumeUpload.objects.update_or_create(
+            user=user,
+            sha256=sha256,
+            defaults={
+                "page_count": parsed.page_count,
+                "extraction": extraction,
+                "url_map": masked.contact.urls,
+                "extracted_at": timezone.now(),
+            },
+        )
+    return UploadResult(upload, reused=False)
+
+
+def _year(value: str | None) -> int | None:
+    years = re.findall(r"\b(19[5-9]\d|20\d\d|2100)\b", value or "")
+    return int(years[-1]) if years else None
+
+
+def confirm_initial(profile: Profile, upload: ResumeUpload) -> dict[str, Any]:
+    """Initial values for the confirm screen, with hidden values put back for the owner."""
+    contact = contact_for(profile, upload)
+
+    def show(text: str | None) -> str:
+        return contact_mod.unmask(text or "", contact)
+
+    data = (upload.extraction or {}).get("profile", {})
+    flagged = set((upload.extraction or {}).get("not_verbatim", []))
+
+    def entry_flags(bullets: list[str]) -> str:
+        return "\n".join(show(b) for b in bullets if b in flagged)
+
+    education = data.get("education") or []
+    first_end = education[0].get("end") if education else None
+    links = profile.links or {}
+    return {
+        "profile": {
+            "full_name": profile.full_name,
+            "contact_email": profile.contact_email or profile.user.email,
+            "phone": profile.phone,
+            "city": profile.city,
+            "linkedin": links.get("linkedin", ""),
+            "github_username": profile.github_username,
+            "portfolio": links.get("portfolio", ""),
+            "grad_year": profile.grad_year or _year(first_end),
+            "years_experience": profile.years_experience,
+            "skills": ", ".join(data.get("skills") or profile.skills),
+            "skill_lines": "\n".join(show(s) for s in data.get("skill_lines") or []),
+            "achievements": "\n".join(show(a) for a in data.get("achievements") or []),
+        },
+        "education": [
+            {k: show(e.get(k)) for k in ("school", "degree", "field", "start", "end", "score")}
+            for e in education
+        ],
+        "experience": [
+            {
+                **{k: show(e.get(k)) for k in ("title", "org", "location", "start", "end")},
+                "bullets": "\n".join(show(b) for b in e.get("bullets") or []),
+                "flagged": entry_flags(e.get("bullets") or []),
+            }
+            for e in data.get("experiences") or []
+        ],
+        "projects": [
+            {
+                "name": show(p.get("name")),
+                "tech": ", ".join(p.get("tech") or []),
+                "link": upload.url_map.get(p.get("link") or "", "")
+                if (p.get("link") or "").startswith("[URL_")
+                else "",
+                "bullets": "\n".join(show(b) for b in p.get("bullets") or []),
+                "flagged": entry_flags(p.get("bullets") or []),
+            }
+            for p in data.get("projects") or []
+        ],
+    }
+
+
+def education_text(edu: dict[str, Any]) -> str:
+    """One evidence line per education entry, built only from the confirmed fields."""
+    degree = edu.get("degree") or ""
+    if edu.get("field"):
+        degree = f"{degree} in {edu['field']}" if degree else edu["field"]
+    dates = " – ".join(d for d in (edu.get("start"), edu.get("end")) if d)
+    parts = [p for p in (degree, edu["school"], dates, edu.get("score")) if p]
+    return ", ".join(parts)
+
+
+def _cap(text: str) -> str:
+    return text[:EVIDENCE_TEXT_MAX]
+
+
+@transaction.atomic
+def save_confirmed(
+    user: User,
+    upload: ResumeUpload,
+    profile_data: dict[str, Any],
+    education: list[dict[str, Any]],
+    experience: list[dict[str, Any]],
+    projects: list[dict[str, Any]],
+) -> list[Any]:
+    """Save the confirm screen: profile fields, entries, and one evidence item per bullet,
+    skills line, achievement and education entry. Previous resume entries and evidence
+    are archived (old resume versions still resolve their citations); GitHub items and
+    notes are kept. Returns the new evidence ids."""
+    now = timezone.now()
+    profile = Profile.objects.select_for_update().get(user=user)
+
+    profile.full_name = profile_data["full_name"]
+    profile.contact_email = profile_data["contact_email"]
+    profile.phone = profile_data["phone"]
+    profile.city = profile_data["city"]
+    profile.github_username = profile_data["github_username"]
+    profile.links = {
+        "linkedin": profile_data["linkedin"],
+        "github": (
+            f"https://github.com/{profile_data['github_username']}"
+            if profile_data["github_username"]
+            else ""
+        ),
+        "portfolio": profile_data["portfolio"],
+    }
+    profile.skills = profile_data["skills"]
+    profile.years_experience = profile_data["years_experience"]
+    profile.grad_year = profile_data["grad_year"]
+    if education:
+        top = education[0]
+        profile.college_name = top["school"]
+        profile.degree = top.get("degree") or ""
+        profile.field = top.get("field") or ""
+    profile.onboarding_state = Profile.Onboarding.DONE
+    profile.save()
+
+    contact = contact_for(profile, upload)
+
+    def mask(text: str) -> str:
+        return _cap(contact_mod.mask_known(text, contact))
+
+    ProfileEntry.objects.filter(user=user, archived_at__isnull=True).update(archived_at=now)
+    EvidenceItem.objects.filter(
+        user=user, source__in=EvidenceItem.RESUME_SOURCES, archived_at__isnull=True
+    ).update(archived_at=now)
+
+    entries: list[ProfileEntry] = []
+    items: list[EvidenceItem] = []
+
+    def evidence(
+        source: str, ref: str, text: str, entry: ProfileEntry | None = None, url: str = ""
+    ) -> None:
+        items.append(
+            EvidenceItem(
+                user=user,
+                entry=entry,
+                source=source,
+                source_ref=ref[:300],
+                text=mask(text),
+                url=url,
+            )
+        )
+
+    for i, edu in enumerate(education):
+        entry = ProfileEntry(
+            user=user,
+            kind=ProfileEntry.Kind.EDUCATION,
+            org=edu["school"],
+            title=edu.get("degree") or "",
+            field=edu.get("field") or "",
+            start_date=edu.get("start") or "",
+            end_date=edu.get("end") or "",
+            score=edu.get("score") or "",
+            sort_order=i,
+        )
+        entries.append(entry)
+        evidence(
+            EvidenceItem.Source.RESUME_BULLET,
+            f"Education › {edu['school']}",
+            education_text(edu),
+            entry,
+        )
+
+    for i, exp in enumerate(experience):
+        entry = ProfileEntry(
+            user=user,
+            kind=ProfileEntry.Kind.EXPERIENCE,
+            org=exp["org"],
+            title=exp["title"],
+            location=exp.get("location") or "",
+            start_date=exp.get("start") or "",
+            end_date=exp.get("end") or "",
+            sort_order=i,
+        )
+        entries.append(entry)
+        for n, bullet in enumerate(exp["bullets"], start=1):
+            evidence(
+                EvidenceItem.Source.RESUME_BULLET,
+                f"Experience › {exp['org']} › bullet {n}",
+                bullet,
+                entry,
+            )
+
+    for i, project in enumerate(projects):
+        entry = ProfileEntry(
+            user=user,
+            kind=ProfileEntry.Kind.PROJECT,
+            title=project["name"],
+            tech=project["tech"],
+            url=project.get("link") or "",
+            sort_order=i,
+        )
+        entries.append(entry)
+        for n, bullet in enumerate(project["bullets"], start=1):
+            evidence(
+                EvidenceItem.Source.RESUME_BULLET,
+                f"Projects › {project['name']} › bullet {n}",
+                bullet,
+                entry,
+                url=entry.url,
+            )
+
+    for n, line in enumerate(profile_data["skill_lines"], start=1):
+        evidence(EvidenceItem.Source.RESUME_SKILLS, f"Skills › line {n}", line)
+    for n, line in enumerate(profile_data["achievements"], start=1):
+        evidence(EvidenceItem.Source.RESUME_BULLET, f"Achievements › {n}", line)
+
+    ProfileEntry.objects.bulk_create(entries)
+    EvidenceItem.objects.bulk_create(items)
+    new_ids = [item.id for item in items]
+
+    # Unchanged lines keep their vectors: copy them instead of spending embedding quota.
+    previous = (
+        EvidenceItem.objects.filter(user=user, text=OuterRef("text"), embedding__isnull=False)
+        .exclude(id__in=new_ids)
+        .order_by("-created_at")
+    )
+    EvidenceItem.objects.filter(id__in=new_ids).update(
+        embedding=Subquery(previous.values("embedding")[:1]),
+        embedding_model=Coalesce(Subquery(previous.values("embedding_model")[:1]), Value("")),
+    )
+
+    upload.confirmed_at = now
+    upload.url_map = contact.urls  # may have gained links typed on the confirm screen
+    upload.save(update_fields=["confirmed_at", "url_map"])
+    return new_ids
+
+
+def import_github(user: User, username: str) -> GitHubImport:
+    """Fetch merged PRs and repos and sync them into evidence. Unchanged items are kept
+    (with their vectors); changed or vanished ones are archived."""
+    items = github.fetch_items(username, settings.GITHUB_TOKEN)
+    now = timezone.now()
+    with transaction.atomic():
+        active = {
+            (e.source, e.url): e
+            for e in EvidenceItem.objects.filter(
+                user=user, source__in=EvidenceItem.GITHUB_SOURCES, archived_at__isnull=True
+            )
+        }
+        to_create: list[EvidenceItem] = []
+        to_archive: list[Any] = []
+        seen: set[tuple[str, str]] = set()
+        kept = 0
+        for item in items:
+            key = (item.source, item.url)
+            if key in seen:
+                continue
+            seen.add(key)
+            text = contact_mod.mask_private(item.text)[:EVIDENCE_TEXT_MAX]
+            old = active.get(key)
+            if old is not None and old.text == text:
+                kept += 1
+                continue
+            if old is not None:
+                to_archive.append(old.id)
+            to_create.append(
+                EvidenceItem(
+                    user=user, source=item.source, source_ref=item.url, text=text, url=item.url
+                )
+            )
+        to_archive += [e.id for key, e in active.items() if key not in seen]
+        EvidenceItem.objects.filter(id__in=to_archive).update(archived_at=now)
+        EvidenceItem.objects.bulk_create(to_create)
+
+        profile = get_profile(user)
+        profile.github_username = username
+        profile.links = {**profile.links, "github": f"https://github.com/{username}"}
+        profile.save(update_fields=["github_username", "links", "updated_at"])
+    return GitHubImport(created=len(to_create), kept=kept, archived=len(to_archive))
+
+
+def embed_pending(user: User) -> int:
+    """Ask the AI service to embed this user's evidence that has no vector yet.
+    Raises ai_client.AIServiceError; evidence stays searchable by full text meanwhile."""
+    result = ai_client.embed_evidence(user.pk)
+    return int(result.get("embedded", 0))
+
+
+def pending_embeddings(user: User) -> int:
+    return EvidenceItem.objects.filter(
+        user=user, archived_at__isnull=True, embedding__isnull=True
+    ).count()

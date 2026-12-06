@@ -1,0 +1,184 @@
+"""Onboarding pages (spec 1.1, 3.4, 3.16): upload → confirm → done (evidence + GitHub)."""
+
+from typing import cast
+from uuid import UUID
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.http import HttpRequest, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views.decorators.http import require_http_methods, require_POST
+from django_htmx.http import HttpResponseClientRedirect
+
+from shortlist.accounts.models import User
+from shortlist.runs.ai_client import AIServiceError
+
+from . import forms, github, pdf, services
+from .models import EvidenceItem, Profile, ResumeUpload
+
+
+def _user(request: HttpRequest) -> User:
+    return cast("User", request.user)
+
+
+def _go(request: HttpRequest, url: str) -> HttpResponse:
+    """Redirect that also works for HTMX requests (a plain 302 would be swapped in)."""
+    if getattr(request, "htmx", False):
+        return HttpResponseClientRedirect(url)
+    return redirect(url)
+
+
+@login_required
+def onboarding(request: HttpRequest) -> HttpResponse:
+    """Send people to the step they're on."""
+    user = _user(request)
+    profile = services.get_profile(user)
+    if profile.onboarding_state == Profile.Onboarding.DONE:
+        return redirect("onboarding_done")
+    upload = (
+        ResumeUpload.objects.filter(user=user, extraction__isnull=False)
+        .order_by("-extracted_at")
+        .first()
+    )
+    if profile.onboarding_state == Profile.Onboarding.CONFIRM and upload is not None:
+        return redirect("onboarding_confirm", upload_id=upload.id)
+    return redirect("onboarding_resume")
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def resume(request: HttpRequest) -> HttpResponse:
+    user = _user(request)
+    profile = services.get_profile(user)
+    form = forms.ResumeUploadForm(
+        request.POST or None,
+        request.FILES or None,
+        initial={"github_username": profile.github_username},
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            result = services.process_upload(
+                user, form.cleaned_data["resume"], form.cleaned_data["github_username"]
+            )
+        except pdf.ResumeFileError as exc:
+            form.add_error("resume", str(exc))
+        except services.UploadLimitReached as exc:
+            form.add_error("resume", exc.message)
+        except AIServiceError as exc:
+            form.add_error(None, exc.message)
+        else:
+            if result.reused:
+                messages.info(request, "Same file as before, so we skipped reading it again.")
+            return _go(request, reverse("onboarding_confirm", args=[result.upload.id]))
+    htmx = bool(getattr(request, "htmx", False))
+    template = "profiles/_upload_form.html" if htmx else "profiles/resume.html"
+    return render(request, template, {"form": form})
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def confirm(request: HttpRequest, upload_id: UUID) -> HttpResponse:
+    user = _user(request)
+    upload = get_object_or_404(ResumeUpload, id=upload_id, user=user)
+    if not upload.extraction:
+        return redirect("onboarding_resume")
+    profile = services.get_profile(user)
+    initial = services.confirm_initial(profile, upload)
+
+    if request.method == "POST":
+        profile_form = forms.ProfileForm(request.POST, initial=initial["profile"])
+        education = forms.EducationFormSet(request.POST, prefix="edu")
+        experience = forms.ExperienceFormSet(request.POST, prefix="exp")
+        projects = forms.ProjectFormSet(request.POST, prefix="proj")
+        checks = [f.is_valid() for f in (profile_form, education, experience, projects)]
+        if all(checks):
+            services.save_confirmed(
+                user,
+                upload,
+                profile_form.cleaned_data,
+                forms.kept(education),
+                forms.kept(experience),
+                forms.kept(projects),
+            )
+            messages.success(request, "Profile saved. Your evidence is ready to use.")
+            return redirect("onboarding_done")
+    else:
+        profile_form = forms.ProfileForm(initial=initial["profile"])
+        education = forms.EducationFormSet(initial=initial["education"], prefix="edu")
+        experience = forms.ExperienceFormSet(initial=initial["experience"], prefix="exp")
+        projects = forms.ProjectFormSet(initial=initial["projects"], prefix="proj")
+
+    return render(
+        request,
+        "profiles/confirm.html",
+        {
+            "upload": upload,
+            "profile_form": profile_form,
+            "education": education,
+            "experience": experience,
+            "projects": projects,
+            "flagged_count": len((upload.extraction or {}).get("not_verbatim", [])),
+        },
+    )
+
+
+@login_required
+def done(request: HttpRequest) -> HttpResponse:
+    user = _user(request)
+    profile = services.get_profile(user)
+    items = list(
+        EvidenceItem.objects.filter(user=user, archived_at__isnull=True)
+        .only("id", "source", "source_ref", "text", "url", "embedding_model")
+        .order_by("source", "created_at", "id")
+    )
+    return render(
+        request,
+        "profiles/done.html",
+        {
+            "profile": profile,
+            "resume_items": [i for i in items if i.source in EvidenceItem.RESUME_SOURCES],
+            "github_items": [i for i in items if i.source in EvidenceItem.GITHUB_SOURCES],
+            "pending": services.pending_embeddings(user),
+            "github_form": forms.GitHubImportForm(
+                initial={"github_username": profile.github_username}
+            ),
+        },
+    )
+
+
+@login_required
+@require_POST
+def index_evidence(request: HttpRequest) -> HttpResponse:
+    """HTMX: embed evidence that has no vector yet; returns the status line."""
+    user = _user(request)
+    error = ""
+    try:
+        embedded = services.embed_pending(user)
+    except AIServiceError as exc:
+        error = exc.message
+    pending = services.pending_embeddings(user)
+    if not error and pending and not embedded:
+        error = "Indexing didn't finish."  # no progress: stop the page from retrying
+    return render(request, "profiles/_index_status.html", {"pending": pending, "error": error})
+
+
+@login_required
+@require_POST
+def github_import(request: HttpRequest) -> HttpResponse:
+    user = _user(request)
+    form = forms.GitHubImportForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "That doesn't look like a GitHub username.")
+        return redirect("onboarding_done")
+    try:
+        result = services.import_github(user, form.cleaned_data["github_username"])
+    except github.GitHubError as exc:
+        messages.error(request, exc.message)
+    else:
+        messages.success(
+            request,
+            f"GitHub imported: {result.created} new, {result.kept} unchanged, "
+            f"{result.archived} removed.",
+        )
+    return redirect("onboarding_done")
