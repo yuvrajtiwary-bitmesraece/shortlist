@@ -1,0 +1,53 @@
+"""Synthetic resume PDFs for tests (fictional people only; never real resumes here).
+
+Core PDF fonts are Latin-1, so these use plain ASCII bullets and dashes.
+"""
+
+from fpdf import FPDF
+
+RESUME_LINES = [
+    "ASHA VERMA",
+    "Pune, India | +91 98765 43210 | asha.verma@example.com | github.com/ashav-test",
+    "EXPERIENCE",
+    "Software Engineering Intern, Northwind Labs    Jan 2025 - Jun 2025",
+    "- Built an order-tracking API in Django REST Framework serving 2,000 daily users",
+    "- Reduced nightly ETL runtime by 35% by batching upsert queries in PostgreSQL",
+    "PROJECTS",
+    "Habit Tracker | React, FastAPI | https://habits-demo.vercel.app",
+    "- Shipped a habit tracker PWA with offline sync",
+    "SKILLS",
+    "Languages: Python, TypeScript, SQL",
+    "EDUCATION",
+    "Example Institute of Technology - B.Tech, Computer Science, 2021 - 2025, CGPA 8.4/10",
+]
+
+
+def make_pdf(
+    lines: list[str] | None = None,
+    *,
+    links: list[tuple[str, str]] | None = None,
+    pages: int = 1,
+    password: str | None = None,
+) -> bytes:
+    """A text PDF. `links` are (visible text, target) pairs added as hyperlinks."""
+    pdf = FPDF()
+    if password:
+        pdf.set_encryption(owner_password="owner-" + password, user_password=password)
+    for page in range(pages):
+        pdf.add_page()
+        pdf.set_font("Helvetica", size=10)
+        for line in lines if lines is not None else RESUME_LINES:
+            pdf.multi_cell(0, 5, line if page == 0 else f"{line} (page {page + 1})",
+                           new_x="LMARGIN", new_y="NEXT")  # fmt: skip
+        if page == 0:
+            for text, target in links or []:
+                pdf.cell(text=text + "  ", link=target)
+    return bytes(pdf.output())
+
+
+def blank_pdf() -> bytes:
+    """Like a scanned resume: pages but no text layer."""
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.rect(20, 20, 100, 50)
+    return bytes(pdf.output())
