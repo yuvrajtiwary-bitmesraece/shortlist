@@ -1,0 +1,78 @@
+"""The default one-line brief (spec Appendix C), from the user's own profile.
+
+For example "Ex-SDE Intern @UKG | Open-source contributor @Apple, @NestJS":
+- up to two jobs, newest first: "Title @Org", or "Ex-Title @Org" once it has ended;
+- open-source work: the owners of other people's repos with a merged PR of theirs;
+- with neither, the degree: "B.Tech @BIT Mesra".
+
+Nothing is invented: every part comes from an entry or evidence item. The user can
+edit it on the Settings page; clearing it there writes this default again.
+"""
+
+import re
+from urllib.parse import urlparse
+
+from shortlist.accounts.models import User
+from shortlist.profiles.models import EvidenceItem, Profile, ProfileEntry
+
+MAX_CHARS = 200
+MAX_JOBS = 2
+MAX_OWNERS = 3
+_CURRENT = re.compile(r"^\s*$|present|current|now|ongoing|till date|to date", re.I)
+
+
+def _owner(url: str) -> str:
+    parsed = urlparse(url)
+    if parsed.hostname not in {"github.com", "www.github.com"}:
+        return ""
+    parts = [p for p in parsed.path.split("/") if p]
+    return parts[0] if len(parts) >= 4 and parts[2] == "pull" else ""
+
+
+def _job_part(entry: ProfileEntry) -> str:
+    title, org = " ".join(entry.title.split()), " ".join(entry.org.split())
+    if not title or not org:
+        return title or org
+    prefix = "" if _CURRENT.search(entry.end_date or "") else "Ex-"
+    return f"{prefix}{title} @{org}"
+
+
+def generate(user: User, profile: Profile) -> str:
+    parts: list[str] = []
+    jobs = ProfileEntry.objects.filter(
+        user=user, kind=ProfileEntry.Kind.EXPERIENCE, archived_at__isnull=True
+    ).order_by("sort_order", "created_at")
+    for entry in jobs[:MAX_JOBS]:
+        part = _job_part(entry)
+        if part:
+            parts.append(part)
+
+    mine = (profile.github_username or "").casefold()
+    owners: list[str] = []
+    prs = EvidenceItem.objects.filter(
+        user=user, source=EvidenceItem.Source.GITHUB_PR, archived_at__isnull=True
+    ).order_by("created_at")
+    for item in prs.only("url"):
+        owner = _owner(item.url)
+        if owner and owner.casefold() != mine and owner.casefold() not in map(str.casefold, owners):
+            owners.append(owner)
+    if owners:
+        parts.append("Open-source contributor " + ", ".join(f"@{o}" for o in owners[:MAX_OWNERS]))
+
+    if not parts and profile.degree and profile.college_name:
+        degree, college = " ".join(profile.degree.split()), " ".join(profile.college_name.split())
+        parts.append(f"{degree} @{college}")
+
+    while len(parts) > 1 and len(" | ".join(parts)) > MAX_CHARS:
+        parts.pop()
+    return " | ".join(parts)[:MAX_CHARS].strip()
+
+
+def ensure(user: User, profile: Profile) -> str:
+    """The user's brief; an empty one is filled with the default first."""
+    if not profile.brief_line:
+        brief = generate(user, profile)[:MAX_CHARS]
+        if brief:
+            profile.brief_line = brief
+            Profile.objects.filter(pk=profile.pk).update(brief_line=brief)
+    return profile.brief_line

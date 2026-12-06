@@ -1,0 +1,83 @@
+"""The Settings page's message settings (spec 3.8, 3.16) and the answers form."""
+
+from typing import Any
+
+from django import forms
+
+from shortlist.profiles.forms import AREA, INPUT
+
+from . import templates
+from .brief import MAX_CHARS as BRIEF_MAX_CHARS
+
+MAX_QUESTIONS = 5
+MAX_QUESTION_CHARS = 500
+
+
+class MessageSettingsForm(forms.Form):
+    brief_line = forms.CharField(
+        label="Your one-line brief",
+        max_length=BRIEF_MAX_CHARS,
+        required=False,
+        help_text="Goes into every message as {brief}. Leave it empty and we'll write it "
+        "from your profile again.",
+        widget=forms.TextInput(attrs={"class": INPUT, "data-counter": "", "maxlength": "200"}),
+    )
+    linkedin_premium = forms.BooleanField(
+        label="I have LinkedIn Premium (connection notes up to 300 characters)",
+        required=False,
+    )
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        for field in templates.FIELDS:
+            widget: forms.Widget
+            attrs = {"class": AREA, "data-counter": "", "maxlength": str(field.max_chars)}
+            if field.rows == 1:
+                widget = forms.TextInput(attrs=attrs)
+            else:
+                widget = forms.Textarea(attrs={**attrs, "rows": str(field.rows)})
+            self.fields[field.kind] = forms.CharField(
+                label=field.label,
+                max_length=field.max_chars,
+                required=False,
+                strip=False,
+                help_text=field.help,
+                widget=widget,
+            )
+
+    def template_fields(self) -> list[forms.BoundField]:
+        return [self[field.kind] for field in templates.FIELDS]
+
+    def clean(self) -> dict[str, Any]:
+        cleaned = super().clean() or {}
+        for kind in templates.KINDS:
+            value = (cleaned.get(kind) or "").strip()
+            if not value:
+                cleaned[kind] = templates.defaults()[kind]  # empty: back to the default
+                continue
+            for error in templates.placeholder_errors(kind, value):
+                self.add_error(kind, error)
+            cleaned[kind] = value
+        return cleaned
+
+
+class AnswersForm(forms.Form):
+    questions = forms.CharField(
+        label="Questions from the application",
+        help_text=f"One question per line, up to {MAX_QUESTIONS}.",
+        max_length=MAX_QUESTIONS * (MAX_QUESTION_CHARS + 1),
+        widget=forms.Textarea(attrs={"class": AREA, "rows": "4"}),
+    )
+
+    def clean_questions(self) -> list[str]:
+        lines = [" ".join(q.split()) for q in self.cleaned_data["questions"].splitlines()]
+        questions = [q for q in lines if q]
+        if not questions:
+            raise forms.ValidationError("Paste at least one question.")
+        if len(questions) > MAX_QUESTIONS:
+            raise forms.ValidationError(f"Paste at most {MAX_QUESTIONS} questions at a time.")
+        if any(len(q) > MAX_QUESTION_CHARS for q in questions):
+            raise forms.ValidationError(
+                f"Each question can be at most {MAX_QUESTION_CHARS} characters."
+            )
+        return questions
