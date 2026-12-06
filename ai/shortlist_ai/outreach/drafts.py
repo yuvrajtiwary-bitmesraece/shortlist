@@ -49,16 +49,17 @@ def resume_link(web_origin: str, share_token: str) -> str:
     return f"{web_origin.rstrip('/')}/r/{share_token}" if share_token else ""
 
 
-def compose(
+def given(
     who: Sender,
     job: dict[str, Any],
     parsed: dict[str, Any],
     link: str,
-    why_me: Line,
-) -> list[dict[str, Any]]:
-    """Connection note, referral request and cold email, as outreach_drafts rows."""
-    chosen = templates.effective(who.templates)
-    filled = templates.values(
+    *,
+    why_me_line: str = "",
+    first_name: str = templates.GREETING_NAME,
+) -> dict[str, str]:
+    """The placeholder values for one job (and one person, if `first_name` is given)."""
+    return templates.values(
         my_name=who.name,
         company=job.get("company") or parsed.get("company") or "",
         role=job.get("title") or parsed.get("title") or "",
@@ -69,8 +70,21 @@ def compose(
         brief=who.brief,
         linkedin=who.links.get("linkedin", ""),
         github=who.links.get("github", ""),
-        why_me_line=why_me.text,
+        why_me_line=why_me_line,
+        first_name=first_name,
     )
+
+
+def compose(
+    who: Sender,
+    job: dict[str, Any],
+    parsed: dict[str, Any],
+    link: str,
+    why_me: Line,
+) -> list[dict[str, Any]]:
+    """Connection note, referral request and cold email, as outreach_drafts rows."""
+    chosen = templates.effective(who.templates)
+    filled = given(who, job, parsed, link, why_me_line=why_me.text)
     note = templates.connection_note(chosen["connection_note"], filled, premium=who.premium)
     referral = templates.referral_request(chosen["referral_request"], filled)
     email = templates.cold_email(chosen["cold_email_subject"], chosen["cold_email_body"], filled)
