@@ -9,10 +9,10 @@ What goes, and when:
   2026-12-07), with the emails written to them;
 - read notifications after 60 days;
 - rate-limit windows after 2 days; finished task rows after 30; QStash day counts
-  after 90.
+  and AI usage counts (llm_usage_daily) after 90.
 
-EarlyBird's jobs, processed events and LLM usage rows join this list with the blocks
-that create them. Every step is a bounded DELETE, safe to run twice.
+EarlyBird's jobs and processed events join this list with the block that creates them.
+Every step is a bounded DELETE, safe to run twice.
 """
 
 from datetime import timedelta
@@ -27,7 +27,7 @@ from shortlist.common.models import RateCounter
 from shortlist.emails.models import EmailContact
 from shortlist.outreach.models import OutreachDraft
 from shortlist.referrers.models import ReferrerCandidate
-from shortlist.runs.models import Run, RunEvent
+from shortlist.runs.models import LlmUsageDaily, Run, RunEvent
 from shortlist.tracker.models import Application, Notification
 
 from .models import QStashDay, TaskRecord
@@ -97,4 +97,7 @@ def maintenance() -> dict[str, int]:
         "rate_counters": RateCounter.objects.filter(window_start__lt=now - 2 * days).delete()[0],
         "task_results": TaskRecord.objects.filter(finished_at__lt=now - 30 * days).delete()[0],
         "qstash_days": QStashDay.objects.filter(day__lt=(now - 90 * days).date()).delete()[0],
+        "llm_usage_days": LlmUsageDaily.objects.filter(
+            pacific_date__lt=(now - 90 * days).date()
+        ).delete()[0],
     }

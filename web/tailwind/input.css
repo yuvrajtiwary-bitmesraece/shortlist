@@ -44,6 +44,9 @@
   .btn-primary {
     @apply bg-indigo-500 text-white shadow-md shadow-indigo-950/50 hover:bg-indigo-400;
   }
+  .btn-danger {
+    @apply bg-red-600 text-white shadow-md shadow-red-950/50 hover:bg-red-500 focus-visible:outline-red-400;
+  }
   .btn-secondary {
     @apply border border-slate-700 bg-slate-800/60 text-slate-100 hover:border-slate-600 hover:bg-slate-800;
   }
@@ -85,6 +88,27 @@
   .toast-error,
   .alert-error {
     @apply rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2 text-sm text-red-200;
+  }
+  /* The privacy page's data map. */
+  .data-map {
+    @apply w-full min-w-[40rem] border-collapse text-left text-sm;
+  }
+  .data-map th,
+  .data-map td {
+    @apply border-b border-slate-800 px-3 py-2.5 align-top;
+  }
+  .data-map thead th {
+    @apply text-xs font-semibold tracking-wide text-slate-400 uppercase;
+  }
+  .data-map tbody th {
+    @apply font-medium text-slate-100;
+  }
+  .data-map td {
+    @apply text-slate-300;
+  }
+  /* Who pays for the next run: "2 free runs left." / "Runs use your own Gemini key." */
+  .run-access {
+    @apply inline-flex w-fit items-center rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 text-xs font-medium text-indigo-200;
   }
   .errorlist {
     @apply mt-1 text-sm text-red-300;

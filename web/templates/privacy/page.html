@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block head_title %}Privacy · Shortlist{% endblock head_title %}
+{% block content %}
+<p class="text-sm font-medium tracking-wide text-indigo-300 uppercase">Privacy</p>
+<h1 class="mt-1 text-3xl font-semibold">What Shortlist keeps, and why</h1>
+<p class="mt-2 max-w-2xl text-slate-400">Shortlist prepares; you send. Nothing goes out on your behalf, nothing is scraped from LinkedIn, and every line on your resume comes from your own evidence. Here is every place your data goes.</p>
+
+<div class="mt-6 grid gap-4 sm:grid-cols-3">
+  <div class="card">
+    <p class="text-sm font-semibold text-white">Contact details stay out of the AI</p>
+    <p class="mt-1 text-sm text-slate-400">Your name, emails, phone numbers and links are replaced with placeholders before any text goes to Gemini.</p>
+  </div>
+  <div class="card">
+    <p class="text-sm font-semibold text-white">Keys are locked away</p>
+    <p class="mt-1 text-sm text-slate-400">Encrypted at rest, never logged, never sent to your browser (only the last 4 characters) and never sent to the AI.</p>
+  </div>
+  <div class="card">
+    <p class="text-sm font-semibold text-white">You can leave with everything</p>
+    <p class="mt-1 text-sm text-slate-400">Download all of it as one file, or delete all of it in one step.</p>
+  </div>
+</div>
+
+<section class="card mt-6" aria-labelledby="map-heading">
+  <h2 id="map-heading" class="heading">The data map</h2>
+  <p class="mt-1 text-sm text-slate-400">Stored in Supabase (Postgres and private file storage) in Mumbai, served by Vercel in Mumbai. Only you can see your data in the app; the people who run Shortlist can reach the database to keep it working.</p>
+  <div class="mt-4 overflow-x-auto">
+    <table class="data-map">
+      <thead>
+        <tr><th scope="col">What</th><th scope="col">Why</th><th scope="col">Who else sees it</th><th scope="col">How long</th></tr>
+      </thead>
+      <tbody>
+        <tr><th scope="row">Your Google account email and name</th><td>Signing in</td><td>Google (sign-in)</td><td>Until you delete everything</td></tr>
+        <tr><th scope="row">Your resume PDF</th><td>Reading your experience</td><td>Nobody: the file is never stored</td><td>Only while it's read. We keep its fingerprint and page count</td></tr>
+        <tr><th scope="row">Your profile and evidence (jobs, projects, bullet points, skills, links)</th><td>The fit check and the tailored resume</td><td>Gemini, with contact details removed</td><td>Until you delete them or everything</td></tr>
+        <tr><th scope="row">Your phone number</th><td>The header of your resume PDF</td><td>Nobody: encrypted, never sent to the AI</td><td>Until you delete it or everything</td></tr>
+        <tr><th scope="row">Jobs you add, fit reports, resumes and messages</th><td>Preparing each application</td><td>Gemini reads the job post and your evidence. A resume's share link shows it to whoever you give the link to, until you turn the link off</td><td>Until you delete everything</td></tr>
+        <tr><th scope="row">Resume PDFs</th><td>Downloading and sharing them</td><td>Only you, through 60-second download links, and anyone you give a share link to</td><td>Until you delete everything</td></tr>
+        <tr><th scope="row">Run progress (the steps you watch)</th><td>Showing the timeline again after a reload</td><td>Nobody</td><td>30 days; the AI's working notes for a finished run, 7 days</td></tr>
+        <tr><th scope="row">People who could refer you</th><td>Showing you their public LinkedIn links</td><td>People Data Labs, with your own key: the company and the filters you choose</td><td>30 days if you don't act on them</td></tr>
+        <tr><th scope="row">Work emails found for you</th><td>Your cold emails</td><td>Hunter, with your own key: the company's domain and the person's name</td><td>30 days, unless you applied to that job</td></tr>
+        <tr><th scope="row">Applications, follow-ups and notifications</th><td>Your tracker and its reminders</td><td>Gemini writes follow-ups from the job alone; names are filled in afterwards, on Shortlist's side</td><td>Until you delete everything; read notifications 60 days</td></tr>
+        <tr><th scope="row">Your API keys (Gemini, People Data Labs, Hunter)</th><td>Calling those services for you</td><td>Only the service the key belongs to</td><td>Until you delete the key or everything</td></tr>
+        <tr><th scope="row">AI usage counts and rate-limit counters</th><td>Keeping the free tiers free</td><td>Nobody</td><td>Counts 90 days; rate-limit windows 2 days</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card mt-6" aria-labelledby="gemini-heading">
+  <h2 id="gemini-heading" class="heading">Gemini and the free tier</h2>
+  <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-300">
+    <li>Shortlist uses Google's Gemini API on its free tier, with Shortlist's own key for your 2 free runs and then your own free key.</li>
+    <li>On the free tier, Google says the content sent may be used to improve its products. That's why your name, emails, phone numbers and links are removed before anything is sent.</li>
+    <li>Your key's free limits reset at midnight Pacific time (1:30 pm IST in winter, 12:30 pm during US daylight time).</li>
+    <li>Shortlist never turns on billing, and never asks you to.</li>
+  </ul>
+</section>
+
+<section class="card mt-6" aria-labelledby="control-heading">
+  <h2 id="control-heading" class="heading">Your controls</h2>
+  {% if user.is_authenticated %}
+    <div class="mt-3 grid gap-4 sm:grid-cols-2">
+      <form method="post" action="{% url 'privacy_export' %}" class="rounded-xl border border-slate-800 p-4">
+        {% csrf_token %}
+        <p class="font-medium">Export my data</p>
+        <p class="mt-1 text-sm text-slate-400">One JSON file: profile, evidence, jobs, fit reports, resumes, messages, people, applications and key details (never the keys themselves).</p>
+        <button type="submit" class="btn btn-secondary mt-3">Download my data</button>
+      </form>
+      <div class="rounded-xl border border-red-500/30 bg-red-500/5 p-4">
+        <p class="font-medium text-red-200">Delete everything</p>
+        <p class="mt-1 text-sm text-slate-400">Your account, every row about you, your PDFs and the AI's working notes, within a minute. It can't be undone.</p>
+        <a href="{% url 'privacy_delete' %}" class="btn btn-danger mt-3">Delete everything…</a>
+      </div>
+    </div>
+  {% else %}
+    <p class="mt-2 text-sm text-slate-400">Sign in to download your data or delete everything.</p>
+  {% endif %}
+</section>
+{% endblock content %}

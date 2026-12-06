@@ -1,21 +1,29 @@
-"""Presigned PDF links (SigV4 query signing, by hand).
+"""PDF storage: presigned links (SigV4 query signing) and deletes (SigV4 header
+signing), both by hand.
 
-The first test is AWS's published presigned-URL example ("Authenticating Requests:
-Using Query Parameters", Amazon S3 API reference), with AWS's documentation-only
-example credentials. Matching its signature byte for byte is the check that the
-canonical request, string to sign and signing key are right."""
+The two AWS tests are AWS's published examples ("Authenticating Requests: Using Query
+Parameters" and "Authenticating Requests: Using the Authorization Header", the GET
+Object example, Amazon S3 API reference), with AWS's documentation-only example
+credentials. Matching their signatures byte for byte is the check that the canonical
+request, string to sign and signing key are right."""
 
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+import httpx
 import pytest
+import respx
 
 from shortlist.resumes.storage import (
+    EMPTY_SHA256,
     LINK_SECONDS,
+    StorageError,
     StorageNotConfigured,
+    delete_objects,
     download_url,
     presign_get,
+    sign_headers,
 )
 
 AWS_TIME = datetime(2013, 5, 24, tzinfo=UTC)
@@ -71,3 +79,63 @@ def test_no_settings_no_links(settings: Any) -> None:
     settings.STORAGE_S3_ENDPOINT = ""
     with pytest.raises(StorageNotConfigured):
         download_url("k.pdf")
+
+
+def test_aws_example_header_signed_get() -> None:
+    headers = sign_headers(
+        method="GET",
+        url="https://examplebucket.s3.amazonaws.com/test.txt",
+        headers={"Range": "bytes=0-9"},
+        payload_hash=EMPTY_SHA256,
+        access_key_id="AKIAIOSFODNN7EXAMPLE",
+        secret_access_key="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        region="us-east-1",
+        now=AWS_TIME,
+    )
+    assert headers["x-amz-date"] == "20130524T000000Z"
+    assert headers["x-amz-content-sha256"] == EMPTY_SHA256
+    assert headers["Authorization"] == (
+        "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request,"
+        "SignedHeaders=host;range;x-amz-content-sha256;x-amz-date,"
+        "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41"
+    )
+
+
+BUCKET_URL = "https://projectref.storage.supabase.co/storage/v1/s3/pdfs"
+
+
+@respx.mock
+def test_deletes_are_signed_and_a_missing_file_is_fine(storage: Any) -> None:
+    gone = respx.delete(f"{BUCKET_URL}/u/v1/a.pdf").respond(204)
+    missing = respx.delete(f"{BUCKET_URL}/u/v2/b.pdf").respond(404)
+    delete_objects(["u/v1/a.pdf", "u/v2/b.pdf"], now=AWS_TIME)
+    assert gone.called and missing.called
+    sent = gone.calls.last.request.headers
+    assert sent["Authorization"].startswith(
+        "AWS4-HMAC-SHA256 Credential=test-access-key/20130524/ap-south-1/s3/aws4_request,"
+        "SignedHeaders=host;x-amz-content-sha256;x-amz-date,Signature="
+    )
+    assert "test-secret-key" not in str(sent)
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "reply", [httpx.Response(403), httpx.Response(500), httpx.ConnectTimeout("slow")]
+)
+def test_a_refused_delete_stops_at_once(storage: Any, reply: Any) -> None:
+    first = respx.delete(f"{BUCKET_URL}/u/a.pdf")
+    if isinstance(reply, Exception):
+        first.mock(side_effect=reply)
+    else:
+        first.mock(return_value=reply)
+    second = respx.delete(f"{BUCKET_URL}/u/b.pdf").respond(204)
+    with pytest.raises(StorageError):
+        delete_objects(["u/a.pdf", "u/b.pdf"])
+    assert not second.called
+
+
+def test_nothing_to_delete_needs_no_storage(settings: Any) -> None:
+    settings.STORAGE_S3_ENDPOINT = ""
+    delete_objects([])  # no PDFs: fine without Storage settings
+    with pytest.raises(StorageNotConfigured):
+        delete_objects(["u/a.pdf"])

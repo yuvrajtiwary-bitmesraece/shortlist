@@ -7,6 +7,7 @@ from shortlist.emails import views as emails
 from shortlist.keys import views as keys
 from shortlist.ops.views import healthz
 from shortlist.outreach import views as outreach
+from shortlist.privacy import views as privacy
 from shortlist.referrers import views as referrers
 from shortlist.resumes import views as resumes
 from shortlist.runs.views import ai_token, run_events
@@ -79,6 +80,9 @@ urlpatterns = [
     path("internal/tasks/run", internal.run_task, name="internal_task_run"),
     path("internal/schedules/<slug:name>", internal.run_schedule, name="internal_schedule"),
     path("settings", outreach.settings_page, name="settings"),
+    path("privacy", privacy.privacy_page, name="privacy"),
+    path("privacy/export", privacy.export, name="privacy_export"),
+    path("privacy/delete", privacy.delete, name="privacy_delete"),
     path("keys/<slug:provider>", keys.key_page, name="key_page"),
     path("runs/<uuid:run_id>/events", run_events, name="run_events"),
     path("runs/<uuid:run_id>/review", resumes.review, name="run_review"),
