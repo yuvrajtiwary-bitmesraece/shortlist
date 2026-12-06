@@ -1,7 +1,8 @@
-"""The agent past the knockout gate (spec 3.6 nodes 6-12), with an in-memory checkpointer
+"""The agent past the knockout gate (spec 3.6 nodes 6-13), with an in-memory checkpointer
 and stubbed data access: who may tailor, the draft → verify → critic loop, the review
-interrupt, unproven edits, the PDF upload and a retry after a failed upload. The
-Postgres version of the happy path is in test_runs_db.py (CI)."""
+interrupt, unproven edits, the PDF upload and a retry after a failed upload, and the
+messages written after approval. The Postgres version of the happy path is in
+test_runs_db.py (CI)."""
 
 import hashlib
 import io
@@ -16,7 +17,8 @@ from pypdf import PdfReader
 
 from shortlist_ai.graphs.application import graph as graph_module
 from shortlist_ai.graphs.application.deps import Deps, RunFailure
-from shortlist_ai.llm import FakeLLM, fake_defaults
+from shortlist_ai.llm import FakeLLM, LLMRateLimited, fake_defaults
+from shortlist_ai.outreach import drafts as outreach_drafts
 from shortlist_ai.resumes import store as resume_store
 from shortlist_ai.resumes.content import items
 from shortlist_ai.settings import Settings
@@ -33,6 +35,7 @@ class Resumes:
     drafts: list[dict[str, Any]] = field(default_factory=list)
     approved: list[dict[str, Any]] = field(default_factory=list)
     prepared: list[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=list)
+    outreach: list[dict[str, Any]] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -60,7 +63,21 @@ def resumes(monkeypatch: pytest.MonkeyPatch, world: World) -> Resumes:  # noqa: 
     monkeypatch.setattr(resume_store, "header", header)
     monkeypatch.setattr(resume_store, "save_draft", save_draft)
     monkeypatch.setattr(resume_store, "approve", approve)
+
+    async def sender(_db: Any, _user: uuid.UUID, _job: uuid.UUID) -> outreach_drafts.Sender:
+        return outreach_drafts.Sender(
+            name="Asha Verma",
+            links={"linkedin": "https://linkedin.com/in/asha"},
+            brief="SDE Intern @Ledgerly",
+            job_url="https://jobs.example.com/42",
+        )
+
+    async def replace(_db: Any, **kwargs: Any) -> None:
+        state.outreach.append(kwargs)
+
     monkeypatch.setattr(resume_store, "mark_prepared", mark_prepared)
+    monkeypatch.setattr(outreach_drafts, "sender", sender)
+    monkeypatch.setattr(outreach_drafts, "replace", replace)
     return state
 
 
@@ -142,6 +159,8 @@ async def test_an_owner_gets_a_reviewed_one_page_pdf(world: World, resumes: Resu
         ("human_review", "You approved your resume."),
         ("render_pdf", "Making your one-page PDF…"),
         ("render_pdf", "Your one-page PDF is ready."),
+        ("draft_outreach", "Writing your messages…"),
+        ("draft_outreach", "Your connection note, referral request and cold email are ready."),
     ]
     key = f"{state['user_id']}/{VERSION_ID}/Asha_Verma_Backend_Engineer.pdf"
     body, content_type = storage.objects[key]
@@ -153,7 +172,52 @@ async def test_an_owner_gets_a_reviewed_one_page_pdf(world: World, resumes: Resu
     assert resumes.prepared == [(uuid.UUID(state["user_id"]), uuid.UUID(state["job_id"]))]
     final = await graph.aget_state(config)
     assert final.next == () and final.values["done_message"] == graph_module.READY
-    assert tasks(llm) == ["parse_job", "fit_check", "draft_resume", "verify_claims"]
+    assert tasks(llm) == ["parse_job", "fit_check", "draft_resume", "verify_claims", "why_me"]
+
+    # The messages: written by finalize, with the share link and a checked "why me" line.
+    (written,) = resumes.outreach
+    assert written["run_id"] == uuid.UUID(state["run_id"])
+    note, referral, email = written["drafts"]
+    link = f"http://localhost:8000/r/{approved['share_token']}"
+    assert [d["kind"] for d in written["drafts"]] == [
+        "connection_note",
+        "referral_request",
+        "cold_email",
+    ]
+    assert note["body"] == (
+        "Hi there, I've applied for the Backend Engineer role. SDE Intern @Ledgerly. "
+        "Would you consider my profile?"
+    )  # the stub job has no company or location
+    assert note["char_count"] <= 200 and note["meta"]["shortened"] == []
+    assert "Job ID" not in referral["body"] and referral["body"].endswith(f"Resume: {link}")
+    assert email["subject"] == "Backend Engineer application — Asha Verma"
+    assert email["meta"]["why_me"] and email["meta"]["word_count"] <= 120
+    assert "the details are in my resume." in email["body"] and link in email["body"]
+    why_me_prompt = llm.calls[-1][2]
+    assert "Asha" not in why_me_prompt and "linkedin" not in why_me_prompt
+
+
+async def test_a_failed_why_me_line_still_gives_messages(
+    world: World,  # noqa: F811
+    resumes: Resumes,
+) -> None:
+    llm = FakeLLM(
+        {"parse_job": [PARSED], "fit_check": [FIT], "why_me": [LLMRateLimited()]},
+        defaults=fake_defaults(),
+    )
+    graph = compile_graph(llm)
+    state, config = start()
+    await drive(graph, state, config)
+    events, _ = await drive(graph, Command(resume={"decisions": {}}), config)
+    assert ("warning", 'Our AI couldn\'t write the "why me" line this time.') in [
+        (e["type"], e["message"]) for e in events
+    ]
+    (written,) = resumes.outreach
+    email = written["drafts"][2]
+    assert not email["meta"]["why_me"]
+    assert "I've applied for the Backend Engineer role.\n\nSDE Intern @Ledgerly" in email["body"]
+    final = await graph.aget_state(config)
+    assert final.values["done_message"] == graph_module.READY
 
 
 async def test_tailoring_is_for_admins_only_while_the_flag_is_on(
@@ -270,9 +334,9 @@ async def test_a_failed_upload_retries_from_the_pdf_step(
     storage = MemoryStorage()
     retry = compile_graph(llm, storage, saver=saver)
     events, _ = await drive(retry, None, config)
-    assert [e["step"] for e in events] == ["render_pdf", "render_pdf"]
+    assert [e["step"] for e in events] == ["render_pdf"] * 2 + ["draft_outreach"] * 2
     assert len(storage.objects) == 1 and len(resumes.approved) == 1
-    assert tasks(llm) == ["parse_job", "fit_check", "draft_resume", "verify_claims"]
+    assert tasks(llm) == ["parse_job", "fit_check", "draft_resume", "verify_claims", "why_me"]
 
 
 async def test_a_storage_error_message_reaches_the_user(

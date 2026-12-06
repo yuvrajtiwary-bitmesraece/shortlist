@@ -2,7 +2,7 @@
 tables (spec 9): parse once, stream a run, pause at the knockout gate, resume from a
 fresh app (a new process as far as the run can tell), retry a failure from its
 checkpoint, one active run per user, no access to other users' jobs or runs, and an
-admin's run through the resume review to an approved one-page PDF.
+admin's run through the resume review to an approved one-page PDF and its messages.
 
 The LLM is scripted (FakeLLM) and embeddings are FakeEmbedder; everything else is real.
 """
@@ -194,6 +194,7 @@ async def world(db: Database) -> AsyncIterator[dict[str, uuid.UUID]]:
     for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
         await _execute(db, f"DELETE FROM {table} WHERE thread_id = ANY(%s)", threads)  # noqa: S608
     await _execute(db, "DELETE FROM run_events WHERE run_id = ANY(%s)", runs)
+    await _execute(db, "DELETE FROM outreach_drafts WHERE user_id = ANY(%s)", users)
     await _execute(db, "DELETE FROM resume_versions WHERE run_id = ANY(%s)", runs)
     await _execute(db, "DELETE FROM fit_reports WHERE run_id = ANY(%s)", runs)
     await _execute(db, "DELETE FROM runs WHERE id = ANY(%s)", runs)
@@ -517,7 +518,11 @@ async def test_an_admin_reviews_and_approves_a_one_page_pdf(
     assert wrong.status_code == 400 and "review" in wrong.json()["detail"]
 
     storage = MemoryStorage()
-    app = make_app(FakeLLM())
+    why_me = {
+        "line": "I built and shipped an API that real users rely on every day.",
+        "cites": ["e1"],
+    }
+    app = make_app(FakeLLM({"why_me": [why_me]}))
     app.state.storage = storage
     review = {"decisions": {"b3": {"action": "remove"}}, "confirm_unproven": False}
     resumed = await post(app, f"/v1/runs/{run_id}/resume", {"review": review}, user_headers(owner))
@@ -539,3 +544,24 @@ async def test_an_admin_reviews_and_approves_a_one_page_pdf(
     )
     assert user_job["status"] == "prepared"
     assert (await run_row(db, run_id))["status"] == "completed"
+
+    # The messages, with the share link (spec 3.8). The profile has no brief or links.
+    drafts = await _execute(
+        db,
+        "SELECT * FROM outreach_drafts WHERE run_id = %s ORDER BY kind",
+        uuid.UUID(run_id),
+    )
+    by_kind = {d["kind"]: d for d in drafts}
+    assert sorted(by_kind) == ["cold_email", "connection_note", "referral_request"]
+    link = f"http://localhost:8000/r/{version['share_token']}"
+    note = by_kind["connection_note"]
+    assert note["body"] == (
+        "Hi there, I've applied for Northwind Labs's Backend Engineer role in Bengaluru. "
+        "Would you consider my profile?"
+    )
+    assert note["char_count"] == len(note["body"]) and note["meta"]["char_limit"] == 200
+    assert by_kind["referral_request"]["body"].endswith(f"Resume: {link}")
+    email = by_kind["cold_email"]
+    assert email["subject"] == "Backend Engineer application — Test Owner"
+    assert why_me["line"] in email["body"] and link in email["body"]
+    assert all(d["user_id"] == owner and d["job_id"] == job for d in drafts)

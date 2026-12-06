@@ -227,6 +227,30 @@ UPDATE user_jobs SET status = 'prepared'
 WHERE user_id = %(user_id)s AND job_id = %(job_id)s AND status IN ('new', 'preparing')
 """
 
+# --- Outreach (Block 5) ---
+
+# What the messages need from the sender's profile, and the job's link. The model
+# never sees any of it: templates are filled in code.
+OUTREACH_SENDER = """
+SELECT p.full_name, p.links, p.brief_line, p.linkedin_premium, p.templates,
+       (SELECT j.url FROM jobs AS j WHERE j.id = %(job_id)s) AS job_url
+FROM profiles AS p
+WHERE p.user_id = %(user_id)s
+"""
+
+# A run's drafts are replaced as a whole, so a retried finalize writes them once.
+DELETE_RUN_DRAFTS = """
+DELETE FROM outreach_drafts
+WHERE run_id = %(run_id)s AND kind IN ('connection_note', 'referral_request', 'cold_email')
+"""
+
+INSERT_OUTREACH_DRAFT = """
+INSERT INTO outreach_drafts (id, user_id, job_id, run_id, kind, candidate_id, subject, body,
+                             char_count, meta, created_at, updated_at)
+VALUES (%(id)s, %(user_id)s, %(job_id)s, %(run_id)s, %(kind)s, NULL, %(subject)s, %(body)s,
+        %(char_count)s, %(meta)s, now(), now())
+"""
+
 ALL_STATEMENTS = {
     "EVIDENCE_TO_EMBED": EVIDENCE_TO_EMBED,
     "SET_EMBEDDINGS": SET_EMBEDDINGS,
@@ -253,4 +277,7 @@ ALL_STATEMENTS = {
     "RESUME_VERSION_FOR_RUN": RESUME_VERSION_FOR_RUN,
     "APPROVE_RESUME_VERSION": APPROVE_RESUME_VERSION,
     "MARK_JOB_PREPARED": MARK_JOB_PREPARED,
+    "OUTREACH_SENDER": OUTREACH_SENDER,
+    "DELETE_RUN_DRAFTS": DELETE_RUN_DRAFTS,
+    "INSERT_OUTREACH_DRAFT": INSERT_OUTREACH_DRAFT,
 }
