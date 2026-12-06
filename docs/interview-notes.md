@@ -297,3 +297,50 @@ One entry per build block: what was built, why, the alternatives, what breaks fi
    - `/r/<token>` checks that sharing is on, every time, then redirects to a presigned URL that expires in 60 seconds. A copied storage URL dies quickly; revoking stops the share link at once.
    - `X-Robots-Tag: noindex, nofollow` keeps it out of search engines; `no-store` and `no-referrer` keep the signed URL out of caches and other sites' logs.
    - The bucket is private, and the S3 keys (which bypass row-level security) exist only on the two servers.
+
+## Block 5: messages, settings and application answers (2026-12-07)
+
+### What was built
+
+- **Messages after approval (ai):** a new `draft_outreach` node after `render_pdf` fills the user's templates in code: a LinkedIn connection note, a referral request and a cold email. `finalize` writes them to `outreach_drafts`, replacing the run's old ones in one transaction.
+  - Connection note: at most 200 characters (300 with Premium). Shortened in the spec's order (location, brief, role), then the resume link, then the brief entirely, then cut at a word. The card says what was left out.
+  - Referral request: drops "(Job ID: …)" when the post has none.
+  - Cold email: subject plus a body of at most 120 words, with a one-line "why me" from the model (≤ 25 words, citing proven must-haves only). The line goes in only if it passes the same number and tool checks as resume bullets; otherwise the email goes without it.
+  - `{first_name}` is "there" until referrers exist (Block 6).
+- **Settings (web):** the one-line brief (written from the profile when empty), LinkedIn Premium, and the five templates with live counters. Unknown placeholders are refused with the list of allowed ones. Only changed templates are stored.
+- **Messages card (web):** each draft in an editable box with a counter and a Copy button (toast). The email has **Open in Gmail** (a compose link kept under 2,000 characters, recomputed as the user edits) and, on phones, Copy and `mailto:`.
+- **Application answers:** the user pastes up to 5 questions. Web calls `/v1/answers`; the AI service runs one hybrid search per question and one model call for all of them. Each answer (≤ 80 words) must cite evidence and pass the deterministic checks; otherwise the question is flagged: "You haven't shown this anywhere — answer yourself or add a note to your profile."
+
+### Why this design
+
+- **Templates in code, the model only where it adds something.** Notes and requests are fixed shapes with a few values; code fills them exactly, for free, and can't invent anything. The model writes only the one sentence that needs judgment ("why me") and the answers.
+- **The same checks for every model sentence.** The "why me" line and each answer go through the claim checks the resume uses. A model sentence that adds a number or tool the evidence doesn't have is dropped, not shown with a warning: these are messages the user may paste without rereading.
+- **Fail-soft where it's optional.** A failed "why me" call leaves the email without that line and the run still completes. Answers are a separate request, so a failure there never touches the run.
+- **Placeholders by regex, not `str.format`.** A template is user input. `str.format` would let `{company.__class__}` reach into Python objects; a regex over known names can only substitute strings.
+- **Store the difference from the defaults.** If the defaults improve, everyone who didn't edit a template gets the better one.
+
+### Alternatives considered
+
+- **Letting the model write whole messages:** more varied, but every message becomes a claim to check, the length rules become a retry loop, and each one costs a call.
+- **Saving edits to drafts:** another endpoint, and a re-run's new drafts would conflict with saved edits. Editing in place and copying covers the use; the templates are what persist.
+- **Answers inside the run:** the questions come from the application form later, so the run would have to pause for them or guess them.
+- **Gmail API to create drafts:** needs a sensitive OAuth scope and Google's verification, which the free `*.vercel.app` domain rules out. A compose link does the same job with no permissions.
+
+### What breaks first
+
+- **10× users:** one more model call per approved resume ("why me"), and up to 10 answer requests per user per day. Answers are the likelier hot spot: one call per request, but with up to 5 questions of context. The per-user daily limit holds until Block 9's app-wide budget.
+- **100× users:**
+  - `outreach_drafts` grows by three rows per approved run plus every answer. Small rows, but they need a retention rule with the run data.
+  - Template edge cases: users will write templates the tidy-up rules don't expect (labels in other languages, unusual punctuation). The fix is more test cases from real templates, not more rules.
+  - Gmail's link limit: long emails get cut more often as users write longer templates. A "Copy email" flow is already there; a recipient field (Block 7) makes the link longer still.
+
+### Likely interview questions
+
+1. **How do you keep a LinkedIn note under 200 characters without making it read badly?**
+   The note is built in code from a template, then shortened step by step in a fixed order: the location phrase goes ("in Pune"), the brief is cut by whole parts (" | ") and then by words, then the role ("a role at Acme"), then the resume link, then the brief entirely. Only if all that fails is the text cut at a word with "…". Each step is recorded, so the page tells the user what was left out. Missing values take their phrase with them, so an empty company gives "the Backend Engineer role", not "'s Backend Engineer role".
+
+2. **The "why me" line comes from an LLM. How do you stop it from bragging about things the user never did?**
+   It only sees proven must-haves and the evidence that proves them, under short ids, with no contact details. It must cite that evidence. Then code checks the line: every number and every tech term must appear in the cited evidence, it must be at most 25 words, and it can't use clichés or emojis. If any check fails, the line is left out and the email still works without it. A failed model call is treated the same way.
+
+3. **Why build a Gmail link instead of sending email for the user?**
+   Two reasons. Product: the spec's rule is that nothing is sent on the user's behalf; they press Send. Platform: sending or drafting through the Gmail API needs a sensitive OAuth scope, Google's app verification and a verified domain, which a free `*.vercel.app` site can't get. The compose URL (`mail.google.com/mail/?view=cm&fs=1&su=…&body=…`) needs no permissions. Its catch is length: the URL must stay under about 2,000 characters, so the body is cut at a word when needed, and the page says so.
