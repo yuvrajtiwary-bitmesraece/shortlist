@@ -1,0 +1,186 @@
+"""Job pages (spec 3.16): inbox, add a job, the job page and its HTMX partials.
+
+Every lookup goes through the user's own `user_jobs` row, so one user can never open
+another user's job, run or fit report by guessing an id.
+"""
+
+from typing import Any, cast
+from uuid import UUID
+
+from django.conf import settings
+from django.contrib.auth.decorators import login_required
+from django.db.models import OuterRef, Subquery
+from django.http import HttpRequest, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views.decorators.http import require_GET, require_http_methods
+from django_htmx.http import HttpResponseClientRedirect
+
+from shortlist.accounts.models import User
+from shortlist.profiles.models import EvidenceItem
+from shortlist.runs.models import FitReport, Run
+
+from . import services
+from .forms import JobForm
+from .models import UserJob
+
+STATUS_LABELS = {"proven": "Proven", "partial": "Partly", "missing": "Missing"}
+LEVELS = {
+    "intern": "Intern",
+    "new_grad": "New grad",
+    "junior": "Junior",
+    "mid": "Mid-level",
+    "senior": "Senior",
+    "staff_plus": "Staff or above",
+}
+RECOMMENDATIONS = {
+    "apply": "Apply",
+    "stretch": "A stretch: apply if you're keen",
+    "skip": "Probably skip this one",
+}
+
+
+def _user(request: HttpRequest) -> User:
+    return cast("User", request.user)
+
+
+def _user_job(request: HttpRequest, job_id: UUID) -> UserJob:
+    return get_object_or_404(
+        UserJob.objects.select_related("job"), user=_user(request), job_id=job_id
+    )
+
+
+@login_required
+@require_GET
+def inbox(request: HttpRequest) -> HttpResponse:
+    user = _user(request)
+    latest_score = (
+        FitReport.objects.filter(run__user=user, run__job=OuterRef("job"))
+        .order_by("-run__created_at")
+        .values("score")[:1]
+    )
+    items = (
+        UserJob.objects.filter(user=user)
+        .select_related("job")
+        .annotate(fit_score=Subquery(latest_score))
+        .order_by("-created_at")[:100]
+    )
+    return render(request, "jobs/inbox.html", {"items": items})
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def new(request: HttpRequest) -> HttpResponse:
+    form = JobForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            user_job = services.add_job(
+                _user(request), text=form.cleaned_data["text"], url=form.cleaned_data["url"]
+            )
+        except services.JobInputError as exc:
+            form.add_error(None, exc.message)
+        else:
+            url = reverse("job_detail", args=[user_job.job_id])
+            if getattr(request, "htmx", False):
+                return HttpResponseClientRedirect(url)
+            return redirect(url)
+    template = "jobs/_new_form.html" if getattr(request, "htmx", False) else "jobs/new.html"
+    return render(request, template, {"form": form}, status=400 if form.errors else 200)
+
+
+@login_required
+@require_GET
+def detail(request: HttpRequest, job_id: UUID) -> HttpResponse:
+    user_job = _user_job(request, job_id)
+    user = _user(request)
+    run = (
+        Run.objects.filter(user=user, job_id=job_id)
+        .select_related("fit_report")
+        .order_by("-created_at")
+        .first()
+    )
+    events = list(run.events.order_by("seq")) if run else []
+    question = None
+    if run and run.status == Run.Status.AWAITING_INPUT:
+        asked = [e for e in events if e.type == "awaiting_input"]
+        question = asked[-1].data if asked else None
+    context = {
+        "user_job": user_job,
+        "job": user_job.job,
+        "run": run,
+        "events": events,
+        "last_seq": events[-1].seq if events else 0,
+        "question": question,
+        "has_report": bool(run and hasattr(run, "fit_report")),
+        "profile_ready": EvidenceItem.objects.filter(user=user, archived_at__isnull=True).exists(),
+        "ai_url": settings.AI_BASE_URL,
+    }
+    return render(request, "jobs/detail.html", context)
+
+
+@login_required
+@require_GET
+def details(request: HttpRequest, job_id: UUID) -> HttpResponse:
+    """HTMX partial: the parsed job and this user's deal-breakers."""
+    user_job = _user_job(request, job_id)
+    try:
+        found = services.load_details(_user(request), user_job.job)
+    except services.JobInputError as exc:
+        return render(
+            request, "jobs/_details_error.html", {"job": user_job.job, "error": exc.message}
+        )
+    return render(
+        request,
+        "jobs/_details.html",
+        {
+            "job": user_job.job,
+            "parsed": found.parsed,
+            "knockouts": found.knockouts,
+            "level": LEVELS.get(found.parsed.get("seniority", ""), ""),
+        },
+    )
+
+
+def _uuids(values: list[Any]) -> list[UUID]:
+    out = []
+    for value in values:
+        try:
+            out.append(UUID(str(value)))
+        except ValueError:
+            continue
+    return out
+
+
+@login_required
+@require_GET
+def fit(request: HttpRequest, job_id: UUID) -> HttpResponse:
+    """HTMX partial: the latest fit report, each requirement with its cited evidence."""
+    user_job = _user_job(request, job_id)
+    user = _user(request)
+    run = (
+        Run.objects.filter(user=user, job=user_job.job, fit_report__isnull=False)
+        .select_related("fit_report")
+        .order_by("-created_at")
+        .first()
+    )
+    if run is None:
+        return render(request, "jobs/_fit.html", {"report": None})
+    report = run.fit_report
+    cited = _uuids([i for r in report.requirements for i in r.get("evidence_ids", [])])
+    evidence = {str(e.id): e for e in EvidenceItem.objects.filter(user=user, id__in=cited)}
+    rows = [
+        {
+            **r,
+            "label": STATUS_LABELS.get(r.get("status", ""), "Missing"),
+            "evidence": [evidence[i] for i in r.get("evidence_ids", []) if i in evidence],
+        }
+        for r in report.requirements
+    ]
+    context = {
+        "report": report,
+        "recommendation": RECOMMENDATIONS.get(report.recommendation, ""),
+        "must": [r for r in rows if r.get("kind") == "must"],
+        "nice": [r for r in rows if r.get("kind") == "nice"],
+        "knockouts": report.knockouts,
+    }
+    return render(request, "jobs/_fit.html", context)

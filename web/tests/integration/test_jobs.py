@@ -1,0 +1,418 @@
+"""Jobs and the job page (spec 3.5, 3.6, 3.16): adding a job, its parsed details, the
+fit report, the polling fallback, and that nobody can open another user's job or run.
+The AI service and job sites are mocked with respx. Needs Postgres (CI)."""
+
+import json
+import re
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import jwt
+import pytest
+import respx
+from django.conf import settings
+from django.db import IntegrityError, connection, transaction
+from django.test import Client
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+
+from shortlist.accounts.models import User
+from shortlist.common import ratelimit
+from shortlist.common.models import RateCounter
+from shortlist.jobs import fetch, services
+from shortlist.jobs.models import Job, UserJob
+from shortlist.profiles.models import EvidenceItem
+from shortlist.runs.models import FitReport, Run, RunEvent
+
+pytestmark = pytest.mark.django_db
+
+AI = "http://ai.test"
+ATS = Path(__file__).resolve().parent.parent / "fixtures" / "ats"
+JOB_TEXT = (
+    "Backend Engineer at Northwind Labs, Pune (onsite).\n\n"
+    "You will build payment APIs used by Indian merchants.\n\n"
+    "Requirements:\n- 4+ years of Python\n- Django and PostgreSQL in production\n"
+    "- Experience running services on AWS\n\nNice to have:\n- Kafka\n"
+)
+PARSED: dict[str, Any] = {
+    "title": "Backend Engineer",
+    "company": "Northwind Labs",
+    "location": "Pune",
+    "cities": ["Pune"],
+    "work_mode": "onsite",
+    "employment_type": "full_time",
+    "min_years": 4,
+    "max_years": None,
+    "seniority": "mid",
+    "role_category": "backend",
+    "must_have": [
+        {"text": "4+ years of Python", "skills": ["Python"]},
+        {"text": "Django and PostgreSQL in production", "skills": ["Django", "PostgreSQL"]},
+    ],
+    "nice_to_have": [{"text": "Kafka", "skills": ["Kafka"]}],
+    "education_requirements": [],
+    "other_requirements": [],
+    "application_questions": [],
+    "job_id": None,
+}
+KNOCKOUTS = [
+    {"type": "experience", "detail": "Asks for 4+ years; you have 1.", "severity": "block"},
+    {"type": "location", "detail": "Onsite in Pune; your city is Delhi.", "severity": "info"},
+]
+
+
+@pytest.fixture
+def user() -> User:
+    return User.objects.create_user("asha.jobs@example.com")
+
+
+@pytest.fixture
+def other() -> User:
+    return User.objects.create_user("bob.jobs@example.com")
+
+
+@pytest.fixture
+def signed_in(client: Client, user: User) -> Client:
+    client.force_login(user)
+    return client
+
+
+def add(user: User, text: str = JOB_TEXT) -> UserJob:
+    return services.add_job(user, text=text)
+
+
+def evidence(user: User, text: str) -> EvidenceItem:
+    return EvidenceItem.objects.create(
+        user=user, source=EvidenceItem.Source.NOTE, source_ref="Note", text=text
+    )
+
+
+def make_run(user: User, job: Job, status: str = Run.Status.COMPLETED) -> Run:
+    return Run.objects.create(
+        user=user, job=job, billing=Run.Billing.OWNER, status=status, thread_id="t"
+    )
+
+
+# Adding a job ----------------------------------------------------------------------
+
+
+def test_pasting_a_job_opens_its_page(signed_in: Client, user: User) -> None:
+    response = signed_in.post(reverse("jobs_new"), {"text": JOB_TEXT, "url": ""})
+    job = Job.objects.get(owner=user)
+    assert response.status_code == 302
+    assert response["Location"] == reverse("job_detail", args=[job.id])
+    assert job.source == Job.Source.PASTE and job.parsed is None
+    assert job.description.startswith("Backend Engineer at Northwind Labs")
+    assert UserJob.objects.filter(user=user, job=job, origin=UserJob.Origin.PASTE).exists()
+
+
+def test_with_htmx_the_browser_is_told_where_to_go(signed_in: Client, user: User) -> None:
+    response = signed_in.post(
+        reverse("jobs_new"), {"text": JOB_TEXT, "url": ""}, headers={"HX-Request": "true"}
+    )
+    assert response.status_code == 200
+    assert response["HX-Redirect"] == reverse("job_detail", args=[Job.objects.get().id])
+
+
+def test_form_errors_come_back_as_the_form_alone(signed_in: Client) -> None:
+    response = signed_in.post(
+        reverse("jobs_new"), {"text": "Python dev", "url": ""}, headers={"HX-Request": "true"}
+    )
+    assert response.status_code == 400
+    body = response.content.decode()
+    assert "<html" not in body
+    assert 'id="job-form"' in body and "too short" in body
+    assert not Job.objects.exists()
+
+
+def test_the_same_text_twice_is_the_same_job_but_not_across_users(user: User, other: User) -> None:
+    first = add(user)
+    again = add(user, "  " + JOB_TEXT.replace("\n", "\r\n") + "\n\n\n")  # same after tidying
+    theirs = add(other)
+    assert first.job_id == again.job_id
+    assert theirs.job_id != first.job_id
+    assert Job.objects.count() == 2 and UserJob.objects.count() == 2
+
+
+def test_linkedin_links_ask_for_the_text_and_nothing_is_fetched(signed_in: Client) -> None:
+    with respx.mock(assert_all_called=False) as mock:
+        response = signed_in.post(
+            reverse("jobs_new"), {"text": "", "url": "https://www.linkedin.com/jobs/view/123"}
+        )
+        assert not mock.calls
+    assert response.status_code == 400
+    assert "LinkedIn doesn&#x27;t let other sites read its job posts" in response.content.decode()
+    assert not Job.objects.exists()
+
+
+def test_a_greenhouse_link_is_read_through_its_api(
+    signed_in: Client, user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fetch, "_resolve", lambda host, port: ["93.184.216.34"])
+    reply = json.loads((ATS / "greenhouse_job.json").read_text("utf-8"))
+    with respx.mock:
+        respx.get("https://boards-api.greenhouse.io/v1/boards/stripe/jobs/8138044").respond(
+            json=reply
+        )
+        response = signed_in.post(
+            reverse("jobs_new"),
+            {"text": "", "url": "https://job-boards.greenhouse.io/stripe/jobs/8138044"},
+        )
+    assert response.status_code == 302
+    job = Job.objects.get(owner=user)
+    assert (job.source, job.title, job.company, job.location_raw) == (
+        Job.Source.URL,
+        "Account Executive, AI Sales",
+        "Stripe",
+        "San Francisco, CA",
+    )
+    assert job.url == "https://stripe.com/jobs/search?gh_jid=8138044"
+
+
+def test_adding_jobs_has_a_per_minute_limit(user: User) -> None:
+    for _ in range(ratelimit.JOB_ADDS.max_hits):
+        ratelimit.hit(user.pk, ratelimit.JOB_ADDS)
+    with pytest.raises(services.JobInputError) as caught:
+        add(user)
+    assert caught.value.message == services.TOO_MANY_ADDS
+
+
+# The job page ----------------------------------------------------------------------
+
+
+def test_job_pages_need_sign_in(client: Client, user: User) -> None:
+    job = add(user).job
+    for url in (reverse("jobs"), reverse("job_detail", args=[job.id])):
+        response = client.get(url)
+        assert response.status_code == 302 and "/accounts/login" in response["Location"]
+
+
+def test_job_page_loads_details_and_asks_for_evidence_first(signed_in: Client, user: User) -> None:
+    job = add(user).job
+    body = signed_in.get(reverse("job_detail", args=[job.id])).content.decode()
+    assert f'hx-get="{reverse("job_details", args=[job.id])}"' in body
+    assert "Your profile has no evidence yet" in body
+    assert 'id="run"' not in body
+
+
+def test_job_page_with_evidence_has_the_run_panel(signed_in: Client, user: User) -> None:
+    job = add(user).job
+    evidence(user, "Built a Django REST API on PostgreSQL")
+    body = signed_in.get(reverse("job_detail", args=[job.id])).content.decode()
+    assert f'data-job-id="{job.id}"' in body
+    assert f'data-ai-url="{settings.AI_BASE_URL}"' in body
+    assert "Check my fit" in body and "data-run-id" not in body
+
+
+def test_details_come_from_the_ai_service_with_this_users_deal_breakers(
+    signed_in: Client, user: User
+) -> None:
+    job = add(user).job
+    reply = {"parsed": PARSED, "parsed_model": "fake", "cached": False, "knockouts": KNOCKOUTS}
+    with respx.mock:
+        route = respx.post(f"{AI}/v1/jobs/parse").respond(json=reply)
+        response = signed_in.get(reverse("job_details", args=[job.id]))
+    sent = route.calls.last.request
+    assert json.loads(sent.content) == {"job_id": str(job.id), "user_id": str(user.pk)}
+    claims = jwt.decode(
+        sent.headers["Authorization"].removeprefix("Bearer "),
+        settings.AI_JWT_SECRET,
+        algorithms=["HS256"],
+        audience="shortlist-ai",
+        issuer="shortlist-web",
+    )
+    assert claims["scope"] == "internal"
+    body = response.content.decode()
+    assert "<html" not in body
+    assert "Northwind Labs" in body and "Mid-level" in body and "4+ years" in body
+    assert "Deal-breaker</span> Asks for 4+ years; you have 1." in body
+    assert "Django and PostgreSQL in production" in body and "Kafka" in body
+
+
+def test_a_failed_parse_offers_a_retry_and_isnt_counted(signed_in: Client, user: User) -> None:
+    job = add(user).job
+    with respx.mock:
+        route = respx.post(f"{AI}/v1/jobs/parse").respond(502, json={"detail": "upstream"})
+        for _ in range(3):  # pressing "Try again" during an outage
+            body = signed_in.get(reverse("job_details", args=[job.id])).content.decode()
+        assert route.call_count == 3
+    assert "Our AI service didn&#x27;t answer" in body
+    assert f'hx-get="{reverse("job_details", args=[job.id])}"' in body and "Try again" in body
+    used = RateCounter.objects.get(user=user, bucket=ratelimit.JOB_PARSES.bucket)
+    assert used.count == 0
+
+
+def test_the_daily_parse_limit_counts_only_new_parses(signed_in: Client, user: User) -> None:
+    fresh = add(user).job
+    parsed = add(user, JOB_TEXT + "\nA second post.").job
+    Job.objects.filter(pk=parsed.pk).update(parsed=PARSED)
+    for _ in range(ratelimit.JOB_PARSES.max_hits):
+        ratelimit.hit(user.pk, ratelimit.JOB_PARSES)
+    reply = {"parsed": PARSED, "parsed_model": "fake", "cached": True, "knockouts": []}
+    with respx.mock:
+        route = respx.post(f"{AI}/v1/jobs/parse").respond(json=reply)
+        refused = signed_in.get(reverse("job_details", args=[fresh.id])).content.decode()
+        assert not route.called
+        cached = signed_in.get(reverse("job_details", args=[parsed.id])).content.decode()
+        assert route.call_count == 1
+    assert "today&#x27;s limit of 10 new jobs" in refused
+    assert "Northwind Labs" in cached
+
+
+def test_fit_report_shows_the_users_own_evidence_only(
+    signed_in: Client, user: User, other: User
+) -> None:
+    job = add(user).job
+    mine = evidence(user, "Built a Django REST API on PostgreSQL for 2,000 daily users")
+    theirs = evidence(other, "Ran Kafka clusters at a bank")
+    run = make_run(user, job)
+    FitReport.objects.create(
+        run=run,
+        score=38,
+        recommendation=FitReport.Recommendation.SKIP,
+        summary="Strong on Django; short on years.",
+        knockouts=[KNOCKOUTS[0]],
+        requirements=[
+            {
+                "id": "r1",
+                "kind": "must",
+                "text": "Django and PostgreSQL in production",
+                "status": "proven",
+                "evidence_ids": [str(mine.id), "not-a-uuid"],
+                "note": "",
+            },
+            {
+                "id": "r2",
+                "kind": "nice",
+                "text": "Kafka",
+                "status": "partial",
+                "evidence_ids": [str(theirs.id)],  # can't happen; must not leak if it does
+                "note": "Some streaming work.",
+            },
+        ],
+    )
+    body = signed_in.get(reverse("job_fit", args=[job.id])).content.decode()
+    assert "38<span" in body and "Probably skip this one" in body
+    assert "Strong on Django; short on years." in body
+    assert "Built a Django REST API on PostgreSQL" in body
+    assert "Ran Kafka clusters" not in body
+    assert "Partly" in body and "Some streaming work." in body
+
+
+def test_no_report_yet_renders_nothing(signed_in: Client, user: User) -> None:
+    job = add(user).job
+    make_run(user, job, Run.Status.FAILED)
+    assert signed_in.get(reverse("job_fit", args=[job.id])).content.decode().strip() == ""
+
+
+def test_a_paused_run_shows_its_question_on_the_job_page(signed_in: Client, user: User) -> None:
+    job = add(user).job
+    evidence(user, "Built a Django REST API on PostgreSQL")
+    run = make_run(user, job, Run.Status.AWAITING_INPUT)
+    RunEvent.objects.create(run=run, seq=1, type="step_started", message="Reading your profile")
+    RunEvent.objects.create(
+        run=run,
+        seq=2,
+        type="awaiting_input",
+        step="knockout_gate",
+        message="Waiting for you",
+        data={
+            "question": "This job asks for 4+ years. Prepare anyway?",
+            "knockouts": KNOCKOUTS[:1],
+        },
+    )
+    body = signed_in.get(reverse("job_detail", args=[job.id])).content.decode()
+    assert f'data-run-id="{run.id}"' in body and 'data-run-status="awaiting_input"' in body
+    assert 'data-last-seq="2"' in body
+    assert "This job asks for 4+ years. Prepare anyway?" in body
+    assert 'data-decision="yes"' in body and 'data-decision="no"' in body
+    assert re.search(r'data-action="start"\s+hidden', body)  # no second run while paused
+
+
+# Polling fallback ------------------------------------------------------------------
+
+
+def test_polling_returns_new_events_and_re_arms(signed_in: Client, user: User) -> None:
+    run = make_run(user, add(user).job, Run.Status.RUNNING)
+    for seq, message in enumerate(["Reading your profile", "Reading the job", "Checking"], 1):
+        RunEvent.objects.create(run=run, seq=seq, type="progress", message=message)
+    response = signed_in.get(reverse("run_events", args=[run.id]), {"after": "1"})
+    body = response.content.decode()
+    assert 'hx-swap-oob="beforeend:#timeline"' in body
+    assert "Reading your profile" not in body
+    assert 'data-seq="2"' in body and 'data-seq="3"' in body
+    assert f"{reverse('run_events', args=[run.id])}?after=3" in body
+    assert "every 1500ms" in body
+    assert "HX-Trigger" not in response
+
+
+def test_polling_stops_and_shows_the_question_when_paused(signed_in: Client, user: User) -> None:
+    run = make_run(user, add(user).job, Run.Status.AWAITING_INPUT)
+    RunEvent.objects.create(
+        run=run,
+        seq=1,
+        type="awaiting_input",
+        message="Waiting for you",
+        data={"question": "This is a senior role. Prepare anyway?", "knockouts": []},
+    )
+    response = signed_in.get(reverse("run_events", args=[run.id]), {"after": "nonsense"})
+    body = response.content.decode()
+    assert json.loads(response["HX-Trigger"]) == {"run-stopped": {"status": "awaiting_input"}}
+    assert "This is a senior role. Prepare anyway?" in body
+    assert "every 1500ms" not in body
+
+
+def test_polling_a_finished_run_says_it_stopped(signed_in: Client, user: User) -> None:
+    run = make_run(user, add(user).job, Run.Status.COMPLETED)
+    response = signed_in.get(reverse("run_events", args=[run.id]), {"after": "0"})
+    assert json.loads(response["HX-Trigger"]) == {"run-stopped": {"status": "completed"}}
+
+
+# Isolation and the database --------------------------------------------------------
+
+
+def test_nobody_can_open_another_users_job_or_run(signed_in: Client, other: User) -> None:
+    theirs = add(other).job
+    run = make_run(other, theirs)
+    for name in ("job_detail", "job_details", "job_fit"):
+        assert signed_in.get(reverse(name, args=[theirs.id])).status_code == 404
+    assert signed_in.get(reverse("run_events", args=[run.id])).status_code == 404
+
+
+def test_inbox_lists_jobs_with_their_latest_score_in_constant_queries(
+    signed_in: Client, user: User
+) -> None:
+    first = add(user).job
+    old = make_run(user, first)
+    FitReport.objects.create(run=old, score=40, recommendation="stretch")
+    Run.objects.filter(pk=old.pk).update(created_at=old.created_at - timedelta(hours=1))
+    new = make_run(user, first)
+    FitReport.objects.create(run=new, score=72, recommendation="apply")
+    signed_in.get(reverse("jobs"))  # warm up: the first request can touch the session
+    with CaptureQueriesContext(connection) as one:
+        body = signed_in.get(reverse("jobs")).content.decode()
+    assert "72/100" in body and "40/100" not in body
+    for i in range(4):
+        add(user, f"{JOB_TEXT}\nPost {i}.")
+    with CaptureQueriesContext(connection) as five:
+        body = signed_in.get(reverse("jobs")).content.decode()
+    assert len(five) == len(one)
+    assert body.count("Not checked") == 4
+
+
+def test_one_active_run_per_user_is_enforced_by_the_database(user: User, other: User) -> None:
+    job = add(user).job
+    make_run(user, job, Run.Status.RUNNING)
+    make_run(user, job, Run.Status.COMPLETED)  # finished runs don't count
+    make_run(user, job, Run.Status.AWAITING_INPUT)  # a paused run doesn't hold the slot
+    make_run(other, add(other).job, Run.Status.QUEUED)  # per user
+    with pytest.raises(IntegrityError), transaction.atomic():
+        make_run(user, job, Run.Status.QUEUED)
+
+
+def test_event_numbers_are_unique_per_run(user: User) -> None:
+    run = make_run(user, add(user).job)
+    RunEvent.objects.create(run=run, seq=1, type="progress")
+    with pytest.raises(IntegrityError), transaction.atomic():
+        RunEvent.objects.create(run=run, seq=1, type="progress")

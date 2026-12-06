@@ -38,5 +38,9 @@
   {% endif %}
 </section>
 
-<p class="mt-8 text-sm text-slate-600">Next: pasting a job to check your fit arrives in the next update.</p>
+<section class="card mt-6" aria-labelledby="next-step">
+  <h2 id="next-step" class="text-lg font-semibold">Next: check your fit for a job</h2>
+  <p class="mt-1 text-sm text-slate-600">Paste a job post or a link. Each requirement is checked against the evidence above.</p>
+  <a href="{% url 'jobs_new' %}" class="btn btn-primary mt-4">Add a job</a>
+</section>
 {% endblock content %}
