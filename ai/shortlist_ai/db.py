@@ -10,7 +10,7 @@ server connection, so prepared statements are off (prepare_threshold=None).
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, cast
 
 from psycopg import AsyncConnection
 from psycopg.rows import DictRow, dict_row
@@ -49,15 +49,21 @@ class Database:
         self._lock = asyncio.Lock()
         self._opened = False
 
-    @asynccontextmanager
-    async def connection(self) -> AsyncIterator[Conn]:
+    async def pool(self) -> AsyncConnectionPool[Conn]:
+        """The opened pool, for libraries that take one (LangGraph's checkpointer)."""
         if not self._opened:
             async with self._lock:
                 if not self._opened:
                     await self._pool.open()
                     self._opened = True
-        async with self._pool.connection() as conn:
-            yield conn  # type: ignore[misc]  # the pool's connection_class is generic
+        # Rows are dicts (connect_kwargs sets row_factory); the pool's type can't say so.
+        return cast("AsyncConnectionPool[Conn]", self._pool)
+
+    @asynccontextmanager
+    async def connection(self) -> AsyncIterator[Conn]:
+        pool = await self.pool()
+        async with pool.connection() as conn:
+            yield conn
 
     async def close(self) -> None:
         if self._opened:

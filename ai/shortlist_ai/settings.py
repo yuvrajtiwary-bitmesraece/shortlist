@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     # Supabase transaction pooler (port 6543). Unset: endpoints that need it return 503.
     database_url: SecretStr | None = None
     database_sslmode: str | None = "require"
+    # Supabase session pooler (port 5432): only the build step's setup_db uses it.
+    database_url_migrations: SecretStr | None = None
 
     # Models (verified 2026-12-06, see docs/spec-deltas.md).
     llm_mode: Literal["real", "fake"] = "fake"
