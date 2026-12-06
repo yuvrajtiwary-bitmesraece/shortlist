@@ -60,9 +60,123 @@ LEFT JOIN vec ON vec.id = hits.id
 LEFT JOIN fts ON fts.id = hits.id
 """
 
+# --- Jobs (spec 3.5) ---
+
+# A job the user has in their inbox (user_jobs), never anyone else's.
+JOB_FOR_USER = """
+SELECT j.id, j.title, j.company, j.location_raw, j.description, j.parsed, j.parsed_model
+FROM jobs AS j
+JOIN user_jobs AS uj ON uj.job_id = j.id
+WHERE j.id = %(job_id)s AND uj.user_id = %(user_id)s
+"""
+
+# Parsed once, shared by everyone who has the job. Empty display fields are filled in.
+SAVE_PARSED_JOB = """
+UPDATE jobs
+SET parsed = %(parsed)s, parsed_model = %(model)s, parsed_at = now(),
+    title = CASE WHEN title = '' THEN %(title)s ELSE title END,
+    company = CASE WHEN company = '' THEN %(company)s ELSE company END,
+    location_raw = CASE WHEN location_raw = '' THEN %(location)s ELSE location_raw END
+WHERE id = %(job_id)s
+"""
+
+# What the deal-breaker rules and the fit check need from the profile.
+# One row even without a profile row (the facts are then null).
+PROFILE_FACTS = """
+SELECT p.years_experience, p.city, p.degree,
+       (SELECT count(*) FROM evidence_items AS e
+        WHERE e.user_id = me.id AND e.archived_at IS NULL) AS evidence_count
+FROM (SELECT %(user_id)s::uuid AS id) AS me
+LEFT JOIN profiles AS p ON p.user_id = me.id
+"""
+
+# --- Runs (spec 3.3, 3.6) ---
+
+# Starting a run: the job must be in the user's inbox. Staff (ADMIN_EMAILS) use
+# owner billing.
+RUN_START_CHECK = """
+SELECT u.is_staff
+FROM user_jobs AS uj
+JOIN accounts_user AS u ON u.id = uj.user_id
+WHERE uj.user_id = %(user_id)s AND uj.job_id = %(job_id)s
+"""
+
+# A run left "running" by a function that was killed would block the user forever
+# (one active run per user), so old ones are closed before a new one starts.
+EXPIRE_STALE_RUNS = """
+UPDATE runs
+SET status = 'failed', error_code = 'stale', error_message = %(message)s, finished_at = now()
+WHERE user_id = %(user_id)s AND status IN ('queued', 'running')
+  AND coalesce(started_at, created_at) < now() - make_interval(secs => %(stale_s)s)
+"""
+
+INSERT_RUN = """
+INSERT INTO runs (id, user_id, job_id, kind, billing, status, thread_id, trial_reserved,
+                  llm_calls, input_tokens, output_tokens, error_code, error_message,
+                  started_at, created_at)
+VALUES (%(run_id)s, %(user_id)s, %(job_id)s, 'application', %(billing)s, 'running',
+        %(thread_id)s, false, 0, 0, 0, '', '', now(), now())
+"""
+
+RUN_FOR_USER = """
+SELECT id, job_id, status, billing
+FROM runs
+WHERE id = %(run_id)s AND user_id = %(user_id)s
+"""
+
+# Resume (awaiting_input) or retry (failed): back to running, if still in that state.
+RESTART_RUN = """
+UPDATE runs
+SET status = 'running', started_at = now(), finished_at = NULL,
+    error_code = '', error_message = ''
+WHERE id = %(run_id)s AND user_id = %(user_id)s AND status = %(from_status)s
+RETURNING id
+"""
+
+FINISH_SEGMENT = """
+UPDATE runs
+SET status = %(status)s, error_code = %(error_code)s, error_message = %(error_message)s,
+    finished_at = CASE WHEN %(final)s THEN now() ELSE NULL END,
+    llm_calls = llm_calls + %(llm_calls)s,
+    input_tokens = input_tokens + %(input_tokens)s,
+    output_tokens = output_tokens + %(output_tokens)s
+WHERE id = %(run_id)s
+"""
+
+LAST_EVENT_SEQ = """
+SELECT coalesce(max(seq), 0) AS seq FROM run_events WHERE run_id = %(run_id)s
+"""
+
+INSERT_RUN_EVENT = """
+INSERT INTO run_events (run_id, seq, type, step, message, data, created_at)
+VALUES (%(run_id)s, %(seq)s, %(type)s, %(step)s, %(message)s, %(data)s, now())
+"""
+
+UPSERT_FIT_REPORT = """
+INSERT INTO fit_reports (run_id, score, requirements, knockouts, recommendation, summary)
+VALUES (%(run_id)s, %(score)s, %(requirements)s, %(knockouts)s, %(recommendation)s,
+        %(summary)s)
+ON CONFLICT (run_id) DO UPDATE
+SET score = EXCLUDED.score, requirements = EXCLUDED.requirements,
+    knockouts = EXCLUDED.knockouts, recommendation = EXCLUDED.recommendation,
+    summary = EXCLUDED.summary
+"""
+
 ALL_STATEMENTS = {
     "EVIDENCE_TO_EMBED": EVIDENCE_TO_EMBED,
     "SET_EMBEDDINGS": SET_EMBEDDINGS,
     "ITERATIVE_SCAN": ITERATIVE_SCAN,
     "HYBRID_CANDIDATES": HYBRID_CANDIDATES,
+    "JOB_FOR_USER": JOB_FOR_USER,
+    "SAVE_PARSED_JOB": SAVE_PARSED_JOB,
+    "PROFILE_FACTS": PROFILE_FACTS,
+    "RUN_START_CHECK": RUN_START_CHECK,
+    "EXPIRE_STALE_RUNS": EXPIRE_STALE_RUNS,
+    "INSERT_RUN": INSERT_RUN,
+    "RUN_FOR_USER": RUN_FOR_USER,
+    "RESTART_RUN": RESTART_RUN,
+    "FINISH_SEGMENT": FINISH_SEGMENT,
+    "LAST_EVENT_SEQ": LAST_EVENT_SEQ,
+    "INSERT_RUN_EVENT": INSERT_RUN_EVENT,
+    "UPSERT_FIT_REPORT": UPSERT_FIT_REPORT,
 }

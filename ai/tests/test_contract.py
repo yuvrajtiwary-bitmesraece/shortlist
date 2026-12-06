@@ -7,6 +7,7 @@ import uuid
 
 import psycopg
 import pytest
+from psycopg.types.json import Jsonb
 
 from shortlist_ai import sql
 from shortlist_ai.db import connect_kwargs, vector_literal
@@ -31,6 +32,54 @@ SAMPLE_PARAMS = {
         "embedding": vector_literal([0.1] * 768),
         "text_query": "django or postgres",
         "per_list": 20,
+    },
+    "JOB_FOR_USER": {"job_id": uuid.uuid4(), "user_id": uuid.uuid4()},
+    "SAVE_PARSED_JOB": {
+        "job_id": uuid.uuid4(),
+        "parsed": Jsonb({"title": "x"}),
+        "model": "m",
+        "title": "t",
+        "company": "c",
+        "location": "l",
+    },
+    "PROFILE_FACTS": {"user_id": uuid.uuid4()},
+    "RUN_START_CHECK": {"user_id": uuid.uuid4(), "job_id": uuid.uuid4()},
+    "EXPIRE_STALE_RUNS": {"user_id": uuid.uuid4(), "stale_s": 600, "message": "m"},
+    "INSERT_RUN": {
+        "run_id": uuid.uuid4(),
+        "user_id": uuid.uuid4(),
+        "job_id": uuid.uuid4(),
+        "billing": "trial",
+        "thread_id": "t",
+    },
+    "RUN_FOR_USER": {"run_id": uuid.uuid4(), "user_id": uuid.uuid4()},
+    "RESTART_RUN": {"run_id": uuid.uuid4(), "user_id": uuid.uuid4(), "from_status": "failed"},
+    "FINISH_SEGMENT": {
+        "run_id": uuid.uuid4(),
+        "status": "completed",
+        "error_code": "",
+        "error_message": "",
+        "final": True,
+        "llm_calls": 2,
+        "input_tokens": 10,
+        "output_tokens": 5,
+    },
+    "LAST_EVENT_SEQ": {"run_id": uuid.uuid4()},
+    "INSERT_RUN_EVENT": {
+        "run_id": uuid.uuid4(),
+        "seq": 1,
+        "type": "progress",
+        "step": "s",
+        "message": "m",
+        "data": Jsonb({}),
+    },
+    "UPSERT_FIT_REPORT": {
+        "run_id": uuid.uuid4(),
+        "score": 50,
+        "requirements": Jsonb([]),
+        "knockouts": Jsonb([]),
+        "recommendation": "apply",
+        "summary": "",
     },
 }
 
