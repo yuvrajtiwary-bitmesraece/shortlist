@@ -83,3 +83,13 @@ def answer_questions(user_id: Any, job_id: Any, questions: list[str]) -> dict[st
         {"user_id": str(user_id), "job_id": str(job_id), "questions": questions},
         timeout_s=55,
     )
+
+
+def person_notes(user_id: Any, job_id: Any, people: list[dict[str, str]]) -> dict[str, Any]:
+    """Connection notes and referral requests for named people ({"id", "first_name"}).
+    Only the id and first name of each person leave web."""
+    return _post(
+        "/v1/outreach/people",
+        {"user_id": str(user_id), "job_id": str(job_id), "people": people},
+        timeout_s=20,
+    )

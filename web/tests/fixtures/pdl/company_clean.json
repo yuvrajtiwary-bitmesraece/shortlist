@@ -1,0 +1,18 @@
+{
+  "status": 200,
+  "name": "northwind labs",
+  "size": "201-500",
+  "id": "FIXTUREcompany0001",
+  "founded": 2015,
+  "industry": "computer software",
+  "location": {"name": "bengaluru, karnataka, india", "locality": "bengaluru", "region": "karnataka", "country": "india", "continent": "asia"},
+  "linkedin_url": "linkedin.com/company/northwind-labs-fixture",
+  "linkedin_id": "0000001",
+  "facebook_url": null,
+  "twitter_url": null,
+  "website": "northwind.example",
+  "ticker": null,
+  "type": "private",
+  "score": 9,
+  "fuzzy_match": false
+}
