@@ -62,6 +62,13 @@ async def insert_run(db: Database, run_id: UUID, user_id: UUID, job_id: UUID, bi
         raise ActiveRunExists() from exc
 
 
+async def pending_interrupt(db: Database, run_id: UUID) -> str | None:
+    """The kind of question a paused run waits on ("knockout_confirm" or "review")."""
+    async with db.connection() as conn:
+        row = await (await conn.execute(sql.PENDING_INTERRUPT, {"run_id": run_id})).fetchone()
+    return row["kind"] if row else None
+
+
 async def run_for_user(db: Database, run_id: UUID, user_id: UUID) -> RunRow | None:
     async with db.connection() as conn:
         cursor = await conn.execute(sql.RUN_FOR_USER, {"run_id": run_id, "user_id": user_id})

@@ -1,16 +1,24 @@
-"""The application agent, part 1 (spec 3.6):
+"""The application agent (spec 3.6):
 
     load_context → parse_job (only if not parsed yet) → retrieve_evidence → fit_check
-    → knockout_gate → END
+    → knockout_gate → draft_resume → verify_claims → critic
+      ↺ back to draft_resume with feedback (at most 2 redrafts)
+    → prepare_review → human_review ⇄ apply_review (until edits are confirmed)
+    → render_pdf → finalize → END
 
-Block 4 adds drafting, verification and review after the gate. State holds only plain
-JSON values (dicts, lists, strings), so checkpoints stay readable and portable.
+A "No" at the knockout gate ends the run there. So does a user who isn't allowed to
+tailor yet (TAILORING_ADMINS_ONLY, until trials arrive in Block 9). State holds only
+plain JSON values (dicts, lists, strings), so checkpoints stay readable and portable.
 
 Nodes report progress through LangGraph's stream writer; the runner stores every event
 in run_events and forwards it to the browser. Code before `interrupt()` runs again when
-the run resumes, so the gate does nothing there but compute and ask.
+the run resumes, so the interrupting nodes do nothing there but compute and ask; their
+side effects live in the nodes before and after them.
 """
 
+import asyncio
+import hashlib
+import secrets
 from dataclasses import asdict
 from typing import Any, Literal, TypedDict
 from uuid import UUID
@@ -18,16 +26,27 @@ from uuid import UUID
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
+from uuid_utils.compat import uuid7
 
+from ... import crypto
 from ...embed.search import search
 from ...jobs import store as job_store
 from ...jobs.knockouts import Knockout, ProfileFacts, knockouts, question
 from ...jobs.schema import ParsedJob
+from ...pdf import renderer
+from ...resumes import store as resume_store
+from ...resumes.content import iter_bullets
 from ...runs import store as run_store
+from ...storage import StorageError
+from ...verify.critic import critique
+from . import claims, draft, review
 from .deps import Deps, RunFailure
 from .fit import Requirement, fit_check, requirements_from, resolve, score
 
 EVIDENCE_PER_REQUIREMENT = 3
+MAX_DRAFTS = 3  # the first draft and at most 2 redrafts (spec 3.6 node 9)
+NOT_YET = "Fit check done. Tailored resumes are open to test accounts only for now."
+READY = "Your tailored resume is ready."
 
 
 class RunState(TypedDict, total=False):
@@ -42,6 +61,20 @@ class RunState(TypedDict, total=False):
     fit: dict[str, Any]
     knockouts: list[dict[str, Any]]
     decision: str  # the knockout gate's answer: "yes" or "no"
+    billing: str  # "owner" (ADMIN_EMAILS), "trial" or "own_key"
+    material: dict[str, Any]  # entries and evidence with short ids (resumes/store.py)
+    content: dict[str, Any]  # the current draft (resumes/content.py)
+    verification: dict[str, Any]
+    critic: dict[str, Any]
+    iteration: int  # drafts so far
+    feedback: list[str]  # what the next redraft must fix
+    resume_version_id: str
+    review: dict[str, Any]  # the user's last review answer (ReviewInput)
+    review_warnings: dict[str, list[str]]  # unproven edits awaiting confirmation
+    approved: bool
+    final_content: dict[str, Any]
+    pdf: dict[str, Any]
+    done_message: str
 
 
 def emit(type_: str, step: str, message: str, data: dict[str, Any] | None = None) -> None:
@@ -178,10 +211,14 @@ def build(deps: Deps) -> StateGraph[RunState]:
             "knockouts": [k.to_dict() for k in found],
         }
 
+    def may_tailor(state: RunState) -> bool:
+        return not deps.tailoring_admins_only or state.get("billing") == "owner"
+
     async def knockout_gate(state: RunState) -> RunState:
+        done: RunState = {} if may_tailor(state) else {"done_message": NOT_YET}
         blocks = [Knockout(**k) for k in state.get("knockouts") or [] if k["severity"] == "block"]
         if not blocks:
-            return {"decision": "yes"}
+            return {"decision": "yes", **done}
         answer = interrupt(
             {
                 "kind": "knockout_confirm",
@@ -196,7 +233,178 @@ def build(deps: Deps) -> StateGraph[RunState]:
             "knockout_gate",
             "You chose to continue." if decision == "yes" else "You chose to stop here.",
         )
-        return {"decision": decision}
+        return {"decision": decision, **done}
+
+    def after_gate(state: RunState) -> Literal["draft_resume", "__end__"]:
+        if state.get("decision") != "yes" or not may_tailor(state):
+            return "__end__"
+        return "draft_resume"
+
+    async def draft_resume(state: RunState) -> RunState:
+        iteration = int(state.get("iteration") or 0) + 1
+        emit(
+            "step_started",
+            "draft_resume",
+            "Writing your tailored resume…"
+            if iteration == 1
+            else "Rewriting the lines that didn't pass the checks…",
+        )
+        material = state.get("material") or await resume_store.material(
+            deps.db, UUID(state["user_id"])
+        )
+        if not any(entry["bullets"] for entry in material["entries"]):
+            raise RunFailure("Your profile has no job or project lines to build a resume from.")
+        generation = await draft.draft(
+            deps.llm, state["job"], state["fit"]["requirements"], material,
+            state.get("feedback") or [],
+        )  # fmt: skip
+        content = draft.resolve(generation.value, material)
+        if not any(True for _ in iter_bullets(content)):
+            content = draft.original_content(material)  # nothing usable: start from originals
+        bullets = [b for _, _, b in iter_bullets(content)]
+        edited = sum(1 for b in bullets if b["change"] != "none")
+        emit(
+            "step_finished",
+            "draft_resume",
+            f"Picked {len(bullets)} lines for this job; reworded {edited}.",
+        )
+        return {"material": material, "content": content, "iteration": iteration}
+
+    async def verify_claims(state: RunState) -> RunState:
+        emit("step_started", "verify_claims", "Checking every line against your evidence…")
+        verification, _ = await claims.verify(deps.llm, state["content"], state["material"])
+        flagged = sum(1 for f in verification["bullets"].values() if f["problems"])
+        emit(
+            "step_finished",
+            "verify_claims",
+            "Every line is backed by your evidence."
+            if not flagged
+            else f"{flagged} line(s) say something the evidence doesn't.",
+        )
+        return {"verification": verification}
+
+    async def run_critic(state: RunState) -> RunState:
+        skills = {r["id"]: r.get("skills") or [] for r in state.get("requirements") or []}
+        proven = [
+            {**row, "skills": skills.get(row["id"], [])}
+            for row in state["fit"]["requirements"]
+            if row["kind"] == "must" and row["status"] == "proven"
+        ]
+        material = state["material"]
+        bullet_ids = {
+            e["id"] for e in material["evidence"]
+            if any(e["short"] in entry["bullets"] for entry in material["entries"])
+        }  # fmt: skip
+        found = critique(state["content"], proven, bullet_ids)
+        if proven:
+            covered = found["proven_musts"] - len(found["missing"])
+            emit(
+                "progress",
+                "critic",
+                f"The resume covers {covered} of {found['proven_musts']} proven must-haves.",
+            )
+        feedback = draft.feedback_lines(state["content"], state["verification"], found, material)
+        return {"critic": found, "feedback": feedback}
+
+    def after_critic(state: RunState) -> Literal["draft_resume", "prepare_review"]:
+        needs_work = claims.has_problems(state["verification"]) or not state["critic"]["passed"]
+        if needs_work and int(state.get("iteration") or 0) < MAX_DRAFTS:
+            return "draft_resume"
+        return "prepare_review"
+
+    async def prepare_review(state: RunState) -> RunState:
+        content = review.settle(state["content"], state["verification"], state["critic"])
+        saved = await resume_store.save_draft(
+            deps.db,
+            version_id=UUID(state.get("resume_version_id") or str(uuid7())),
+            user_id=UUID(state["user_id"]),
+            job_id=UUID(state["job_id"]),
+            run_id=UUID(state["run_id"]),
+            content=content,
+            verification=state["verification"],
+            critic=state["critic"],
+        )
+        if saved is None:
+            raise RunFailure("This resume was already approved.")
+        emit("step_finished", "prepare_review", "Your tailored resume is ready to review.")
+        return {"content": content, "resume_version_id": str(saved)}
+
+    async def human_review(state: RunState) -> RunState:
+        warnings = state.get("review_warnings") or {}
+        answer = interrupt(
+            {
+                "kind": "review",
+                "step": "human_review",
+                "question": (
+                    "Some of your edits aren't in your sources. Keep them anyway?"
+                    if warnings
+                    else "Check each line, then approve your resume."
+                ),
+                "resume_version_id": state["resume_version_id"],
+                "warnings": warnings,
+                "decisions": (state.get("review") or {}).get("decisions") or {},
+            }
+        )
+        return {"review": answer if isinstance(answer, dict) else {}}
+
+    async def apply_review(state: RunState) -> RunState:
+        answer = review.ReviewInput.model_validate(state.get("review") or {})
+        texts = {e["id"]: e["text"] for e in state["material"]["evidence"]}
+        final, unproven = review.apply_decisions(state["content"], answer, texts)
+        if unproven and not answer.confirm_unproven:
+            emit(
+                "progress",
+                "human_review",
+                f"{len(unproven)} edit(s) name something your evidence doesn't. Check them.",
+            )
+            return {"review_warnings": unproven, "approved": False}
+        emit("progress", "human_review", "You approved your resume.")
+        return {"final_content": final, "review_warnings": {}, "approved": True}
+
+    def after_review(state: RunState) -> Literal["human_review", "render_pdf"]:
+        return "render_pdf" if state.get("approved") else "human_review"
+
+    async def render_pdf(state: RunState) -> RunState:
+        emit("step_started", "render_pdf", "Making your one-page PDF…")
+        user_id = UUID(state["user_id"])
+        header = await resume_store.header(deps.db, user_id)
+        phone = crypto.decrypt(deps.settings, header.phone_enc) if deps.settings else ""
+        rendered = await asyncio.to_thread(renderer.render, state["final_content"], header, phone)
+        parsed = state.get("parsed") or {}
+        job = state["job"]
+        name = renderer.file_name(
+            header.name,
+            job.get("company") or parsed.get("company") or "",
+            job.get("title") or parsed.get("title") or "",
+        )
+        key = f"{user_id}/{state['resume_version_id']}/{name}"
+        try:
+            await deps.storage.put(key, rendered.pdf, "application/pdf")
+        except StorageError as exc:
+            raise RunFailure(exc.message) from exc
+        approved = await resume_store.approve(
+            deps.db,
+            run_id=UUID(state["run_id"]),
+            content=rendered.content,
+            pdf_path=key,
+            pdf_sha256=hashlib.sha256(rendered.pdf).hexdigest(),
+            pages=rendered.pages,
+            share_token=secrets.token_urlsafe(16),  # 22 characters
+        )
+        if approved is None:
+            raise RunFailure("We couldn't find the draft for this run. Start a new check.")
+        if rendered.pages > 1:
+            message = f"Your PDF is ready, but it runs to {rendered.pages} pages."
+        elif rendered.dropped:
+            message = f"Your one-page PDF is ready ({rendered.dropped} lines left out to fit)."
+        else:
+            message = "Your one-page PDF is ready."
+        emit("step_finished", "render_pdf", message, {"pages": rendered.pages})
+        return {"pdf": {"path": key, "pages": rendered.pages, "dropped": rendered.dropped}}
+
+    async def finalize(state: RunState) -> RunState:
+        await resume_store.mark_prepared(deps.db, UUID(state["user_id"]), UUID(state["job_id"]))
+        return {"done_message": READY}
 
     graph = StateGraph(RunState)
     graph.add_node("load_context", load_context)
@@ -204,10 +412,26 @@ def build(deps: Deps) -> StateGraph[RunState]:
     graph.add_node("retrieve_evidence", retrieve_evidence)
     graph.add_node("fit_check", check_fit)
     graph.add_node("knockout_gate", knockout_gate)
+    graph.add_node("draft_resume", draft_resume)
+    graph.add_node("verify_claims", verify_claims)
+    graph.add_node("critic", run_critic)
+    graph.add_node("prepare_review", prepare_review)
+    graph.add_node("human_review", human_review)
+    graph.add_node("apply_review", apply_review)
+    graph.add_node("render_pdf", render_pdf)
+    graph.add_node("finalize", finalize)
     graph.add_edge(START, "load_context")
     graph.add_conditional_edges("load_context", after_load)
     graph.add_edge("parse_job", "retrieve_evidence")
     graph.add_edge("retrieve_evidence", "fit_check")
     graph.add_edge("fit_check", "knockout_gate")
-    graph.add_edge("knockout_gate", END)
+    graph.add_conditional_edges("knockout_gate", after_gate)
+    graph.add_edge("draft_resume", "verify_claims")
+    graph.add_edge("verify_claims", "critic")
+    graph.add_conditional_edges("critic", after_critic)
+    graph.add_edge("prepare_review", "human_review")
+    graph.add_edge("human_review", "apply_review")
+    graph.add_conditional_edges("apply_review", after_review)
+    graph.add_edge("render_pdf", "finalize")
+    graph.add_edge("finalize", END)
     return graph

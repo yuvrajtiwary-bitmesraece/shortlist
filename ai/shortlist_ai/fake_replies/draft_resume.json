@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "id": "x1",
+      "bullets": [
+        {"source": "e1", "text": null, "cites": []},
+        {"source": "e2", "text": "Cut p95 latency of the ledger API from 420 ms to 180 ms with new PostgreSQL indexes", "cites": []},
+        {"source": "e3", "text": null, "cites": []}
+      ]
+    },
+    {
+      "id": "x2",
+      "bullets": [
+        {"source": "e4", "text": null, "cites": []},
+        {"source": "e5", "text": null, "cites": []}
+      ]
+    }
+  ],
+  "skills": ["Python", "Django", "PostgreSQL", "FastAPI", "Redis", "Docker", "Git"]
+}

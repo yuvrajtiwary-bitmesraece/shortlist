@@ -11,6 +11,7 @@ from .db import Database
 from .embed.embedder import get_embedder
 from .llm import get_llm
 from .settings import Settings, get_settings
+from .storage import get_storage
 
 
 @asynccontextmanager
@@ -43,6 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.llm = get_llm(resolved)
     app.state.embedder = get_embedder(resolved)
+    app.state.storage = get_storage(resolved)
 
     # Only the web site may call this service from a browser. Auth is a bearer token,
     # not a cookie, so credentials mode stays off.
