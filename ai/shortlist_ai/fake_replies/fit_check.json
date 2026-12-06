@@ -1,0 +1,11 @@
+{
+  "requirements": [
+    {"id": "r1", "status": "proven", "evidence": ["e1"], "note": "Built a Django REST Framework service."},
+    {"id": "r2", "status": "partial", "evidence": ["e2"], "note": "Tuned an API backed by PostgreSQL; query tuning itself isn't shown."},
+    {"id": "r3", "status": "missing", "evidence": [], "note": "No tests or CI work in the evidence."},
+    {"id": "r4", "status": "missing", "evidence": [], "note": "Docker isn't mentioned."},
+    {"id": "r5", "status": "missing", "evidence": [], "note": "No queue or Kafka work shown."}
+  ],
+  "summary": "Fake mode: the Django API work matches the core of this role, and the PostgreSQL experience is close. Testing and CI aren't shown yet.",
+  "recommendation": "apply"
+}

@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import evidence, profile, system
+from .api import evidence, jobs, profile, runs, system
 from .db import Database
 from .embed.embedder import get_embedder
 from .llm import get_llm
@@ -57,6 +57,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(system.router)
     app.include_router(profile.router)
     app.include_router(evidence.router)
+    app.include_router(jobs.router)
+    app.include_router(runs.router)
     return app
 
 

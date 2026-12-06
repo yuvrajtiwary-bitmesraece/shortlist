@@ -7,10 +7,13 @@ dependencies = [
     "fastapi>=0.165.2",
     "google-genai>=3.7.0",
     "langchain-google-genai>=4.5.4",
+    "langgraph>=1.2.25",
+    "langgraph-checkpoint-postgres>=3.2.1",
     "psycopg[binary,pool]>=3.3.9",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "pyjwt>=2.15.1",
+    "uuid-utils>=0.20.0",
 ]
 
 [dependency-groups]
@@ -28,6 +31,10 @@ dev = [
 # Vercel: the FastAPI instance lives in a package, not at the project root.
 [tool.vercel]
 entrypoint = "shortlist_ai.app:app"
+
+[tool.vercel.scripts]
+# LangGraph's checkpoint tables, through the session pooler (idempotent; spec 10).
+build = "python -m shortlist_ai.setup_db"
 
 [tool.ruff]
 line-length = 100
