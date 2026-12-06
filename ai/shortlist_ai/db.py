@@ -1,0 +1,70 @@
+"""Postgres access for the AI service (spec 3.1, 3.17): psycopg 3, async, plain SQL.
+
+Django owns the schema; every statement this service runs lives in `sql.py`, and a
+CI contract test runs each one against web's migrated schema.
+
+Supabase's transaction pooler (port 6543) may hand each transaction to a different
+server connection, so prepared statements are off (prepare_threshold=None).
+"""
+
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
+
+from psycopg import AsyncConnection
+from psycopg.rows import DictRow, dict_row
+from psycopg_pool import AsyncConnectionPool
+
+Conn = AsyncConnection[DictRow]
+
+
+def connect_kwargs(sslmode: str | None) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {
+        "autocommit": True,
+        "prepare_threshold": None,
+        "row_factory": dict_row,
+        "connect_timeout": 10,
+    }
+    if sslmode:
+        kwargs["sslmode"] = sslmode
+    return kwargs
+
+
+class Database:
+    """A small pool, opened on first use. Serverless instances are short-lived and
+    concurrent runs per instance are few, so the pool stays small (Supavisor
+    multiplexes the real server connections)."""
+
+    def __init__(self, url: str, *, sslmode: str | None = None, max_size: int = 5) -> None:
+        self._pool = AsyncConnectionPool(
+            url,
+            min_size=0,
+            max_size=max_size,
+            kwargs=connect_kwargs(sslmode),
+            open=False,
+            timeout=15,
+            max_idle=60,
+        )
+        self._lock = asyncio.Lock()
+        self._opened = False
+
+    @asynccontextmanager
+    async def connection(self) -> AsyncIterator[Conn]:
+        if not self._opened:
+            async with self._lock:
+                if not self._opened:
+                    await self._pool.open()
+                    self._opened = True
+        async with self._pool.connection() as conn:
+            yield conn  # type: ignore[misc]  # the pool's connection_class is generic
+
+    async def close(self) -> None:
+        if self._opened:
+            await self._pool.close()
+            self._opened = False
+
+
+def vector_literal(values: list[float]) -> str:
+    """pgvector's text format; the SQL casts it with ::vector (no numpy needed)."""
+    return "[" + ",".join(f"{v:.7g}" for v in values) + "]"

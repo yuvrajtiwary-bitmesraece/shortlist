@@ -5,6 +5,7 @@ from typing import Any
 
 import jwt
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 SECRET = "test-jwt-secret-at-least-32-bytes-long!!"
@@ -25,8 +26,13 @@ def settings() -> Settings:
 
 
 @pytest.fixture
-def client(settings: Settings) -> TestClient:
-    return TestClient(create_app(settings))
+def app(settings: Settings) -> FastAPI:
+    return create_app(settings)
+
+
+@pytest.fixture
+def client(app: FastAPI) -> TestClient:
+    return TestClient(app)
 
 
 def make_token(secret: str = SECRET, algorithm: str = "HS256", **overrides: Any) -> str:
@@ -47,3 +53,9 @@ def make_token(secret: str = SECRET, algorithm: str = "HS256", **overrides: Any)
 
 def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+def service_headers() -> dict[str, str]:
+    """What the web service sends: a 2-minute internal token."""
+    token = make_token(sub="service:web", scope="internal", exp=int(time.time()) + 120)
+    return bearer(token)

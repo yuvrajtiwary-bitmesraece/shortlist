@@ -1,0 +1,43 @@
+{
+  "education": [
+    {
+      "school": "Example Institute of Technology",
+      "degree": "B.Tech",
+      "field": "Computer Science and Engineering",
+      "start": "2022",
+      "end": "2026",
+      "score": "CGPA 8.4/10"
+    }
+  ],
+  "experiences": [
+    {
+      "org": "Acme Payments",
+      "title": "Backend Engineering Intern",
+      "location": "Bengaluru",
+      "start": "May 2025",
+      "end": "Jul 2025",
+      "bullets": [
+        "Built a Django REST Framework service for refund status lookups used by 3 internal teams",
+        "Cut p95 latency of the ledger API from 420 ms to 180 ms by adding PostgreSQL indexes",
+        "Wrote pytest integration tests that run against Postgres in GitHub Actions"
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "name": "Campus Ride Share",
+      "tech": ["FastAPI", "PostgreSQL", "Redis", "Docker"],
+      "bullets": [
+        "Designed a FastAPI backend matching riders by route overlap for 500+ students",
+        "Containerised the stack with Docker Compose and deployed it on a free tier VM"
+      ],
+      "link": null
+    }
+  ],
+  "skills": ["Python", "Django", "FastAPI", "PostgreSQL", "Redis", "Docker", "Git", "Linux"],
+  "skill_lines": [
+    "Languages: Python, SQL, JavaScript",
+    "Frameworks and tools: Django, FastAPI, PostgreSQL, Redis, Docker, Git, Linux"
+  ],
+  "achievements": ["Finalist, Smart India Hackathon 2024 (software edition)"]
+}
