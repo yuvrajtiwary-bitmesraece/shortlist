@@ -2,7 +2,7 @@
 
 Shortlist turns a job post into an honest, tailored application in minutes (fit check, one-page resume, people to ask for a referral, messages and an email ready to send), then tracks what happens so you learn what gets you callbacks.
 
-> **Status:** under construction. Done: Google sign-in, both service skeletons, CI (Block 1); resume upload, contact masking, evidence, embeddings and hybrid search, GitHub import (Block 2); adding jobs by text or link, job parsing, deal-breakers, and the agent's fit check with live steps, a pause to ask, and resume (Block 3). Next: the tailored resume (Block 4). See [docs/shortlist-spec.md](docs/shortlist-spec.md) for the full spec and [docs/interview-notes.md](docs/interview-notes.md) for build notes.
+> **Status:** under construction. Done: Google sign-in, both service skeletons, CI (Block 1); resume upload, contact masking, evidence, embeddings and hybrid search, GitHub import (Block 2); adding jobs by text or link, job parsing, deal-breakers, and the agent's fit check with live steps, a pause to ask, and resume (Block 3); the tailored resume: drafted from your own lines, checked claim by claim, reviewed by you, then a one-page PDF with a private share link (Block 4, for `ADMIN_EMAILS` accounts until trials arrive). Next: outreach messages (Block 5). See [docs/shortlist-spec.md](docs/shortlist-spec.md) for the full spec and [docs/interview-notes.md](docs/interview-notes.md) for build notes.
 
 ## Repository layout
 
@@ -21,6 +21,8 @@ flowchart LR
   W --> DB[(Supabase Postgres + pgvector, Mumbai)]
   A --> DB
   A -->|masked text only| G[Gemini API]
+  A -->|SigV4 PUT| S[(Supabase Storage: private PDFs)]
+  W -->|60 s presigned link| B
   W -->|public data, read-only token| GH[GitHub GraphQL]
 ```
 
@@ -32,6 +34,12 @@ flowchart LR
 - `knockout_gate` pauses with LangGraph's `interrupt()` when a deal-breaker blocks, and resumes in a new request from the Postgres checkpoint.
 
 The browser streams each step from the AI service over SSE (`fetch` with a 10-minute token). If streaming fails, it falls back to HTMX polling of `run_events`. One active run per user is enforced by a partial unique index.
+
+**How a fit report becomes a one-page resume:** after the gate, the agent goes on: `draft_resume → verify_claims → critic`, redrafting at most twice, then `human_review → render_pdf → finalize`.
+- `draft_resume` picks and orders the user's own entries and lines, and may reword a line. The model never writes org names, titles or dates.
+- `verify_claims` checks every number and tech term in a line against the evidence it cites (code), then asks Gemini, in one batched call, whether the evidence supports each reworded line. A line still unsupported after two redrafts goes back to the user's original.
+- `human_review` pauses for the user: each line shows the changed words and its evidence, with keep / original / edit / remove. An edit that names something the evidence lacks needs a second "keep anyway".
+- `render_pdf` compiles the resume with Typst (built-in OFL font), drops the lowest-ranked lines until it fits one page (at most 3 re-renders), and uploads it to a private bucket. Downloads and the `/r/<token>` share link redirect to a link that works for 60 seconds.
 
 ## Local development (no Docker)
 
@@ -77,7 +85,7 @@ uv run ruff format --check . && uv run ruff check . && uv run mypy .
 uvx pre-commit install               # once: format and lint on every commit
 ```
 
-Tests that touch the database are marked `integration` automatically and run in CI against Postgres (`pgvector/pgvector:pg17`). [`ci.yml`](.github/workflows/ci.yml) runs, for each service, format → lint → types → unit tests → integration tests → migration check → CSS check → `pip-audit`. The `ai` job first migrates web's schema into its Postgres, then runs every SQL statement of the AI service against it (contract test), the hybrid search tests, and the run tests. The run tests stream a whole run, pause and resume it from a fresh app, retry a failure from its checkpoint, and hit the segment timeout, with a scripted LLM and real LangGraph checkpoints.
+Tests that touch the database are marked `integration` automatically and run in CI against Postgres (`pgvector/pgvector:pg17`). [`ci.yml`](.github/workflows/ci.yml) runs, for each service, format → lint → types → unit tests → integration tests → migration check → CSS check → `pip-audit`. The `ai` job first migrates web's schema into its Postgres, then runs every SQL statement of the AI service against it (contract test), the hybrid search tests, and the run tests. The run tests stream a whole run, pause and resume it from a fresh app, retry a failure from its checkpoint, hit the segment timeout, and take an admin's run through the resume review to an approved PDF, with a scripted LLM and real LangGraph checkpoints.
 
 ## Performance (measured)
 
@@ -86,6 +94,8 @@ Tests that touch the database are marked `integration` automatically and run in 
 | 2026-12-06 | Landing page, local, anonymous | 0 database queries, 1.3 ms server time |
 | 2026-12-06 | Landing page weight | 18.5 KB CSS + 52 KB HTMX (uncompressed), under the 150 KB budget |
 | 2026-12-06 | Job page weight (Block 3) | 21.6 KB CSS + 52 KB HTMX + 9.7 KB `run.js` = 83 KB uncompressed, under the 150 KB budget |
+| 2026-12-06 | Job page weight (Block 4) | 22.3 KB CSS + 52 KB HTMX + 12.4 KB `run.js` = 87 KB uncompressed, under the 150 KB budget |
+| 2026-12-06 | Resume PDF render (Block 4, laptop) | First render in a fresh process 681 ms (loading typst); after that 12 ms. A one-page PDF is about 29 KB |
 | 2026-12-06 | Jobs inbox | The same number of queries for 1 job or 5 (latest fit score is a subquery); checked by a test |
 | 2026-12-06 | Hybrid search plan (CI Postgres, a few rows per user) | Both top-20 lists use the `user_id` index, then an exact sort (vector distance; `ts_rank_cd`). The join back for the text hash-joins the whole 40-row test table, Postgres's choice at that size. HNSW is picked only when one user has many items. Re-check the plan, with `EXPLAIN ANALYZE` timings, on Supabase once real data exists |
 

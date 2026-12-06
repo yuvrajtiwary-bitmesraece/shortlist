@@ -238,3 +238,62 @@ One entry per build block: what was built, why, the alternatives, what breaks fi
    - Redirects are followed by hand, at most two, each re-checked.
    - There's an 8 s deadline and a byte cap on what's read.
    - LinkedIn and Naukri are never fetched at all; that's their terms, not a technical limit.
+
+## Block 4: the tailored resume, review and one-page PDF (2026-12-06)
+
+### What was built
+
+- **The agent, part 2 (ai):** after the knockout gate, `draft_resume → verify_claims → critic`, looping back to the drafter at most twice, then `prepare_review → human_review ⇄ apply_review → render_pdf → finalize`.
+  - `draft_resume`: the model sees the user's entries (`x1`, `x2`, …) and their own lines (`e1`, `e2`, …). It returns which entries and lines to use, the wording (or null to keep the original) and a skills list. Code copies org names, titles and dates, and drops any line that isn't from its own entry.
+  - `verify_claims`: deterministic checks first (every line cites evidence; every number and every tech term in it is in what it cites, any spelling from a 118-term alias list; every skill is in the user's skills or evidence). Then one batched model check, only for reworded lines that passed.
+  - `critic` (code): coverage of proven must-haves (target 0.9), the bullet budget, action verbs, no first person, no near-duplicates. Its findings and the failed checks go back to the drafter as specific feedback.
+  - After the loop, anything still unsupported goes back to the user's original line, with a note saying why.
+- **Review (web):** the run pauses with a `review` interrupt. The review screen shows each line with the changed words marked, the user's own evidence under it, and keep / original / edit / remove. Edits are re-checked by the AI service. An edit naming a number or tool the evidence lacks pauses the run again, and goes through only with an explicit "keep anyway".
+- **PDF (ai):** Typst in-process with its built-in OFL font, A4, one column. Over one page → drop the two lowest-ranked lines and re-render, at most 3 times. Contact details are put back only here, from the profile (the phone decrypted with the shared Fernet keys). The PDF is uploaded to a private Supabase bucket over the S3 API with a hand-signed SigV4 PUT. The job is marked `prepared`.
+- **Links (web):** **Download PDF** and the public `/r/<token>` both answer with a 302 to a 60-second presigned URL, signed by hand. The share link sends `noindex`, `no-store` and `no-referrer`, and **Revoke link** turns it off for good.
+- **Gate:** `TAILORING_ADMINS_ONLY` until trials exist (Block 9): only `ADMIN_EMAILS` accounts go past the fit check.
+
+### Why this design
+
+- **The model picks and words; it never invents structure.** Every line starts from one of the user's own lines (`source`), so "replace with the original" is always possible, and the review can always show a before and after. Org names, titles and dates never pass through the model.
+- **Deterministic checks before the model check.** Numbers and tool names are where invented claims hide, and they're cheap to check exactly. The model check then only has to judge meaning ("led" vs "worked on"), and only for lines that changed, so most runs make one small call or none.
+- **The server enforces the "keep anyway?" confirmation.** The warning isn't just a browser dialog: the AI service re-checks every edit and pauses again until the answer carries `confirm_unproven`.
+- **Side effects outside the interrupting node.** `human_review` only asks; `apply_review` applies; `render_pdf` uploads and approves. On resume LangGraph re-runs the interrupted node from its start, so nothing happens twice. The draft is an upsert on `run_id`, and approving keeps an existing share token, so a retried segment is safe too.
+- **No lasting links to a PDF.** The bucket is private, the S3 keys never leave the servers, and every link is minted after a check (owner, or share still on) and dies in 60 seconds. Revoking takes effect at once.
+- **SigV4 by hand instead of boto3.** Two operations don't justify tens of MB in each serverless function. Matching AWS's published example signatures exactly is a strong test of a signer.
+
+### Alternatives considered
+
+- **Letting the model write bullets freely and fact-checking after:** more fluent, but every bullet becomes a claim to disprove, and the review couldn't show what changed from the original.
+- **An LLM check of every bullet:** simpler, but it costs tokens on lines that are word for word the user's own, and on lines that already failed a deterministic check.
+- **HTML → PDF (WeasyPrint, a headless browser):** heavier native dependencies or a whole browser in a serverless function. Typst compiles in-process in milliseconds.
+- **Public bucket with unguessable paths:** simpler, but a leaked link works forever and can't be revoked.
+- **Client-only review state:** the review choices and warnings are stored in the run's interrupt payload, so a reload (or another device) shows the same review with the same choices.
+
+### What breaks first
+
+- **10× users:**
+  - Gemini calls per run go up: about 4 (parse, fit, draft, verify), and up to 6 with two redrafts. The free per-minute limit is hit sooner; Block 9's budget and concurrency cap are the fix.
+  - The first PDF in a cold function takes about 0.7 s (loading typst); warm renders take about 12 ms. Fine at this scale.
+- **100× users:**
+  - **Storage:** about 30 KB per PDF, but one per run. The free 1 GB fills after ~30,000 runs; old drafts' and superseded versions' PDFs need a retention rule.
+  - **Function size and cold starts:** typst is a 28 MB native module in the ai function, alongside LangGraph. Splitting PDF rendering into its own function would keep the run function's cold start down.
+  - **Review payloads in checkpoints:** each pause stores the draft in the checkpoint and in `resume_versions`. The checkpoint retention job (Block 3's note) matters more now.
+
+### Likely interview questions
+
+1. **How do you guarantee the tailored resume doesn't invent anything?**
+   - Structure: every line must start from one of the user's own lines in the same entry; org names, titles and dates are copied by code.
+   - Exact checks: every number (with units: 2k = 2,000; 35 ≠ 35x) and every tech term (with aliases: Postgres = PostgreSQL) must appear in the evidence that line cites.
+   - Meaning check: one batched model call asks whether the cited evidence supports each reworded line, and names the unsupported phrase. No answer counts as unsupported.
+   - Loop and fallback: failures go back to the drafter as specific feedback, at most twice. Anything still unsupported reverts to the user's original line.
+   - The user sees every change marked, with its evidence, and their own edits get the same checks.
+
+2. **The run pauses for a human review that might take an hour. How does that work on serverless?**
+   The `review` interrupt saves the graph state in Postgres (checkpointer, `thread_id = run_id`) and the segment ends; no function waits. The draft is also saved in `resume_versions`, so the web service can render the review without the AI service. "Approve" posts the choices to `/v1/runs/{id}/resume`; any instance loads the checkpoint and resumes with `Command(resume=choices)`. If an edit needs confirming, the graph loops back to `human_review` and pauses again, with the warnings and the user's choices in the payload so the screen comes back as they left it.
+
+3. **How is the share link secure if anyone with it can open the PDF?**
+   - The token is 128 random bits (22 URL-safe characters), so it can't be guessed.
+   - `/r/<token>` checks that sharing is on, every time, then redirects to a presigned URL that expires in 60 seconds. A copied storage URL dies quickly; revoking stops the share link at once.
+   - `X-Robots-Tag: noindex, nofollow` keeps it out of search engines; `no-store` and `no-referrer` keep the signed URL out of caches and other sites' logs.
+   - The bucket is private, and the S3 keys (which bypass row-level security) exist only on the two servers.
