@@ -305,7 +305,79 @@ Don't send the job text if it's from a private posting.
 
 ---
 
-## 5. Backups
+## 5. The tailored resume (Block 4)
+
+Until trials arrive (Block 9), only accounts in `ADMIN_EMAILS` get a tailored resume. Anyone else's run stops after the fit check with "Tailored resumes are open to test accounts only for now." (`TAILORING_ADMINS_ONLY=true`).
+
+### A. Locally
+
+1. Pull `main`, then run `uv sync` in both `web/` and `ai/`. This block adds typst (the PDF engine, with its fonts built in), pypdf, PyYAML and cryptography to ai.
+2. In `web/`, run `uv run python manage.py migrate`. This creates `resume_versions` and removes Supabase's `anon`/`authenticated` access to it.
+3. Environment values:
+   - **Both** `web/.env` and `ai/.env`: the four storage values from section 1C step 6, plus the bucket:
+     - `STORAGE_S3_ENDPOINT`
+     - `STORAGE_S3_REGION`
+     - `STORAGE_S3_ACCESS_KEY_ID`
+     - `STORAGE_S3_SECRET_ACCESS_KEY`
+     - `STORAGE_BUCKET=pdfs`
+
+     If a file has no `STORAGE_S3_*` lines, copy them from its `.env.example`.
+   - `ai/.env`: `FIELD_ENCRYPTION_KEYS`, the same value as in `web/.env`. It puts your phone number on the PDF; without it the phone is left off. Also `TAILORING_ADMINS_ONLY=true`.
+   - `web/.env`: `ADMIN_EMAILS` = your Google email. Staff status follows this list at sign-in, so sign out and back in after changing it.
+4. Start both services as in section 4A step 5.
+5. Open a job you've already checked → **Check again**. After the fit report, new steps appear:
+   - "Writing your tailored resume…";
+   - "Checking every line against your evidence…";
+   - "The resume covers N of M proven must-haves.";
+   - "Your tailored resume is ready to review."
+6. The review opens under the steps. For each line you see:
+   - the words we changed, marked (struck-through red: removed; green: added);
+   - the evidence it rests on, as grey chips;
+   - **Keep**, **Use my original** (reworded lines only), **Edit** and **Remove**.
+7. Test the safety check: choose **Edit** on any line and add a tool you've never used (for example "with Kafka") → **Approve and make the PDF**. The review comes back with "Not found in your sources: …" and a box to tick. Tick it → **Approve and make the PDF** again.
+8. Wait for "Your one-page PDF is ready." A **Your tailored resume** card appears:
+   - **Download PDF** opens the PDF in a new tab. The link it uses works for 60 seconds only;
+   - **Copy** copies the share link. Open it in a private window: the PDF opens without signing in;
+   - **Revoke link** → **OK**. Reload the private window: it shows "Page not found".
+9. Check the PDF: one page; your name, email, phone, city and links at the top; and no number or tool that isn't in your own resume.
+
+With `LLM_MODE=fake`, the one reworded line in the fixed reply is about a fictional ledger API. On your profile the checks reject it, so your original line comes back with a note ("We kept your original line: …"). That's the checks working.
+
+### B. Dev site (Vercel)
+
+1. In **`shortlist-<x>`** (web) → **Settings** → **Environment Variables**, add these five, ticking all three environments:
+   - `STORAGE_S3_ENDPOINT`
+   - `STORAGE_S3_REGION`
+   - `STORAGE_S3_ACCESS_KEY_ID`
+   - `STORAGE_S3_SECRET_ACCESS_KEY`
+   - `STORAGE_BUCKET` = `pdfs`
+2. In **`shortlist-ai-<x>`** (ai), add the same five, plus `TAILORING_ADMINS_ONLY` = `true`. `FIELD_ENCRYPTION_KEYS` is already there from section 2B.
+3. Redeploy `shortlist-<x>` first (its build runs `migrate`), then `shortlist-ai-<x>`: **Deployments** → the latest → **⋯** → **Redeploy**.
+4. If the ai build fails with a size error, stop and tell me. The typst package adds about 28 MB; Vercel's limit for a Python function is 500 MB.
+5. On the dev site, with `LLM_MODE=real`, repeat steps A5–A9 on a real job.
+
+### C. Check the hardening
+
+1. In Supabase, open **SQL Editor** → **New query** and run:
+
+   ```sql
+   select has_table_privilege('anon', 'public.resume_versions', 'select') as resume_versions;
+   ```
+
+   It must be `false`.
+2. Go to **Storage** → **Files**. The `pdfs` bucket must not have a **Public** tag. Your PDF is in a folder named after your user id.
+
+### D. Send me
+
+- whether steps A5–A9 worked;
+- how long it took from **Check again** to the review, and from **Approve** to the PDF;
+- for one real job on the dev site: how many lines were reworded, and whether any reworded line claims something your original doesn't. Catching that is the checks' job, so this matters most;
+- whether the PDF fits on one page and looks right. A screenshot only if you're happy to share it;
+- whether the share link opened in a private window, and showed "Page not found" after **Revoke link**.
+
+---
+
+## 6. Backups
 
 Supabase's free plan has **no daily backups**; they start at Pro. Take a manual dump before risky migrations, and on a regular schedule for prod:
 
@@ -315,7 +387,7 @@ supabase db dump --db-url "$DATABASE_URL_MIGRATIONS" -f backup.sql
 
 This is a placeholder; Block 14 completes this section.
 
-## 6. To be written (Block 14)
+## 7. To be written (Block 14)
 
 - Rotating each secret, including the Fernet keys.
 - Gemini budget exhaustion.
