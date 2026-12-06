@@ -1,0 +1,213 @@
+"""Contact-detail splitting (spec 3.4, 9): synthetic resumes, a table of cases."""
+
+import pytest
+
+from shortlist.profiles.contact import (
+    EMAIL_TOKEN,
+    NAME_TOKEN,
+    PHONE_TOKEN,
+    ContactDetails,
+    mask_known,
+    mask_private,
+    normalize,
+    split_contact,
+    unmask,
+)
+
+HEADER = "ASHA VERMA\n{contact}\nEXPERIENCE\n- Built things\n"
+
+
+def masked(contact_line: str) -> str:
+    return split_contact(HEADER.format(contact=contact_line)).text.splitlines()[1]
+
+
+@pytest.mark.parametrize(
+    "phone",
+    [
+        "+91 98765 43210",
+        "+91-98765-43210",
+        "+919876543210",
+        "(+91) 98765-43210",
+        "098765 43210",
+        "9876543210",
+        "98765 43210",
+        "91 98765 43210",
+        "080-2345 6789",  # Bengaluru landline
+        "+1 (415) 555-0132",
+        "(415) 555-0132",
+        "+44 20 7946 0958",
+        "+65 6123 4567",
+    ],
+)
+def test_phone_numbers_are_masked(phone: str) -> None:
+    result = split_contact(HEADER.format(contact=f"Pune | {phone} | Open to relocate"))
+    assert result.text.splitlines()[1] == f"Pune | {PHONE_TOKEN} | Open to relocate"
+    assert result.contact.phones == [" ".join(phone.split())]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Jan 2021 - Mar 2023",
+        "2019 - 2023",
+        "01.06.2021 - 30.09.2021",
+        "06/2021 - 09/2023",
+        "CGPA 8.52/10",
+        "served 1,200,000 requests",
+        "cut latency by 40% across 3 regions",
+        "Python 3.10.12 and Node 20.11.1",
+        "192.168.1.1",
+        "Rank 1234 of 56789 in JEE",
+        "ISBN 978-3-16-148410-0",
+    ],
+)
+def test_numbers_that_are_not_phones_stay(text: str) -> None:
+    body = f"[NAME]\nEXPERIENCE\n- {text}"
+    assert split_contact(body).text == body
+
+
+def test_a_phone_glued_to_a_year_is_still_found() -> None:
+    result = split_contact("ASHA VERMA\nPhone 98765 43210 2023 graduate\n")
+    assert result.text.splitlines()[1] == f"Phone {PHONE_TOKEN} 2023 graduate"
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("asha.verma@example.com", EMAIL_TOKEN),
+        ("mailto:asha+jobs@mail.example.co.in", EMAIL_TOKEN),
+        ("Email: ASHA@EXAMPLE.COM.", f"Email: {EMAIL_TOKEN}."),
+    ],
+)
+def test_emails_are_masked_and_lowercased(line: str, expected: str) -> None:
+    result = split_contact(HEADER.format(contact=line))
+    assert result.text.splitlines()[1] == expected
+    assert result.contact.email == result.contact.email.lower()
+
+
+@pytest.mark.parametrize(
+    ("line", "masked_line", "url"),
+    [
+        ("https://example.dev/work", "[URL_1]", "https://example.dev/work"),
+        ("www.example.org/me.", "[URL_1].", "https://www.example.org/me"),
+        ("linkedin.com/in/asha-v", "[URL_1]", "https://linkedin.com/in/asha-v"),
+        ("ashav.github.io", "[URL_1]", "https://ashav.github.io"),
+        ("(github.com/ashav)", "([URL_1])", "https://github.com/ashav"),
+        ("ashaverma.dev | Pune", "[URL_1] | Pune", "https://ashaverma.dev"),  # header only
+    ],
+)
+def test_links_become_numbered_tokens(line: str, masked_line: str, url: str) -> None:
+    result = split_contact(HEADER.format(contact=line))
+    assert result.text.splitlines()[1] == masked_line
+    assert result.contact.urls == {"[URL_1]": url}
+
+
+def test_library_names_in_the_body_are_not_links() -> None:
+    body = "[NAME]\nEXPERIENCE\n- Built chat with socket.io, Next.js and Chart.js"
+    assert split_contact(body).text == body
+
+
+def test_the_same_link_twice_shares_one_token() -> None:
+    text = "ASHA VERMA\ngithub.com/ashav\nPROJECTS\n- Code at https://github.com/ashav/\n"
+    result = split_contact(text)
+    assert result.text.count("[URL_1]") == 2
+    assert list(result.contact.urls) == ["[URL_1]"]
+
+
+@pytest.mark.parametrize(
+    ("first_line", "name"),
+    [
+        ("ASHA VERMA", "Asha Verma"),
+        ("Asha Verma", "Asha Verma"),
+        ("Asha Verma | Backend Developer", "Asha Verma"),
+        ("A. P. J. Kalam", "A. P. J. Kalam"),
+        ("Mary-Jane O'Neil", "Mary-Jane O'Neil"),
+    ],
+)
+def test_name_is_found_in_the_first_lines_and_masked_everywhere(first_line: str, name: str) -> None:
+    text = f"{first_line}\nPune\nSUMMARY\n- {name} builds backends.\n"
+    result = split_contact(text)
+    assert result.contact.name == name
+    assert result.text.splitlines()[0].startswith(NAME_TOKEN)
+    assert result.text.splitlines()[3] == f"- {NAME_TOKEN} builds backends."
+
+
+@pytest.mark.parametrize("first_line", ["RESUME", "Curriculum Vitae", "Software Engineer", "Pune"])
+def test_headings_are_not_names(first_line: str) -> None:
+    assert split_contact(f"{first_line}\nEXPERIENCE\n").contact.name == ""
+
+
+def test_hidden_pdf_links_are_recorded_and_classified() -> None:
+    text = "ASHA VERMA\nLinkedIn | GitHub | Portfolio | Email\nEXPERIENCE\n- Built things"
+    result = split_contact(
+        text,
+        [
+            "https://www.linkedin.com/in/asha-verma/",
+            "https://github.com/ashav",
+            "https://ashaverma.dev/",
+            "mailto:asha@example.com",
+            "tel:+919876543210",
+        ],
+    )
+    assert result.text == text.replace("ASHA VERMA", NAME_TOKEN)  # links were hidden
+    contact = result.contact
+    assert contact.linkedin == "https://www.linkedin.com/in/asha-verma/"
+    assert contact.github == "https://github.com/ashav"
+    assert contact.github_username == "ashav"
+    assert contact.portfolio == "https://ashaverma.dev/"
+    assert contact.email == "asha@example.com"
+    assert contact.phone == "+919876543210"
+
+
+def test_a_hidden_personal_site_written_in_the_body_is_masked() -> None:
+    text = "ASHA VERMA\nPortfolio\nPROJECTS\n- Blog at ashaverma.dev/blog.\n"
+    result = split_contact(text, ["https://ashaverma.dev/"])
+    assert result.text.splitlines()[3] == "- Blog at [URL_2]."
+    assert result.contact.urls["[URL_2]"] == "https://ashaverma.dev/blog"
+
+
+def test_project_demo_links_are_not_the_portfolio() -> None:
+    text = "ASHA VERMA\nPune | linkedin.com/in/asha\nPROJECTS\n- Live: https://demo.vercel.app/x\n"
+    assert split_contact(text).contact.portfolio == ""
+
+
+def test_the_ai_never_sees_any_contact_detail() -> None:
+    text = (
+        "Asha Verma\n+91 98765 43210 | asha@example.com | linkedin.com/in/asha | ashaverma.dev\n"
+        "EXPERIENCE\n- Asha Verma led the API work; reach her at asha@example.com\n"
+    )
+    out = split_contact(text).text
+    for secret in ("Asha", "Verma", "98765", "asha@", "linkedin.com", "ashaverma.dev"):
+        assert secret not in out
+
+
+def test_unmask_puts_values_back_for_the_owner() -> None:
+    result = split_contact("ASHA VERMA\nasha@example.com | github.com/ashav\nSKILLS\n")
+    assert unmask(result.text, result.contact).splitlines()[:2] == [
+        "Asha Verma",
+        "asha@example.com | https://github.com/ashav",
+    ]
+
+
+def test_mask_known_reuses_tokens_and_adds_new_links() -> None:
+    contact = ContactDetails(
+        name="Asha Verma",
+        emails=["asha@example.com"],
+        urls={"[URL_1]": "https://github.com/ashav"},
+    )
+    out = mask_known(
+        "Asha Verma: github.com/ashav, https://new.example/x, a@b.io, 98765 43210", contact
+    )
+    assert out == f"{NAME_TOKEN}: [URL_1], [URL_2], {EMAIL_TOKEN}, {PHONE_TOKEN}"
+    assert contact.urls["[URL_2]"] == "https://new.example/x"
+
+
+def test_mask_private_keeps_project_links() -> None:
+    assert (
+        mask_private("Demo at https://x.vercel.app, mail me@x.io or +91 98765 43210")
+        == f"Demo at https://x.vercel.app, mail {EMAIL_TOKEN} or {PHONE_TOKEN}"
+    )
+
+
+def test_normalize_fixes_pdf_ligatures_and_soft_hyphens() -> None:
+    assert normalize("eﬃcient ﬁx­ es  \nnext") == "efficient fix es\nnext"
