@@ -162,6 +162,71 @@ SET score = EXCLUDED.score, requirements = EXCLUDED.requirements,
     summary = EXCLUDED.summary
 """
 
+PENDING_INTERRUPT = """
+SELECT data->>'kind' AS kind FROM run_events
+WHERE run_id = %(run_id)s AND type = 'awaiting_input'
+ORDER BY seq DESC LIMIT 1
+"""
+
+# --- Tailored resumes (Block 4) ---
+
+RESUME_ENTRIES = """
+SELECT id, kind, org, title, field, location, start_date, end_date, score, tech, url
+FROM profile_entries
+WHERE user_id = %(user_id)s AND archived_at IS NULL
+ORDER BY sort_order, created_at, id
+"""
+
+RESUME_EVIDENCE = """
+SELECT id, entry_id, source, source_ref, text
+FROM evidence_items
+WHERE user_id = %(user_id)s AND archived_at IS NULL
+ORDER BY created_at, id
+"""
+
+RESUME_SKILLS = "SELECT skills FROM profiles WHERE user_id = %(user_id)s"
+
+# Contact details for the PDF header only. They never go to the model.
+RESUME_HEADER = """
+SELECT p.full_name, p.contact_email, p.phone_enc, p.city, p.links,
+       (SELECT u.url_map FROM resume_uploads AS u
+        WHERE u.user_id = p.user_id AND u.confirmed_at IS NOT NULL
+        ORDER BY u.confirmed_at DESC LIMIT 1) AS url_map
+FROM profiles AS p
+WHERE p.user_id = %(user_id)s
+"""
+
+UPSERT_RESUME_DRAFT = """
+INSERT INTO resume_versions (id, user_id, job_id, run_id, status, content, verification,
+                             critic, pdf_path, pdf_sha256, pages, share_token,
+                             share_enabled, approved_at, created_at)
+VALUES (%(id)s, %(user_id)s, %(job_id)s, %(run_id)s, 'draft', %(content)s,
+        %(verification)s, %(critic)s, '', '', NULL, NULL, true, NULL, now())
+ON CONFLICT (run_id) DO UPDATE
+SET content = EXCLUDED.content, verification = EXCLUDED.verification,
+    critic = EXCLUDED.critic
+WHERE resume_versions.status = 'draft'
+RETURNING id
+"""
+
+RESUME_VERSION_FOR_RUN = """
+SELECT id, status, share_token FROM resume_versions WHERE run_id = %(run_id)s
+"""
+
+APPROVE_RESUME_VERSION = """
+UPDATE resume_versions
+SET status = 'approved', content = %(content)s, pdf_path = %(pdf_path)s,
+    pdf_sha256 = %(pdf_sha256)s, pages = %(pages)s,
+    share_token = COALESCE(share_token, %(share_token)s), approved_at = now()
+WHERE run_id = %(run_id)s
+RETURNING id, share_token
+"""
+
+MARK_JOB_PREPARED = """
+UPDATE user_jobs SET status = 'prepared'
+WHERE user_id = %(user_id)s AND job_id = %(job_id)s AND status IN ('new', 'preparing')
+"""
+
 ALL_STATEMENTS = {
     "EVIDENCE_TO_EMBED": EVIDENCE_TO_EMBED,
     "SET_EMBEDDINGS": SET_EMBEDDINGS,
@@ -179,4 +244,13 @@ ALL_STATEMENTS = {
     "LAST_EVENT_SEQ": LAST_EVENT_SEQ,
     "INSERT_RUN_EVENT": INSERT_RUN_EVENT,
     "UPSERT_FIT_REPORT": UPSERT_FIT_REPORT,
+    "PENDING_INTERRUPT": PENDING_INTERRUPT,
+    "RESUME_ENTRIES": RESUME_ENTRIES,
+    "RESUME_EVIDENCE": RESUME_EVIDENCE,
+    "RESUME_SKILLS": RESUME_SKILLS,
+    "RESUME_HEADER": RESUME_HEADER,
+    "UPSERT_RESUME_DRAFT": UPSERT_RESUME_DRAFT,
+    "RESUME_VERSION_FOR_RUN": RESUME_VERSION_FOR_RUN,
+    "APPROVE_RESUME_VERSION": APPROVE_RESUME_VERSION,
+    "MARK_JOB_PREPARED": MARK_JOB_PREPARED,
 }

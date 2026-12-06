@@ -1,0 +1,183 @@
+"""Reads and writes for tailored resumes (statements in sql.py).
+
+`material()` is what drafting may use: the user's active entries with their bullets,
+the rest of their evidence, skills and achievements. Evidence text is masked (contact
+details are tokens), so it's safe to send to the model. `header()` is the opposite:
+real contact details, for the PDF only.
+"""
+
+from dataclasses import dataclass, field
+from typing import Any
+from uuid import UUID
+
+from psycopg.types.json import Jsonb
+
+from .. import sql
+from ..db import Database
+
+
+async def material(db: Database, user_id: UUID) -> dict[str, Any]:
+    """Entries (experience, projects) with short ids x1…, every evidence item with a
+    short id e1… (entry bullets first, in resume order), education and achievements."""
+    async with db.connection() as conn:
+        entries = await (await conn.execute(sql.RESUME_ENTRIES, {"user_id": user_id})).fetchall()
+        evidence = await (await conn.execute(sql.RESUME_EVIDENCE, {"user_id": user_id})).fetchall()
+        skills_row = await (await conn.execute(sql.RESUME_SKILLS, {"user_id": user_id})).fetchone()
+
+    by_entry: dict[UUID, list[dict[str, Any]]] = {}
+    others: list[dict[str, Any]] = []
+    for row in evidence:
+        if row["entry_id"] is not None and row["source"] == "resume_bullet":
+            by_entry.setdefault(row["entry_id"], []).append(row)
+        else:
+            others.append(row)
+
+    out_entries: list[dict[str, Any]] = []
+    education: list[dict[str, Any]] = []
+    evidence_out: list[dict[str, Any]] = []
+    for kind in ("experience", "project"):
+        for row in (e for e in entries if e["kind"] == kind):
+            bullets = []
+            for item in by_entry.get(row["id"], []):
+                short = f"e{len(evidence_out) + 1}"
+                evidence_out.append(_evidence(short, item, row["id"]))
+                bullets.append(short)
+            out_entries.append(
+                {
+                    "short": f"x{len(out_entries) + 1}",
+                    "id": str(row["id"]),
+                    "kind": "experience" if kind == "experience" else "projects",
+                    "org": row["org"],
+                    "title": row["title"],
+                    "location": row["location"],
+                    "start": row["start_date"],
+                    "end": row["end_date"],
+                    "tech": list(row["tech"] or []),
+                    "url": row["url"],
+                    "bullets": bullets,
+                }
+            )
+    for row in (e for e in entries if e["kind"] == "education"):
+        education.append(
+            {
+                "school": row["org"],
+                "degree": row["title"],
+                "field": row["field"],
+                "start": row["start_date"],
+                "end": row["end_date"],
+                "score": row["score"],
+            }
+        )
+        for item in by_entry.get(row["id"], []):  # education's own evidence line
+            evidence_out.append(_evidence(f"e{len(evidence_out) + 1}", item, None))
+    achievements = []
+    for item in others:
+        evidence_out.append(_evidence(f"e{len(evidence_out) + 1}", item, None))
+        if item["source"] == "resume_bullet" and item["source_ref"].startswith("Achievements"):
+            achievements.append(item["text"])
+    return {
+        "entries": out_entries,
+        "evidence": evidence_out,
+        "education": education,
+        "achievements": achievements,
+        "skills": list(skills_row["skills"] or []) if skills_row else [],
+    }
+
+
+def _evidence(short: str, row: dict[str, Any], entry_id: UUID | None) -> dict[str, Any]:
+    return {
+        "short": short,
+        "id": str(row["id"]),
+        "entry_id": str(entry_id) if entry_id else None,
+        "source_ref": row["source_ref"],
+        "text": row["text"],
+    }
+
+
+@dataclass
+class Header:
+    name: str = ""
+    email: str = ""
+    phone_enc: str = ""
+    city: str = ""
+    links: dict[str, str] = field(default_factory=dict)
+    url_map: dict[str, str] = field(default_factory=dict)
+
+
+async def header(db: Database, user_id: UUID) -> Header:
+    async with db.connection() as conn:
+        row = await (await conn.execute(sql.RESUME_HEADER, {"user_id": user_id})).fetchone()
+    if row is None:
+        return Header()
+    return Header(
+        name=row["full_name"],
+        email=row["contact_email"],
+        phone_enc=row["phone_enc"],
+        city=row["city"],
+        links={k: str(v) for k, v in (row["links"] or {}).items() if v},
+        url_map={k: str(v) for k, v in (row["url_map"] or {}).items() if v},
+    )
+
+
+async def save_draft(
+    db: Database,
+    *,
+    version_id: UUID,
+    user_id: UUID,
+    job_id: UUID,
+    run_id: UUID,
+    content: dict[str, Any],
+    verification: dict[str, Any],
+    critic: dict[str, Any],
+) -> UUID | None:
+    """Insert or refresh the run's draft. None if it was already approved."""
+    async with db.connection() as conn:
+        row = await (
+            await conn.execute(
+                sql.UPSERT_RESUME_DRAFT,
+                {
+                    "id": version_id,
+                    "user_id": user_id,
+                    "job_id": job_id,
+                    "run_id": run_id,
+                    "content": Jsonb(content),
+                    "verification": Jsonb(verification),
+                    "critic": Jsonb(critic),
+                },
+            )
+        ).fetchone()
+    return row["id"] if row else None
+
+
+async def approve(
+    db: Database,
+    *,
+    run_id: UUID,
+    content: dict[str, Any],
+    pdf_path: str,
+    pdf_sha256: str,
+    pages: int,
+    share_token: str,
+) -> tuple[UUID, str] | None:
+    """Mark the run's version approved. The share token is kept if it already had one
+    (a retried render keeps the same link)."""
+    async with db.connection() as conn:
+        row = await (
+            await conn.execute(
+                sql.APPROVE_RESUME_VERSION,
+                {
+                    "run_id": run_id,
+                    "content": Jsonb(content),
+                    "pdf_path": pdf_path,
+                    "pdf_sha256": pdf_sha256,
+                    "pages": pages,
+                    "share_token": share_token,
+                },
+            )
+        ).fetchone()
+    return (row["id"], row["share_token"]) if row else None
+
+
+async def mark_prepared(db: Database, user_id: UUID, job_id: UUID) -> None:
+    async with db.connection() as conn:
+        await conn.execute(sql.MARK_JOB_PREPARED, {"user_id": user_id, "job_id": job_id})
