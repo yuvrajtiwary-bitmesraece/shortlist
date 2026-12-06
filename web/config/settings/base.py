@@ -51,6 +51,8 @@ INSTALLED_APPS = [
     "shortlist.keys",
     "shortlist.referrers",
     "shortlist.emails",
+    "shortlist.tracker",
+    "shortlist.tasks",
 ]
 
 MIDDLEWARE = [
@@ -81,6 +83,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "shortlist.tracker.context.unread",
             ],
         },
     },
@@ -203,6 +206,24 @@ STORAGE_S3_REGION = env.str("STORAGE_S3_REGION", default="")
 STORAGE_S3_ACCESS_KEY_ID = env.str("STORAGE_S3_ACCESS_KEY_ID", default="")
 STORAGE_S3_SECRET_ACCESS_KEY = env.str("STORAGE_S3_SECRET_ACCESS_KEY", default="")
 STORAGE_BUCKET = env.str("STORAGE_BUCKET", default="pdfs")
+
+# --- Background work: Django Tasks on QStash (spec 3.13) ---
+# immediate: run in the request (local development, tests). qstash: through QStash.
+TASKS_BACKEND = env.str("TASKS_BACKEND", default="immediate")
+TASKS = {
+    "default": {
+        "BACKEND": (
+            "shortlist.tasks.backends.QStashBackend"
+            if TASKS_BACKEND == "qstash"
+            else "django.tasks.backends.immediate.ImmediateBackend"
+        )
+    }
+}
+QSTASH_URL = env.str("QSTASH_URL", default="")
+QSTASH_TOKEN = env.str("QSTASH_TOKEN", default="")
+QSTASH_CURRENT_SIGNING_KEY = env.str("QSTASH_CURRENT_SIGNING_KEY", default="")
+QSTASH_NEXT_SIGNING_KEY = env.str("QSTASH_NEXT_SIGNING_KEY", default="")
+QSTASH_DAILY_BUDGET = env.int("QSTASH_DAILY_BUDGET", default=250)
 
 # --- Profiles ---
 GITHUB_TOKEN = env.str("GITHUB_TOKEN", default="")  # fine-grained, public repos, read-only

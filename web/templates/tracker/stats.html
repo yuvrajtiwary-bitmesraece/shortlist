@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block head_title %}Stats · Shortlist{% endblock head_title %}
+{% block content %}
+{% with s=stats %}
+<h1 class="text-2xl font-semibold text-white">What gets you callbacks</h1>
+<p class="mt-1 text-slate-400">A callback is a reply, an interview or an offer. An application counts under every channel it used.</p>
+
+<div class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+  <div class="stat"><p class="text-sm text-slate-400">Applications</p><p class="stat-value">{{ s.total.applications }}</p></div>
+  <div class="stat"><p class="text-sm text-slate-400">Callbacks</p><p class="stat-value">{{ s.total.callbacks }}</p></div>
+  <div class="stat"><p class="text-sm text-slate-400">Callback rate</p><p class="stat-value">{% if s.total.percent is not None %}{{ s.total.percent }}%{% else %}—{% endif %}</p></div>
+  <div class="stat"><p class="text-sm text-slate-400">Median days to a reply</p><p class="stat-value">{% if s.median_days_to_reply is not None %}{{ s.median_days_to_reply }}{% else %}—{% endif %}</p>{% if s.replies %}<p class="text-xs text-slate-400">from {{ s.replies }} repl{{ s.replies|pluralize:"y,ies" }}</p>{% endif %}</div>
+</div>
+
+<section class="card mt-6" aria-labelledby="channels-heading">
+  <h2 id="channels-heading" class="heading">By channel</h2>
+  {% if s.total.applications %}
+    <table class="mt-4 w-full text-sm">
+      <thead class="text-left text-slate-400">
+        <tr><th scope="col" class="pb-2 font-medium">Channel</th><th scope="col" class="pb-2 text-right font-medium">Applications</th><th scope="col" class="pb-2 text-right font-medium">Callbacks</th><th scope="col" class="w-2/5 pb-2 pl-4 font-medium">Rate</th></tr>
+      </thead>
+      <tbody class="divide-y divide-slate-800">
+        {% for row in s.rows %}
+          <tr>
+            <th scope="row" class="py-3 text-left font-medium text-slate-100">{{ row.label }}</th>
+            <td class="py-3 text-right tabular-nums">{{ row.applications }}</td>
+            <td class="py-3 text-right tabular-nums">{{ row.callbacks }}</td>
+            <td class="py-3 pl-4">
+              {% if row.percent is not None %}
+                <div class="flex items-center gap-3">
+                  <progress class="sr-only" max="100" value="{{ row.percent }}">{{ row.percent }}%</progress>
+                  <svg class="h-2 flex-1" viewBox="0 0 100 2" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="2" rx="1" class="fill-slate-800"/><rect width="{{ row.percent }}" height="2" rx="1" class="fill-indigo-400"/></svg>
+                  <span class="w-10 text-right tabular-nums">{{ row.percent }}%</span>
+                </div>
+                {% if row.small_sample %}<p class="mt-1 text-xs text-amber-300">Small sample: under 20 applications.</p>{% endif %}
+              {% else %}<span class="text-slate-400">—</span>{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="mt-2 text-sm text-slate-400">Nothing to count yet. Press “I applied” on a job and the numbers start here.</p>
+  {% endif %}
+</section>
+{% endwith %}
+{% endblock content %}

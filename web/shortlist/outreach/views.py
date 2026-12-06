@@ -25,6 +25,8 @@ from shortlist.profiles.models import Profile
 from shortlist.profiles.services import get_profile
 from shortlist.resumes.views import latest_approved
 from shortlist.runs import ai_client
+from shortlist.tracker import services as tracker
+from shortlist.tracker.models import Application, ApplicationEvent
 
 from . import brief, gmail, templates
 from .forms import AnswersForm, MessageSettingsForm
@@ -147,6 +149,30 @@ def messages_card(request: HttpRequest, job_id: UUID) -> HttpResponse:
     return render(
         request, "outreach/_messages.html", messages_context(_user(request), user_job.job_id)
     )
+
+
+@login_required
+@require_POST
+def mark_email_sent(request: HttpRequest, job_id: UUID) -> HttpResponse:
+    """ "I sent it" on the job's own cold email (to someone the user found themselves):
+    the tracker's email channel (spec flow 7, 3.11)."""
+    user = _user(request)
+    user_job = get_object_or_404(UserJob.objects.select_related("job"), user=user, job_id=job_id)
+    context = messages_context(user, user_job.job_id)
+    draft = context["email"]
+    if draft is not None and not (draft.meta or {}).get("sent_at"):
+        now = datetime.now(UTC)
+        draft.meta = {**(draft.meta or {}), "sent_at": now.isoformat()}
+        draft.save(update_fields=["meta", "updated_at"])
+        tracker.record(
+            user,
+            user_job.job,
+            channel=Application.Channel.EMAIL,
+            event=ApplicationEvent.Type.EMAIL_SENT,
+            data={"draft_id": str(draft.id)},
+            now=now,
+        )
+    return render(request, "outreach/_messages.html", context)
 
 
 # --- Application answers ---

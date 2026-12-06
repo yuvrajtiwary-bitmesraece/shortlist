@@ -10,6 +10,8 @@ from shortlist.outreach import views as outreach
 from shortlist.referrers import views as referrers
 from shortlist.resumes import views as resumes
 from shortlist.runs.views import ai_token, run_events
+from shortlist.tasks import views as internal
+from shortlist.tracker import views as tracker
 
 # The admin has no password form: it sends people to Google sign-in, and only
 # staff (emails in ADMIN_EMAILS) get in.
@@ -26,6 +28,9 @@ urlpatterns = [
     path("jobs/<uuid:job_id>/resume", resumes.card, name="job_resume"),
     path("jobs/<uuid:job_id>/messages", outreach.messages_card, name="job_messages"),
     path("jobs/<uuid:job_id>/answers", outreach.answers, name="job_answers"),
+    path("jobs/<uuid:job_id>/email-sent", outreach.mark_email_sent, name="job_email_sent"),
+    path("jobs/<uuid:job_id>/track", tracker.job_card, name="job_tracker"),
+    path("jobs/<uuid:job_id>/applied", tracker.apply, name="job_applied"),
     path("jobs/<uuid:job_id>/referrers", referrers.card, name="job_referrers"),
     path("jobs/<uuid:job_id>/referrers/find", referrers.find, name="referrers_find"),
     path("jobs/<uuid:job_id>/referrers/notes", referrers.write_notes, name="referrers_notes"),
@@ -52,6 +57,27 @@ urlpatterns = [
         emails.verify,
         name="email_verify",
     ),
+    path(
+        "jobs/<uuid:job_id>/emails/<uuid:contact_id>/sent",
+        emails.mark_sent,
+        name="email_sent",
+    ),
+    path("applications", tracker.applications, name="applications"),
+    path("applications/<uuid:application_id>", tracker.application, name="application"),
+    path("applications/<uuid:application_id>/update", tracker.update, name="application_update"),
+    path(
+        "applications/<uuid:application_id>/status", tracker.set_status, name="application_status"
+    ),
+    path("applications/<uuid:application_id>/check", tracker.check, name="application_check"),
+    path(
+        "applications/<uuid:application_id>/followups/<uuid:draft_id>/sent",
+        tracker.followup_sent,
+        name="followup_sent",
+    ),
+    path("notifications", tracker.notifications, name="notifications"),
+    path("stats", tracker.stats_page, name="stats"),
+    path("internal/tasks/run", internal.run_task, name="internal_task_run"),
+    path("internal/schedules/<slug:name>", internal.run_schedule, name="internal_schedule"),
     path("settings", outreach.settings_page, name="settings"),
     path("keys/<slug:provider>", keys.key_page, name="key_page"),
     path("runs/<uuid:run_id>/events", run_events, name="run_events"),

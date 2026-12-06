@@ -94,3 +94,15 @@ def person_notes(user_id: Any, job_id: Any, people: list[dict[str, Any]]) -> dic
         {"user_id": str(user_id), "job_id": str(job_id), "people": people},
         timeout_s=20,
     )
+
+
+def followups(
+    user_id: Any, job_id: Any, round_: int, people: list[dict[str, str]]
+) -> dict[str, Any]:
+    """Follow-ups (round 1 or 2) for people the user reached ({"id", "first_name"}):
+    the model's (checked) or the user's template. Never an address or a full name."""
+    return _post(
+        "/v1/followups/draft",
+        {"user_id": str(user_id), "job_id": str(job_id), "round": round_, "people": people},
+        timeout_s=40,
+    )

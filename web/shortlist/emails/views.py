@@ -12,6 +12,7 @@ from uuid import UUID
 from django.contrib.auth.decorators import login_required
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, render
+from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from shortlist.accounts.models import User
@@ -20,11 +21,15 @@ from shortlist.outreach import personal
 from shortlist.profiles.services import get_profile
 from shortlist.referrers.models import ReferrerCandidate
 from shortlist.referrers.views import card_context as referrers_context
+from shortlist.tracker import services as tracker
+from shortlist.tracker.models import Application, ApplicationEvent
 
 from . import cards, drafts, services
 from .models import EmailContact
 
 DRAFTS_FAILED = "We couldn't write the emails just now. Try again in a minute."
+SENT_TRACKED = "Marked sent. It's in your tracker, and a follow-up comes if they don't reply."
+SENT_LATER = "Marked sent. When you press “I applied”, it goes into your tracker."
 
 
 def _user(request: HttpRequest) -> User:
@@ -115,3 +120,31 @@ def verify(request: HttpRequest, job_id: UUID, contact_id: UUID) -> HttpResponse
     if request.POST.get("card") == "referrers":
         return _referrers_card(request, job, message=result.message, error=result.error)
     return _hr_card(request, job, message=result.message, error=result.error)
+
+
+@login_required
+@require_POST
+def mark_sent(request: HttpRequest, job_id: UUID, contact_id: UUID) -> HttpResponse:
+    """ "I sent it" (or "Undo") on an email: the tracker's email channel, and who gets a
+    follow-up (spec flow 7, 3.11)."""
+    user = _user(request)
+    job = _job(request, job_id)
+    contact = get_object_or_404(EmailContact, pk=contact_id, user=user, job=job)
+    sent = request.POST.get("sent") != "0"
+    now = timezone.now()
+    contact.sent_at = now if sent else None
+    contact.save(update_fields=["sent_at"])
+    message = ""
+    if sent:
+        tracked = tracker.record(
+            user,
+            job,
+            channel=Application.Channel.EMAIL,
+            event=ApplicationEvent.Type.EMAIL_SENT,
+            data={"contact_id": str(contact.id)},
+            now=now,
+        )
+        message = SENT_TRACKED if tracked else SENT_LATER
+    if request.POST.get("card") == "referrers":
+        return _referrers_card(request, job, message=message)
+    return _hr_card(request, job, message=message)
