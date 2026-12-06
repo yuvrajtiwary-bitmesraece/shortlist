@@ -14,7 +14,7 @@ from django.core.validators import MaxValueValidator, MinValueValidator
 from . import pdf
 from .github import clean_username
 
-INPUT = "mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+INPUT = "field"  # tailwind/input.css
 AREA = INPUT + " font-mono"
 
 

@@ -1,50 +1,99 @@
-/* Tailwind v4 source. Build: `uv run python scripts/tailwind.py build` → static/css/app.css */
+/* Tailwind v4 source. Build: `uv run python scripts/tailwind.py build` → static/css/app.css
+ *
+ * Dark first: slate-950 page, slate-900 cards, indigo accents. Text on cards is at
+ * least slate-400 (contrast ≥ 4.5:1 on slate-900); status colours are their 300 shades
+ * on a 15% tint. Templates use these components, not raw colours, wherever they can.
+ */
 @import "tailwindcss" source(none);
 
 @source "../templates";
 @source "../shortlist";
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+  body {
+    background-image:
+      radial-gradient(60rem 28rem at 50% -8rem, rgb(99 102 241 / 0.16), transparent 70%),
+      radial-gradient(40rem 20rem at 100% 0, rgb(56 189 248 / 0.06), transparent 70%);
+    background-attachment: fixed;
+  }
+  ::selection {
+    background: rgb(129 140 248 / 0.35);
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--color-indigo-400);
+  }
+  input[type="file"] {
+    @apply text-sm text-slate-300 file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-2 file:text-slate-100 hover:file:bg-slate-700;
+  }
+}
 
 @layer components {
   .page {
     @apply mx-auto w-full max-w-5xl px-4 sm:px-6;
   }
   .card {
-    @apply rounded-xl border border-slate-200 bg-white p-5 shadow-sm;
+    @apply rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-lg shadow-black/30 backdrop-blur-sm;
   }
   .btn {
-    @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
-    @apply bg-indigo-600 text-white hover:bg-indigo-700;
+    @apply bg-indigo-500 text-white shadow-md shadow-indigo-950/50 hover:bg-indigo-400;
   }
   .btn-secondary {
-    @apply border border-slate-300 bg-white text-slate-800 hover:bg-slate-50;
+    @apply border border-slate-700 bg-slate-800/60 text-slate-100 hover:border-slate-600 hover:bg-slate-800;
+  }
+  .btn-big {
+    @apply w-full px-6 py-4 text-base;
   }
   .link {
-    @apply text-indigo-700 underline underline-offset-2 hover:text-indigo-900;
+    @apply text-indigo-300 underline decoration-indigo-300/40 underline-offset-2 hover:text-indigo-200 hover:decoration-indigo-200;
+  }
+  .nav-link {
+    @apply rounded-md px-2 py-1 text-sm text-slate-300 hover:bg-slate-800 hover:text-white;
+  }
+  .badge {
+    @apply inline-flex min-w-5 items-center justify-center rounded-full bg-indigo-500 px-1.5 text-xs font-semibold text-white tabular-nums;
+  }
+  .muted {
+    @apply text-slate-400;
+  }
+  .heading {
+    @apply text-lg font-semibold text-white;
+  }
+  .field,
+  .message-text {
+    @apply mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/30 focus:outline-none;
   }
   .toast {
-    @apply rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-900;
+    @apply rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-sm text-emerald-200;
+  }
+  .toast-success {
+    @apply border-emerald-500/30 bg-emerald-500/10 text-emerald-200;
   }
   .toast-info {
-    @apply border-sky-200 bg-sky-50 text-sky-900;
+    @apply border-sky-500/30 bg-sky-500/10 text-sky-200;
   }
   .toast-warning,
   .alert-warning {
-    @apply rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900;
+    @apply rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-200;
   }
   .toast-error,
   .alert-error {
-    @apply rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-900;
+    @apply rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2 text-sm text-red-200;
   }
   .errorlist {
-    @apply mt-1 text-sm text-red-700;
+    @apply mt-1 text-sm text-red-300;
   }
   .entry {
-    @apply border-t border-slate-100 pt-4 first-of-type:border-t-0 first-of-type:pt-0;
+    @apply border-t border-slate-800 pt-4 first-of-type:border-t-0 first-of-type:pt-0;
   }
   .spinner {
-    @apply inline-block size-4 animate-spin rounded-full border-2 border-slate-300 border-t-indigo-600;
+    @apply inline-block size-4 animate-spin rounded-full border-2 border-slate-600 border-t-indigo-400;
   }
   /* HTMX indicators (htmx's own inline indicator styles are off for the CSP). */
   .htmx-indicator {
@@ -54,82 +103,95 @@
   .htmx-request.htmx-indicator {
     @apply inline-flex;
   }
-  /* Run timeline and fit report (job page). */
+  /* Run timeline and fit report (job page); the application history. */
   .timeline {
-    @apply mt-4 space-y-1.5 border-l-2 border-slate-200 pl-4 text-sm text-slate-700;
+    @apply mt-4 space-y-1.5 border-l-2 border-slate-700 pl-4 text-sm text-slate-300;
   }
   .timeline-step_finished,
   .timeline-completed {
-    @apply text-emerald-800;
+    @apply text-emerald-300;
   }
   .timeline-warning,
   .timeline-awaiting_input {
-    @apply text-amber-800;
+    @apply text-amber-300;
   }
   .timeline-error {
-    @apply font-medium text-red-800;
+    @apply font-medium text-red-300;
   }
   .pill {
-    @apply inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium;
+    @apply inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset;
   }
   .pill-proven {
-    @apply bg-emerald-100 text-emerald-900;
+    @apply bg-emerald-500/15 text-emerald-300 ring-emerald-500/25;
   }
   .pill-partial,
   .pill-warn {
-    @apply bg-amber-100 text-amber-900;
+    @apply bg-amber-500/15 text-amber-300 ring-amber-500/25;
   }
   .pill-missing,
   .pill-info {
-    @apply bg-slate-100 text-slate-700;
+    @apply bg-slate-700/40 text-slate-300 ring-slate-600/40;
   }
   .pill-block {
-    @apply bg-red-100 text-red-900;
+    @apply bg-red-500/15 text-red-300 ring-red-500/25;
   }
   .chip {
-    @apply rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700;
+    @apply rounded-lg border border-slate-700 bg-slate-800/60 px-2.5 py-1.5 text-xs text-slate-300;
   }
   /* Resume review (job page): the edit box shows only when "Edit" is chosen. */
   .review-bullet {
-    @apply rounded-lg border border-slate-200 p-3;
+    @apply rounded-lg border border-slate-800 p-3;
   }
   .review-bullet:not(:has(input[value="edit"]:checked)) .review-edit {
     @apply hidden;
   }
   .review-bullet:has(input[value="remove"]:checked) {
-    @apply bg-slate-50 opacity-60;
+    @apply bg-slate-800/40 opacity-60;
   }
   .diff-del {
-    @apply rounded-sm bg-red-50 px-0.5 text-red-800 line-through decoration-red-400;
+    @apply rounded-sm bg-red-500/15 px-0.5 text-red-300 line-through decoration-red-400;
   }
   .diff-ins {
-    @apply rounded-sm bg-emerald-50 px-0.5 text-emerald-900 no-underline;
+    @apply rounded-sm bg-emerald-500/15 px-0.5 text-emerald-200 no-underline;
   }
   /* Messages (job page) and Settings: copy buttons, counters. */
   .message {
-    @apply mt-6 border-t border-slate-100 pt-5;
-  }
-  .message-text {
-    @apply mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm;
+    @apply mt-6 border-t border-slate-800 pt-5;
   }
   .counter {
-    @apply text-xs text-slate-600 tabular-nums;
+    @apply text-xs text-slate-400 tabular-nums;
   }
   .counter-over {
-    @apply font-medium text-red-700;
+    @apply font-medium text-red-300;
   }
   /* Referrers (job page). */
   .person {
-    @apply rounded-lg border border-slate-200 p-4;
+    @apply rounded-xl border border-slate-800 bg-slate-900/40 p-4;
   }
-  /* A work email Hunter found (referrers and Email HR cards). */
+  /* A work email Hunter found (referrers and Email HR cards), a follow-up. */
   .email-box {
-    @apply mt-3 rounded-lg bg-slate-50 p-3;
+    @apply mt-3 rounded-lg border border-slate-800 bg-slate-950/50 p-3;
+  }
+  /* Tracker: stat tiles, the application list. */
+  .stat {
+    @apply rounded-xl border border-slate-800 bg-slate-900/60 p-4;
+  }
+  .stat-value {
+    @apply mt-1 text-3xl font-semibold text-white tabular-nums;
+  }
+  .row-link {
+    @apply block rounded-xl border border-slate-800 bg-slate-900/50 p-4 transition-colors hover:border-slate-700 hover:bg-slate-900;
+  }
+  .bar {
+    @apply h-2 overflow-hidden rounded-full bg-slate-800;
+  }
+  .bar-fill {
+    @apply h-full rounded-full bg-indigo-400;
   }
   .toast-float {
-    @apply fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-slate-900 px-4 py-2 text-sm text-white shadow-lg;
+    @apply fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-slate-100 px-4 py-2 text-sm text-slate-900 shadow-lg;
   }
   .skip-link {
-    @apply sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:rounded-md focus:bg-white focus:px-3 focus:py-2 focus:shadow;
+    @apply sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:rounded-md focus:bg-slate-900 focus:px-3 focus:py-2 focus:text-white focus:shadow;
   }
 }
