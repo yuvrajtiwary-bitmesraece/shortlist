@@ -418,8 +418,9 @@ def test_each_person_gets_a_note_with_their_name(signed_in: Client, user: User) 
         route = respx.post(f"{AI}/v1/outreach/people").mock(side_effect=_notes_reply)
         page = signed_in.post(f"/jobs/{job.id}/referrers/notes").content.decode()
     sent = json.loads(route.calls.last.request.content)
-    # Only an id and a first name per person leave web.
-    assert all(set(p) == {"id", "first_name"} for p in sent["people"])
+    # Only an id, a first name and which messages are wanted leave web per person.
+    assert all(set(p) == {"id", "first_name", "kinds"} for p in sent["people"])
+    assert all(p["kinds"] == ["connection_note", "referral_request"] for p in sent["people"])
     assert {p["first_name"] for p in sent["people"]} >= {"Meera", "Rohan"}
     assert "Hi Meera, I&#x27;ve applied to Northwind Labs." in page and "Copy note" in page
     assert "Writing a note for each person" not in page

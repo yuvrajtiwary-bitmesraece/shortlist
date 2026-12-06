@@ -1,0 +1,19 @@
+{
+  "data": {
+    "status": "invalid",
+    "score": 12,
+    "email": "neha.gupta@northwind.example",
+    "regexp": true,
+    "gibberish": false,
+    "disposable": false,
+    "webmail": false,
+    "mx_records": true,
+    "smtp_server": true,
+    "smtp_check": false,
+    "accept_all": false,
+    "block": false,
+    "verification": {"date": "2026-12-07", "status": "invalid"},
+    "sources": []
+  },
+  "meta": {"params": {"email": "neha.gupta@northwind.example"}}
+}

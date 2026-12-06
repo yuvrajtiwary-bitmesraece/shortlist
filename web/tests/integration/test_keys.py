@@ -60,7 +60,8 @@ def test_key_pages_need_sign_in(client: Client) -> None:
 def test_only_known_providers_have_a_screen(signed_in: Client) -> None:
     assert signed_in.get("/keys/pdl").status_code == 200
     assert signed_in.get("/keys/nope").status_code == 404
-    assert signed_in.get("/keys/hunter").status_code == 404  # comes with its block
+    assert signed_in.get("/keys/hunter").status_code == 200  # Block 7
+    assert signed_in.get("/keys/gemini").status_code == 404  # comes with its block
 
 
 def test_the_pdl_screen_has_the_four_steps(signed_in: Client) -> None:
