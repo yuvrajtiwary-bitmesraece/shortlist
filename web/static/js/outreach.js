@@ -1,7 +1,8 @@
-// Messages and settings (spec 3.8, 3.16): copy buttons with a toast, live character and
-// word counters, and the "Open in Gmail" link kept in step with edits to the email.
-// Everything is delegated from document, so it also works on parts HTMX swaps in.
-// Text is only ever set with textContent.
+// Messages and settings (spec 3.8, 3.10, 3.16): copy buttons with a toast, live
+// character and word counters, and the "Open in Gmail" link kept in step with edits to
+// the email (addressed to `data-email-to` when Hunter found an address). Everything is
+// delegated from document, so it also works on parts HTMX swaps in. Text is only ever
+// set with textContent.
 (() => {
   "use strict";
 
@@ -60,36 +61,38 @@
     counter.classList.toggle("counter-over", over);
   }
 
-  function gmailUrl(subject, body) {
+  function gmailUrl(to, subject, body) {
     const q = encodeURIComponent;
-    return `${GMAIL}&to=&su=${q(subject)}&body=${q(body)}`;
+    return `${GMAIL}&to=${q(to)}&su=${q(subject)}&body=${q(body)}`;
   }
 
-  function fitGmail(subject, body) {
-    const url = gmailUrl(subject, body);
+  function fitGmail(to, subject, body) {
+    const url = gmailUrl(to, subject, body);
     if (url.length < MAX_URL_CHARS) return { url, cut: false };
     const parts = body.split(" ");
     let low = 0;
     let high = parts.length;
     while (low < high) {
       const mid = Math.floor((low + high + 1) / 2);
-      if (gmailUrl(subject, parts.slice(0, mid).join(" ").trimEnd() + "…").length < MAX_URL_CHARS) low = mid;
+      if (gmailUrl(to, subject, parts.slice(0, mid).join(" ").trimEnd() + "…").length < MAX_URL_CHARS) low = mid;
       else high = mid - 1;
     }
-    return { url: gmailUrl(subject, parts.slice(0, low).join(" ").trimEnd() + "…"), cut: true };
+    return { url: gmailUrl(to, subject, parts.slice(0, low).join(" ").trimEnd() + "…"), cut: true };
   }
 
   function updateEmail(box) {
+    const to = box.dataset.emailTo || "";
     const subject = box.querySelector("[data-email-subject]")?.value || "";
     const body = box.querySelector("[data-email-body]")?.value || "";
-    const fitted = fitGmail(subject, body);
+    const fitted = fitGmail(to, subject, body);
     const gmail = box.querySelector("[data-gmail]");
     if (gmail) gmail.href = fitted.url;
     const note = box.querySelector("[data-gmail-cut]");
     if (note) note.hidden = !fitted.cut;
     const mailto = box.querySelector("[data-mailto]");
     if (mailto) {
-      mailto.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      const q = encodeURIComponent;
+      mailto.href = `mailto:${q(to)}?subject=${q(subject)}&body=${q(body)}`;
     }
   }
 
@@ -102,8 +105,14 @@
   });
 
   document.addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-copy], button[data-copy-email]");
+    const button = event.target.closest(
+      "button[data-copy], button[data-copy-email], button[data-copy-value]",
+    );
     if (!button) return;
+    if (button.hasAttribute("data-copy-value")) {
+      copy(button.dataset.copyValue || "", null);
+      return;
+    }
     if (button.hasAttribute("data-copy-email")) {
       const box = button.closest("[data-email]");
       const subject = box?.querySelector("[data-email-subject]")?.value || "";

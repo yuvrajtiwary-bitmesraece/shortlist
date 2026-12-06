@@ -47,6 +47,9 @@
 
     {% if cards %}
       <p class="alert-warning mt-4">{{ linkedin_note_limit }}</p>
+      {% if not hunter.has_key %}
+        <p class="mt-3 text-sm">{% if hunter.key_invalid %}Hunter stopped accepting your key. {% endif %}To email these people instead, <a href="{{ hunter.key_url }}" class="link">add your free Hunter key</a>: it finds their work email.</p>
+      {% endif %}
       <ul class="mt-4 space-y-3" aria-label="People at {{ company }}">
         {% for card in cards %}{% include "referrers/_person.html" %}{% endfor %}
       </ul>

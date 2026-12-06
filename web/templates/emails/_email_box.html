@@ -1,0 +1,37 @@
+{# A work email Hunter found (spec 3.10), with the cold email to that person. Needs `box`, `job`, `hunter`, `target` (the card's id, e.g. "#emails") and `card_name` ("referrers" or "emails"). Nothing is sent from Shortlist: Gmail opens with the email filled in. #}
+{% with c=box.contact %}
+<div class="email-box">
+  <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+    <span class="font-mono break-all">{{ c.email }}</span>
+    {% if c.confidence is not None %}<span class="text-slate-600">{{ c.confidence }}% sure</span>{% endif %}
+    <span class="pill {% if c.verification == 'valid' %}pill-proven{% elif c.verification == 'invalid' %}pill-block{% elif c.verification == 'risky' %}pill-warn{% else %}pill-info{% endif %}">{{ c.get_verification_display }}</span>
+  </p>
+  {% if c.verification == "invalid" %}<p class="alert-warning mt-2">Hunter says this address doesn't exist. Don't send to it: the email would bounce.</p>{% endif %}
+  <div class="mt-2 flex flex-wrap gap-2">
+    <button type="button" class="btn btn-secondary" data-copy-value="{{ c.email }}">Copy address</button>
+    {% if c.verification != "valid" and c.verification != "invalid" and hunter.has_key %}
+      <button type="button" class="btn btn-secondary" hx-post="{% url 'email_verify' job.id c.id %}" hx-vals='{"card": "{{ card_name }}"}' hx-target="{{ target }}" hx-swap="innerHTML" hx-disabled-elt="this"
+              hx-confirm="Check {{ c.email }} with Hunter? It uses half a credit. You have {{ hunter.credits_left }} left this month." {% if not hunter.credits_left %}disabled{% endif %}>Check address (½ credit)</button>
+    {% endif %}
+  </div>
+  {% if box.draft %}
+    <details class="mt-3" data-email data-email-to="{{ c.email }}">
+      <summary class="cursor-pointer text-sm font-medium">Email to {{ box.first_name|default:"them" }}: check it, then open it in Gmail</summary>
+      <label for="subject-{{ c.id }}" class="mt-2 block text-sm">Subject</label>
+      <input id="subject-{{ c.id }}" type="text" value="{{ box.draft.subject }}" class="message-text" data-email-subject>
+      <div class="mt-2 flex items-baseline justify-between gap-2">
+        <label for="email-{{ c.id }}" class="text-sm">Email</label>
+        <span class="counter" data-count-for="email-{{ c.id }}">{{ box.draft.meta.word_count }} / {{ box.draft.meta.max_words }} words</span>
+      </div>
+      <textarea id="email-{{ c.id }}" rows="10" class="message-text" data-counter data-word-limit="{{ box.draft.meta.max_words }}" data-email-body>{{ box.draft.body }}</textarea>
+      <p class="mt-1 text-xs text-slate-600" data-gmail-cut {% if not box.gmail_cut %}hidden{% endif %}>The email is too long for a Gmail link, so Gmail opens with the end cut off. Copy it instead to send all of it.</p>
+      <div class="mt-2 flex flex-wrap gap-2">
+        <a href="{{ box.gmail_url }}" class="btn btn-primary" target="_blank" rel="noopener noreferrer" data-gmail>Open in Gmail</a>
+        <button type="button" class="btn btn-secondary" data-copy="email-{{ c.id }}">Copy email</button>
+        <button type="button" class="btn btn-secondary sm:hidden" data-copy-email>Copy subject and email</button>
+        <a href="{{ box.mailto_url }}" class="btn btn-secondary sm:hidden" data-mailto>Open in mail app</a>
+      </div>
+    </details>
+  {% endif %}
+</div>
+{% endwith %}

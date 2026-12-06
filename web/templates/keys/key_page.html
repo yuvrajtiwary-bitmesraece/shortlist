@@ -9,7 +9,7 @@
 {% if credential %}
   <section class="card mt-6" aria-labelledby="key-status-heading">
     <h2 id="key-status-heading" class="text-lg font-semibold">
-      {% if credential.status == "ok" %}✓ Connected{% elif credential.status == "invalid" %}Your key stopped working{% else %}Your credits are used up{% endif %}
+      {% if credential.status == "invalid" %}Your key stopped working{% elif credits_left == 0 %}Your credits are used up{% else %}✓ Connected{% endif %}
     </h2>
     <p class="mt-1 text-sm text-slate-600">Key ending <span class="font-mono">{{ credential.last4 }}</span>{% if credential.validated_at %}, checked {{ credential.validated_at|date:"j M Y" }}{% endif %}.
       {% if credits_left is not None %}{{ credits_left }} credits left this month.{% endif %}</p>
