@@ -4,7 +4,7 @@
     → knockout_gate → draft_resume → verify_claims → critic
       ↺ back to draft_resume with feedback (at most 2 redrafts)
     → prepare_review → human_review ⇄ apply_review (until edits are confirmed)
-    → render_pdf → finalize → END
+    → render_pdf → draft_outreach → finalize → END
 
 A "No" at the knockout gate ends the run there. So does a user who isn't allowed to
 tailor yet (TAILORING_ADMINS_ONLY, until trials arrive in Block 9). State holds only
@@ -33,6 +33,8 @@ from ...embed.search import search
 from ...jobs import store as job_store
 from ...jobs.knockouts import Knockout, ProfileFacts, knockouts, question
 from ...jobs.schema import ParsedJob
+from ...outreach import drafts as outreach_drafts
+from ...outreach.why_me import why_me_line
 from ...pdf import renderer
 from ...resumes import store as resume_store
 from ...resumes.content import iter_bullets
@@ -46,7 +48,7 @@ from .fit import Requirement, fit_check, requirements_from, resolve, score
 EVIDENCE_PER_REQUIREMENT = 3
 MAX_DRAFTS = 3  # the first draft and at most 2 redrafts (spec 3.6 node 9)
 NOT_YET = "Fit check done. Tailored resumes are open to test accounts only for now."
-READY = "Your tailored resume is ready."
+READY = "Your tailored resume and messages are ready."
 
 
 class RunState(TypedDict, total=False):
@@ -73,7 +75,8 @@ class RunState(TypedDict, total=False):
     review_warnings: dict[str, list[str]]  # unproven edits awaiting confirmation
     approved: bool
     final_content: dict[str, Any]
-    pdf: dict[str, Any]
+    pdf: dict[str, Any]  # path, pages, dropped, share_token
+    outreach: list[dict[str, Any]]  # outreach_drafts rows, written by finalize
     done_message: str
 
 
@@ -400,10 +403,47 @@ def build(deps: Deps) -> StateGraph[RunState]:
         else:
             message = "Your one-page PDF is ready."
         emit("step_finished", "render_pdf", message, {"pages": rendered.pages})
-        return {"pdf": {"path": key, "pages": rendered.pages, "dropped": rendered.dropped}}
+        return {
+            "pdf": {
+                "path": key,
+                "pages": rendered.pages,
+                "dropped": rendered.dropped,
+                "share_token": approved[1],
+            }
+        }
+
+    async def draft_outreach(state: RunState) -> RunState:
+        emit("step_started", "draft_outreach", "Writing your messages…")
+        who = await outreach_drafts.sender(deps.db, UUID(state["user_id"]), UUID(state["job_id"]))
+        line = await why_me_line(
+            deps.llm, state["job"], state["fit"]["requirements"], state.get("evidence") or {}
+        )
+        if line.left_out:
+            emit("warning", "draft_outreach", line.left_out)
+        rows = outreach_drafts.compose(
+            who,
+            state["job"],
+            state.get("parsed") or {},
+            outreach_drafts.resume_link(deps.web_origin, state["pdf"].get("share_token") or ""),
+            line,
+        )
+        emit(
+            "step_finished",
+            "draft_outreach",
+            "Your connection note, referral request and cold email are ready.",
+        )
+        return {"outreach": rows}
 
     async def finalize(state: RunState) -> RunState:
-        await resume_store.mark_prepared(deps.db, UUID(state["user_id"]), UUID(state["job_id"]))
+        user_id, job_id = UUID(state["user_id"]), UUID(state["job_id"])
+        await outreach_drafts.replace(
+            deps.db,
+            run_id=UUID(state["run_id"]),
+            user_id=user_id,
+            job_id=job_id,
+            drafts=state.get("outreach") or [],
+        )
+        await resume_store.mark_prepared(deps.db, user_id, job_id)
         return {"done_message": READY}
 
     graph = StateGraph(RunState)
@@ -419,6 +459,7 @@ def build(deps: Deps) -> StateGraph[RunState]:
     graph.add_node("human_review", human_review)
     graph.add_node("apply_review", apply_review)
     graph.add_node("render_pdf", render_pdf)
+    graph.add_node("draft_outreach", draft_outreach)
     graph.add_node("finalize", finalize)
     graph.add_edge(START, "load_context")
     graph.add_conditional_edges("load_context", after_load)
@@ -432,6 +473,7 @@ def build(deps: Deps) -> StateGraph[RunState]:
     graph.add_edge("prepare_review", "human_review")
     graph.add_edge("human_review", "apply_review")
     graph.add_conditional_edges("apply_review", after_review)
-    graph.add_edge("render_pdf", "finalize")
+    graph.add_edge("render_pdf", "draft_outreach")
+    graph.add_edge("draft_outreach", "finalize")
     graph.add_edge("finalize", END)
     return graph

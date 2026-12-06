@@ -105,6 +105,19 @@ SAMPLE_PARAMS = {
         "share_token": "x" * 22,
     },
     "MARK_JOB_PREPARED": {"user_id": uuid.uuid4(), "job_id": uuid.uuid4()},
+    "OUTREACH_SENDER": {"user_id": uuid.uuid4(), "job_id": uuid.uuid4()},
+    "DELETE_RUN_DRAFTS": {"run_id": uuid.uuid4()},
+    "INSERT_OUTREACH_DRAFT": {
+        "id": uuid.uuid4(),
+        "user_id": uuid.uuid4(),
+        "job_id": uuid.uuid4(),
+        "run_id": uuid.uuid4(),
+        "kind": "connection_note",
+        "subject": "",
+        "body": "Hi there",
+        "char_count": 8,
+        "meta": Jsonb({}),
+    },
 }
 
 

@@ -9,6 +9,8 @@ from ...llm import LLMClient
 from ...settings import Settings
 from ...storage import MissingStorage, Storage
 
+LOCAL_WEB_ORIGIN = "http://localhost:8000"
+
 
 @dataclass
 class Deps:
@@ -21,6 +23,11 @@ class Deps:
     @property
     def tailoring_admins_only(self) -> bool:
         return True if self.settings is None else self.settings.tailoring_admins_only
+
+    @property
+    def web_origin(self) -> str:
+        """Where share links point (web serves /r/<token>)."""
+        return LOCAL_WEB_ORIGIN if self.settings is None else self.settings.web_origin
 
 
 class RunFailure(Exception):
