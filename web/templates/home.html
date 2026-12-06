@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block head_title %}Shortlist · get the callback{% endblock head_title %}
+{% block content %}
+{% if user.is_authenticated %}
+  <section class="card max-w-2xl">
+    <h1 class="text-2xl font-semibold">Welcome{% if user.first_name %}, {{ user.first_name }}{% endif %}</h1>
+    <p class="mt-2 text-slate-600">You're signed in. Next you'll upload your resume, and Shortlist will turn it into evidence for every application.</p>
+  </section>
+{% else %}
+  <section class="max-w-2xl">
+    <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Turn a job post into an honest, tailored application.</h1>
+    <p class="mt-4 text-lg text-slate-600">A fit check, a one-page resume, people to ask for a referral, and messages ready to send, in minutes. Then Shortlist tracks what happens, so you learn what gets you callbacks.</p>
+    <div class="mt-6">{% include "includes/google_signin.html" %}</div>
+  </section>
+
+  <section class="mt-12" aria-labelledby="how-it-works">
+    <h2 id="how-it-works" class="text-xl font-semibold">How it works</h2>
+    <ol class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <li class="card"><p class="font-medium">1. Paste a job</p><p class="mt-1 text-sm text-slate-600">Paste the post or a link, or open one straight from an EarlyBird alert.</p></li>
+      <li class="card"><p class="font-medium">2. See your fit</p><p class="mt-1 text-sm text-slate-600">Every requirement is checked against your own resume and GitHub, with the proof shown.</p></li>
+      <li class="card"><p class="font-medium">3. Approve a one-page resume</p><p class="mt-1 text-sm text-slate-600">Tailored to the job. Every line traces back to something you actually did.</p></li>
+      <li class="card"><p class="font-medium">4. Ask for a referral</p><p class="mt-1 text-sm text-slate-600">Five people worth asking, with a note and an email ready. You send them yourself.</p></li>
+      <li class="card"><p class="font-medium">5. Track and follow up</p><p class="mt-1 text-sm text-slate-600">One-tap reply checks, follow-ups on time, and your callback rate by channel.</p></li>
+    </ol>
+  </section>
+
+  <section class="mt-12 max-w-2xl" aria-labelledby="nothing-invented">
+    <h2 id="nothing-invented" class="text-xl font-semibold">Nothing invented</h2>
+    <p class="mt-2 text-slate-600">Shortlist only selects, reorders and rewords your own lines. It never adds skills, numbers or results you didn't show, and nothing is sent without you.</p>
+  </section>
+{% endif %}
+{% endblock content %}

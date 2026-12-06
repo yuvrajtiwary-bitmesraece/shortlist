@@ -1,0 +1,208 @@
+"""Settings shared by every environment.
+
+Values come from environment variables (Vercel) or, for local development only,
+from web/.env (read in local.py). web/.env.example lists every variable.
+"""
+
+import sys
+from pathlib import Path
+from typing import Any
+
+import environ
+from django.utils.csp import CSP
+
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
+
+env = environ.Env()
+
+# --- Core ---
+SECRET_KEY = env.str("DJANGO_SECRET_KEY", default="")
+DEBUG = False
+ALLOWED_HOSTS: list[str] = env.list("DJANGO_ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
+
+WEB_BASE_URL = env.str("WEB_BASE_URL", default="http://localhost:8000").rstrip("/")
+AI_BASE_URL = env.str("AI_BASE_URL", default="http://localhost:8001").rstrip("/")
+CSRF_TRUSTED_ORIGINS = [WEB_BASE_URL]
+
+# Short git SHA of this deployment (Vercel sets VERCEL_GIT_COMMIT_SHA).
+GIT_SHA = env.str("VERCEL_GIT_COMMIT_SHA", default="local")[:12]
+
+INSTALLED_APPS = [
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    "django_htmx",
+    "allauth",
+    "allauth.account",
+    "allauth.socialaccount",
+    "allauth.socialaccount.providers.google",
+    "shortlist.common",
+    "shortlist.accounts",
+    "shortlist.ops",
+    "shortlist.runs",
+]
+
+MIDDLEWARE = [
+    # First, so its total covers every other middleware.
+    "shortlist.ops.middleware.ServerTimingMiddleware",
+    "django.middleware.security.SecurityMiddleware",
+    "django.middleware.csp.ContentSecurityPolicyMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "allauth.account.middleware.AccountMiddleware",
+    "django_htmx.middleware.HtmxMiddleware",
+]
+
+ROOT_URLCONF = "config.urls"
+WSGI_APPLICATION = "config.wsgi.application"
+
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [BASE_DIR / "templates"],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ],
+        },
+    },
+]
+
+# --- Database (Supabase Postgres through the Supavisor pooler) ---
+# Runtime uses the transaction pooler (port 6543). `manage.py migrate` uses the
+# session pooler (port 5432) when DATABASE_URL_MIGRATIONS is set, because schema
+# changes need a real session (locks, SET statements).
+_DB_URL_VAR = "DATABASE_URL"
+if len(sys.argv) > 1 and sys.argv[1] == "migrate" and env.str("DATABASE_URL_MIGRATIONS", ""):
+    _DB_URL_VAR = "DATABASE_URL_MIGRATIONS"
+
+DATABASES = {
+    "default": env.db_url(
+        _DB_URL_VAR, default="postgres://postgres:postgres@localhost:5432/shortlist"
+    )
+}
+DATABASES["default"].update(
+    {
+        "CONN_MAX_AGE": 60,
+        "CONN_HEALTH_CHECKS": True,
+        # The transaction pooler can hand each statement to a different server
+        # connection, so server-side cursors and prepared statements can't work.
+        "DISABLE_SERVER_SIDE_CURSORS": True,
+    }
+)
+DATABASES["default"].setdefault("OPTIONS", {}).update(
+    {
+        "prepare_threshold": None,  # psycopg 3: never prepare statements
+        "connect_timeout": 10,  # fail fast instead of hanging a serverless function
+        "sslmode": env.str("DATABASE_SSLMODE", default="require"),
+    }
+)
+
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# --- Users and sign-in (Google only, via django-allauth) ---
+AUTH_USER_MODEL = "accounts.User"
+AUTHENTICATION_BACKENDS = [
+    "django.contrib.auth.backends.ModelBackend",
+    "allauth.account.auth_backends.AuthenticationBackend",
+]
+LOGIN_URL = "account_login"
+LOGIN_REDIRECT_URL = "home"
+ACCOUNT_LOGOUT_REDIRECT_URL = "home"
+
+SOCIALACCOUNT_ADAPTER = "shortlist.accounts.adapters.SocialAccountAdapter"
+SOCIALACCOUNT_ONLY = True  # no passwords, no email sign-up, no password reset
+ACCOUNT_EMAIL_VERIFICATION = "none"  # required by SOCIALACCOUNT_ONLY; Google verifies emails
+ACCOUNT_LOGIN_METHODS = {"email"}
+ACCOUNT_SIGNUP_FIELDS = ["email*"]
+ACCOUNT_USER_MODEL_USERNAME_FIELD = None
+ACCOUNT_UNIQUE_EMAIL = True
+ACCOUNT_LOGOUT_ON_GET = False  # signing out needs a POST, so a link can't sign you out
+ACCOUNT_SESSION_REMEMBER = True
+SOCIALACCOUNT_AUTO_SIGNUP = True
+SOCIALACCOUNT_LOGIN_ON_GET = False  # signing in starts with a CSRF-protected POST
+SOCIALACCOUNT_STORE_TOKENS = False  # we never call Google APIs on the user's behalf
+SOCIALACCOUNT_PROVIDERS: dict[str, dict[str, Any]] = {
+    "google": {
+        "APPS": [
+            {
+                "client_id": env.str("GOOGLE_OAUTH_CLIENT_ID", default=""),
+                "secret": env.str("GOOGLE_OAUTH_CLIENT_SECRET", default=""),
+                "key": "",
+            }
+        ],
+        # Basic scopes only: they need no Google verification. Never add Gmail scopes.
+        "SCOPE": ["openid", "email", "profile"],
+        "AUTH_PARAMS": {"prompt": "select_account"},
+        "OAUTH_PKCE_ENABLED": True,
+    }
+}
+
+# Accounts with these emails become staff (Django admin) and use owner billing.
+ADMIN_EMAILS: frozenset[str] = frozenset(
+    e.strip().lower() for e in env.list("ADMIN_EMAILS", default=[]) if e.strip()
+)
+
+# --- Sessions and cookies ---
+SESSION_ENGINE = "django.contrib.sessions.backends.db"
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 30  # 30 days
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+
+# --- Security headers ---
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
+X_FRAME_OPTIONS = "DENY"
+
+# Content Security Policy (Django's built-in CSP). No inline scripts anywhere.
+SECURE_CSP: dict[str, list[str]] = {
+    "default-src": [CSP.SELF],
+    "script-src": [CSP.SELF],
+    "style-src": [CSP.SELF],
+    "img-src": [CSP.SELF, "data:"],
+    "font-src": [CSP.SELF],
+    # The browser streams run progress straight from the AI service.
+    "connect-src": [CSP.SELF, AI_BASE_URL],
+    # The sign-in form posts to us, then redirects to Google; browsers apply
+    # form-action to that redirect too.
+    "form-action": [CSP.SELF, "https://accounts.google.com"],
+    "frame-ancestors": [CSP.NONE],
+    "base-uri": [CSP.SELF],
+    "object-src": [CSP.NONE],
+}
+
+# --- Shared with the AI service ---
+AI_JWT_SECRET = env.str("AI_JWT_SECRET", default="")
+
+# --- Internationalization: stored in UTC, shown in IST ---
+LANGUAGE_CODE = "en-in"
+TIME_ZONE = "Asia/Kolkata"
+USE_I18N = False
+USE_TZ = True
+
+# --- Static files (Vercel runs collectstatic and serves STATIC_ROOT from its CDN) ---
+STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
+STATICFILES_DIRS = [BASE_DIR / "static"]
+
+# --- Logging (JSON logs via structlog arrive with observability, Block 12) ---
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"plain": {"format": "%(levelname)s %(name)s %(message)s"}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "plain"}},
+    "root": {"handlers": ["console"], "level": "WARNING"},
+    "loggers": {"shortlist": {"handlers": ["console"], "level": "INFO", "propagate": False}},
+}

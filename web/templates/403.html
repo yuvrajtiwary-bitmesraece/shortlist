@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block head_title %}Not allowed · Shortlist{% endblock head_title %}
+{% block content %}
+<section class="card mx-auto max-w-md">
+  <h1 class="text-2xl font-semibold">You can't open this page</h1>
+  <p class="mt-2 text-slate-600">Your account doesn't have access to it. If you think it should, sign in with a different Google account.</p>
+  <a href="{% url 'home' %}" class="btn btn-primary mt-6">Go home</a>
+</section>
+{% endblock content %}

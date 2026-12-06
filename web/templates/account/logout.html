@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block head_title %}Sign out · Shortlist{% endblock head_title %}
+{% block content %}
+<section class="card mx-auto max-w-md">
+  <h1 class="text-2xl font-semibold">Sign out?</h1>
+  <form method="post" action="{% url 'account_logout' %}" class="mt-6 flex flex-wrap gap-3">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-primary">Sign out</button>
+    <a href="{% url 'home' %}" class="btn btn-secondary">Stay signed in</a>
+  </form>
+</section>
+{% endblock content %}

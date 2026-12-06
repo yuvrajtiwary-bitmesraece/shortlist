@@ -1,0 +1,8 @@
+{% load socialaccount %}
+{# A POST form, not a link: signing in is CSRF-protected (SOCIALACCOUNT_LOGIN_ON_GET = False). #}
+{# provider_login_url carries any ?next= from the current page. #}
+<form method="post" action="{% provider_login_url 'google' %}">
+  {% csrf_token %}
+  <button type="submit" class="btn btn-primary">Sign in with Google</button>
+</form>
+<p class="mt-2 text-sm text-slate-600">We only ask Google for your name, email and profile picture. Shortlist never reads or sends your email.</p>
