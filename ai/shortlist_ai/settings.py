@@ -40,6 +40,21 @@ class Settings(BaseSettings):
     run_segment_timeout_s: int = 150
     llm_call_timeout_s: int = 45
 
+    # Until trials and the daily budget exist (Block 9), only accounts in web's
+    # ADMIN_EMAILS (billing "owner") get past the fit check to a tailored resume.
+    tailoring_admins_only: bool = True
+
+    # Supabase Storage through its S3 API (private bucket). Unset: rendering a PDF fails
+    # with a plain message.
+    storage_s3_endpoint: str | None = None
+    storage_s3_region: str | None = None
+    storage_s3_access_key_id: str | None = None
+    storage_s3_secret_access_key: SecretStr | None = None
+    storage_bucket: str = "pdfs"
+
+    # Shared with web: Fernet keys for the phone number on the PDF (first one encrypts).
+    field_encryption_keys: SecretStr | None = None
+
     # Short git SHA of this deployment (Vercel sets VERCEL_GIT_COMMIT_SHA).
     git_sha: str = Field(default="local", validation_alias="VERCEL_GIT_COMMIT_SHA")
 
