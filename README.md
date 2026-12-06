@@ -75,6 +75,7 @@ Tests that touch the database are marked `integration` automatically and run in 
 |---|---|---|
 | 2026-12-06 | Landing page, local, anonymous | 0 database queries, 1.3 ms server time |
 | 2026-12-06 | Landing page weight | 18.5 KB CSS + 52 KB HTMX (uncompressed), under the 150 KB budget |
+| 2026-12-06 | Hybrid search plan (CI Postgres, a few rows per user) | Both top-20 lists use the `user_id` index, then an exact sort (vector distance; `ts_rank_cd`). The join back for the text hash-joins the whole 40-row test table, Postgres's choice at that size. HNSW is picked only when one user has many items. Re-check the plan, with `EXPLAIN ANALYZE` timings, on Supabase once real data exists |
 
 ## License
 
