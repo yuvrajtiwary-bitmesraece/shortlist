@@ -344,3 +344,53 @@ One entry per build block: what was built, why, the alternatives, what breaks fi
 
 3. **Why build a Gmail link instead of sending email for the user?**
    Two reasons. Product: the spec's rule is that nothing is sent on the user's behalf; they press Send. Platform: sending or drafting through the Gmail API needs a sensitive OAuth scope, Google's app verification and a verified domain, which a free `*.vercel.app` site can't get. The compose URL (`mail.google.com/mail/?view=cm&fs=1&su=…&body=…`) needs no permissions. Its catch is length: the URL must stay under about 2,000 characters, so the body is cut at a word when needed, and the page says so.
+
+## Block 6: keys and people who could refer you (2026-12-07)
+
+### What was built
+
+- **Keys (web, `keys/`):** users' own API keys, encrypted at rest with MultiFernet (`FIELD_ENCRYPTION_KEYS`), stored with their last 4 characters for display. `security_events` logs each key added or removed. `provider_usage` counts credits per user, provider and month. A `rotate_encryption` command re-encrypts every key and phone number after a key change.
+- **Guided key screen `/keys/pdl`:** the spec's 4 steps: open PDL, screenshots of where the key is (placeholders until Yuvraj records them), a password-type paste box with light checks, and an instant test that costs no credits (PDL's free company cleaner). Notes and a "Stuck?" FAQ say what's free, what goes where and how to delete the key. Settings lists the user's keys by their last 4 characters.
+- **PDL client (web, `referrers/pdl.py`):** the key in a header, never a URL; 8-second timeouts; 401/403 → key marked invalid; 402 → credits used up; 429 → wait 2 seconds and retry once, then "Try again in a minute". Searches ask PDL for only the 12 fields Shortlist uses (`data_include`), so emails and phones never arrive.
+- **The cascade (`query.py`, `cascade.py`):** every query filters on the company's website (from PDL's company cleaner, saved on the job), verified in the last 180 days, with a LinkedIn URL, and excludes everyone shown before for this job. Steps: alumni (≤ 3) → 3+ years in the same role → same role → HR in the job's city → longest at the company. Each step asks for exactly the empty slots, and never more than the credits left. A relaxed pass (one query, verified within a year) runs only if slots are still empty.
+- **Ranking and reasons (`ranking.py`):** group order, then longest at the company, then most recently verified; senior levels and recruiters first where the spec prefers them. Every reason tag comes from a field of the PDL record.
+- **The card (job page):** sample people without a key; "Uses up to 5 credits. You have N left this month." before the first search; then each person with reasons, **Open LinkedIn ↗**, **Copy note**, **Request sent**, **Accepted** (then **Copy referral request**) and **Left the company** (then **Replace (1 credit)**). **Refresh** asks first. Free LinkedIn search links (alumni, the role, recruiters) are always there.
+- **Per-person notes (ai `POST /v1/outreach/people`):** the Block 5 templates with the person's first name. Web sends only an id and a first name per person, stores the notes with `candidate_id`, and asks again when the user's templates, brief, resume or the job change (a fingerprint in `meta.basis`).
+
+### Why this design
+
+- **The user's own key, and the credits shown before they're spent.** PDL's free plan is 100 people a month per account. Shortlist can't pay for everyone, and the user should see exactly what a click costs.
+- **Size = empty slots, every step.** PDL charges per person returned. Asking for exactly what's missing means a search can never spend more than 5, and an empty step costs nothing. That's also why the "longest at the company" step uses tenure tiers instead of over-fetching and sorting.
+- **Rank in code, not in the query.** PDL returns results by profile completeness and turns off custom scoring, so a `should` clause can't pull managers to the top. The cascade decides *who* is fetched; code decides the order.
+- **Minimal data.** Only what the card shows is stored (no education list, no location, no contact fields), and PDL is asked for only those fields. LinkedIn links are rebuilt only from real `linkedin.com/in/` paths, because PDL data is outside input.
+- **Notes in the AI service, called from web.** The template and shortening rules exist in one place (Block 5). The call sends a first name and an id, nothing else about the person.
+- **An advisory lock per (user, job).** A double click can't run two searches and spend 10 credits. The transaction-level lock works through Supabase's transaction pooler, where session locks wouldn't.
+
+### Alternatives considered
+
+- **PDL's SQL syntax** instead of Elasticsearch JSON: easier to read, but building SQL strings from user-provided values invites injection bugs. JSON clauses are plain data.
+- **Running the whole cascade again at 365 days:** closer to the spec's wording, but up to 12+ searches against a documented limit of about 10 a minute. One broad query sorted into buckets in code does the same job.
+- **Writing notes in web:** a second copy of the template rules that would drift from the AI service's.
+- **Saving PDL's whole record:** convenient for later features, but it's personal data the card doesn't need, kept on a free database.
+
+### What breaks first
+
+- **10× users:** PDL's rate limit is per key, so users don't compete with each other. The search transaction holds a database connection for a few seconds while PDL answers; with many users searching at once, that pressure lands on Supabase's pooler. Moving the search into a background task (QStash, Block 8) frees the request.
+- **100× users:**
+  - `referrer_candidates` grows by 5 rows per search plus every replacement; the 30-day retention for `shown`/`left` rows (Block 13's maintenance task) keeps it bounded.
+  - Company matching: a cleaner lookup by name can pick the wrong company for common names ("Zeta"). The card shows the matched website; a fix is to look up by the job URL's domain when it's the company's own site, or let the user correct the domain.
+  - Stale data: PDL records lag real job changes, hence **Left the company** and **Replace**. More users means more reports of people who moved; those could feed back as an exclusion list.
+
+### Likely interview questions
+
+1. **How do you guarantee a search never spends more than 5 credits?**
+   Three layers. Each cascade step asks PDL for `size` = the slots still empty (and never more than the credits PDL says are left), and PDL charges only per person returned. Everyone already shown for this job goes in `must_not`, so nobody is paid for twice. And a Postgres advisory lock per user and job stops two searches running at once. Tests check the exact `size` of every step and the total.
+
+2. **The free plan returns no emails. What does PDL actually give you, and what do you store?**
+   We ask for 12 fields with `data_include`: id, name, title, role, sub-role, levels, company website, start date, last verified date, LinkedIn URL, school names and locality. We store less than that: name, title, levels, role, website, two dates, an alumni flag, the LinkedIn URL, the bucket and the reason tags. School names and locality are used for ranking and dropped. The LinkedIn URL is kept only if it parses as a real `linkedin.com/in/` profile.
+
+3. **How is a user's API key protected?**
+   - It's encrypted at rest with Fernet (MultiFernet, so keys can be rotated with a command), and only its last 4 characters are ever shown.
+   - It's decrypted only in the request that calls PDL, and sent only in PDL's `X-Api-Key` header, never in a URL, so it can't end up in access logs.
+   - Error messages and logs carry status codes and error types, never the key; the paste box is a password field that's never filled back in.
+   - Every query is scoped to the signed-in user, adding and removing a key is logged in `security_events`, and Supabase's API roles have no access to the table.

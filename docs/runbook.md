@@ -437,7 +437,75 @@ It must be `false`.
 
 ---
 
-## 7. Backups
+## 7. People who could refer you (Block 6)
+
+On each job, Shortlist can find up to 5 people at the company with **your own** People Data Labs (PDL) key: alumni of your college first, then people in the same role, then HR, each with reasons and a note to send. It never contacts anyone: you open their LinkedIn and connect yourself. Without a key, the card shows labelled sample people and free LinkedIn search links.
+
+### A. Sign up for PDL (you do this; I can't create accounts)
+
+1. Open <https://www.peopledatalabs.com/signup>.
+2. PDL asks for a **work email** and refuses personal ones like Gmail. Try your college email.
+   - If any step asks for a card, **stop** and tell me. Never enter card details.
+   - If PDL refuses your college email, tell me: that matters for every student user.
+3. Confirm the email PDL sends you and finish its onboarding questions.
+4. In PDL's dashboard, open **Account** → **API Keys** and click the copy button next to the **Active Key**. Paste it only into Shortlist (step B5), nowhere else.
+
+### B. Locally
+
+1. Pull `main`, then run `uv sync` in both `web/` and `ai/`. No new packages.
+2. In `web/`, run `uv run python manage.py migrate`. This creates `api_credentials`, `provider_usage`, `security_events`, `referrer_searches` and `referrer_candidates`, and removes Supabase's `anon`/`authenticated` access to them.
+3. No new environment values.
+4. Start both services as in section 4A step 5. Open **Settings**: a new **Your keys** box says "People Data Labs: not added". Click **Add your free key**.
+5. The page shows 4 steps (the screenshots say "Screenshot coming soon" for now). Paste your key in **Your key** → **Test and save**.
+   - Expected: "✓ Connected to People Data Labs. You have N credits left this month." If the message has no number, PDL didn't send the credits header: tell me.
+   - The box at the top says "Key ending" and the last 4 characters.
+   - To test a refusal: paste `abc def`. A red line says the key has a space in it, and nothing is sent to PDL.
+6. Open a job at a real company → scroll to **People who could refer you**. It says "Uses up to 5 credits. You have N left this month." Click **Find people at <company>**.
+   - Up to 5 people appear, each with reason tags ("From <your college>", "4 yrs at <company>", "Same role", "Manager", "HR · <city>").
+   - A grey line names the website PDL matched, for example "razorpay.com". Check it's the right company.
+   - "Writing a note for each person…" shows for a moment, then each card has **Connection note for <first name>**.
+   - **Open LinkedIn ↗** opens their profile in a new tab. Don't send connection requests just to test.
+   - **Copy note** shows a "Copied." toast.
+7. Reload the page: the same people, and the same credits count. Reloading costs nothing. In PDL's dashboard, **Usage** should show at most 5 credits for that search.
+8. On one person, click **Request sent**, then **Accepted**: the referral request appears with **Copy referral request**. Click **Undo** twice to put it back.
+9. On another, click **Left the company**. Their card shrinks to one line with **Replace (1 credit)** → **OK**: one new person appears, and the credits count drops by 1.
+10. Click **Refresh: find new people** → **OK**. Up to 5 new people replace the list; anyone you marked **Request sent** or **Accepted** stays.
+11. **Settings** → **Your keys** → **Manage** → **Delete this key** → **OK**. Back on the job, the card shows "Sample people. Add your free PDL key…".
+
+### C. Dev site (Vercel)
+
+1. No new environment variables.
+2. Redeploy `shortlist-<x>` first (its build runs `migrate`), then `shortlist-ai-<x>`.
+3. Repeat steps B4–B10 on the dev site, with a real job.
+
+### D. Check the hardening
+
+In Supabase, open **SQL Editor** → **New query** and run:
+
+```sql
+select has_table_privilege('anon', 'public.api_credentials', 'select') as keys,
+       has_table_privilege('anon', 'public.referrer_candidates', 'select') as people,
+       has_table_privilege('anon', 'public.provider_usage', 'select') as usage;
+select provider, last4, left(ciphertext, 6) as starts_with from api_credentials;
+```
+
+The first three must be `false`. `starts_with` must be `gAAAAA` (an encrypted Fernet token), never the start of your key.
+
+### E. Real screenshots for the key screen
+
+Take two screenshots: PDL's sign-up page (the work email box), and its **API Keys** page with the copy button. **Blur or crop out the key itself.** Send them to me and I'll put them in place of `web/static/img/keys/pdl-1-sign-up.svg` and `pdl-2-api-keys.svg`.
+
+### F. Send me
+
+- whether PDL accepted your college email, and whether any step asked for a card;
+- the "✓ Connected" message, and whether it showed a credits number;
+- one search: the company, the website PDL matched, how many people came back, and the credits used per PDL's **Usage** page compared with what Shortlist said;
+- whether anyone came back tagged "HR · <city>" for a job in a city. That tells us whether location filters work on a free key;
+- anything that looked wrong (a wrong company, a wrong reason tag, a broken LinkedIn link), with the company name.
+
+---
+
+## 8. Backups
 
 Supabase's free plan has **no daily backups**; they start at Pro. Take a manual dump before risky migrations, and on a regular schedule for prod:
 
@@ -447,9 +515,9 @@ supabase db dump --db-url "$DATABASE_URL_MIGRATIONS" -f backup.sql
 
 This is a placeholder; Block 14 completes this section.
 
-## 8. To be written (Block 14)
+## 9. To be written (Block 14)
 
-- Rotating each secret, including the Fernet keys.
+- Rotating each secret. For the Fernet keys the command exists: put the new key first in `FIELD_ENCRYPTION_KEYS` in both services, deploy, run `uv run python manage.py rotate_encryption` in `web/`, then remove the old key.
 - Gemini budget exhaustion.
 - A Supabase pause.
 - Kafka down.
