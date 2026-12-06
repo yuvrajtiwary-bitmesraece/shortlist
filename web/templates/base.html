@@ -20,6 +20,8 @@
         {% if user.is_authenticated %}
           <form method="post" action="{% url 'account_logout' %}" class="flex items-center gap-3">
             {% csrf_token %}
+            <a href="{% url 'jobs' %}" class="link text-sm">Jobs</a>
+            <a href="{% url 'onboarding_done' %}" class="link text-sm">Evidence</a>
             <span class="hidden text-sm text-slate-600 sm:inline">{{ user.email }}</span>
             <button type="submit" class="btn btn-secondary">Sign out</button>
           </form>

@@ -1,0 +1,18 @@
+<ul class="mt-2 divide-y divide-slate-100">
+  {% for r in rows %}
+    <li class="py-3">
+      <div class="flex items-start gap-2">
+        <span class="pill pill-{{ r.status }}">{{ r.label }}</span>
+        <p class="text-sm">{{ r.text }}</p>
+      </div>
+      {% if r.note %}<p class="mt-1 pl-1 text-xs text-slate-600">{{ r.note }}</p>{% endif %}
+      {% if r.evidence %}
+        <ul class="mt-2 flex flex-wrap gap-2" aria-label="Evidence">
+          {% for e in r.evidence %}<li class="chip" title="{{ e.source_ref }}">{{ e.text|truncatechars:160 }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+    </li>
+  {% empty %}
+    <li class="py-3 text-sm text-slate-600">None stated.</li>
+  {% endfor %}
+</ul>

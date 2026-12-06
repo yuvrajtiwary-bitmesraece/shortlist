@@ -54,6 +54,41 @@
   .htmx-request.htmx-indicator {
     @apply inline-flex;
   }
+  /* Run timeline and fit report (job page). */
+  .timeline {
+    @apply mt-4 space-y-1.5 border-l-2 border-slate-200 pl-4 text-sm text-slate-700;
+  }
+  .timeline-step_finished,
+  .timeline-completed {
+    @apply text-emerald-800;
+  }
+  .timeline-warning,
+  .timeline-awaiting_input {
+    @apply text-amber-800;
+  }
+  .timeline-error {
+    @apply font-medium text-red-800;
+  }
+  .pill {
+    @apply inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium;
+  }
+  .pill-proven {
+    @apply bg-emerald-100 text-emerald-900;
+  }
+  .pill-partial,
+  .pill-warn {
+    @apply bg-amber-100 text-amber-900;
+  }
+  .pill-missing,
+  .pill-info {
+    @apply bg-slate-100 text-slate-700;
+  }
+  .pill-block {
+    @apply bg-red-100 text-red-900;
+  }
+  .chip {
+    @apply rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700;
+  }
   .skip-link {
     @apply sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:rounded-md focus:bg-white focus:px-3 focus:py-2 focus:shadow;
   }

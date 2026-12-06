@@ -1,0 +1,11 @@
+{# The knockout_confirm interrupt (spec 3.6). run.js handles the buttons. #}
+<div class="alert-warning" role="group" aria-labelledby="question-text">
+  <p id="question-text" class="font-medium">{{ question.question }}</p>
+  {% if question.knockouts %}
+    <ul class="mt-1 list-disc pl-5">{% for k in question.knockouts %}<li>{{ k.detail }}</li>{% endfor %}</ul>
+  {% endif %}
+  <div class="mt-3 flex flex-wrap gap-2">
+    <button type="button" class="btn btn-primary" data-action="decide" data-decision="yes">Yes, continue</button>
+    <button type="button" class="btn btn-secondary" data-action="decide" data-decision="no">No, stop here</button>
+  </div>
+</div>
