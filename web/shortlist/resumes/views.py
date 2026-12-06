@@ -125,7 +125,7 @@ def download(request: HttpRequest, version_id: UUID) -> HttpResponse:
 @login_required
 @require_POST
 def revoke(request: HttpRequest, version_id: UUID) -> HttpResponse:
-    """Turn the share link off for good (a new run makes a new one)."""
+    """Revoke the share link for good (a new run makes a new one)."""
     version = get_object_or_404(
         ResumeVersion, id=version_id, user=_user(request), status=ResumeVersion.Status.APPROVED
     )

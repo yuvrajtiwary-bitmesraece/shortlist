@@ -140,7 +140,7 @@ def _card_html(version: ResumeVersion, share_url: str) -> str:
     )
 
 
-def test_card_has_download_share_and_turn_off() -> None:
+def test_card_has_download_share_and_revoke() -> None:
     version = ResumeVersion(
         id=uuid.uuid4(),
         pdf_path="u/v/Asha_Verma_Zeta_Backend.pdf",
@@ -156,7 +156,7 @@ def test_card_has_download_share_and_turn_off() -> None:
     assert "pages:" not in html
     version.share_enabled, version.pages = False, 2
     html = _card_html(version, "")
-    assert "The share link is off" in html and "hx-post" not in html
+    assert "The share link is revoked" in html and "hx-post" not in html
     assert "2 pages" in html
     assert render_to_string("resumes/_card.html", {"resume": None}).strip() == ""
 
