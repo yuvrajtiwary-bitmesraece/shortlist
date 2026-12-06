@@ -9,6 +9,7 @@ from .base import (
     AI_JWT_SECRET,
     ALLOWED_HOSTS,
     CSRF_TRUSTED_ORIGINS,
+    FIELD_ENCRYPTION_KEYS,
     SECRET_KEY,
     SOCIALACCOUNT_PROVIDERS,
 )
@@ -31,6 +32,7 @@ _google = SOCIALACCOUNT_PROVIDERS["google"]["APPS"][0]
 _required = {
     "DJANGO_SECRET_KEY": SECRET_KEY,
     "AI_JWT_SECRET": AI_JWT_SECRET,
+    "FIELD_ENCRYPTION_KEYS": FIELD_ENCRYPTION_KEYS,
     "DATABASE_URL": os.environ.get("DATABASE_URL", ""),
     "GOOGLE_OAUTH_CLIENT_ID": _google["client_id"],
     "GOOGLE_OAUTH_CLIENT_SECRET": _google["secret"],
