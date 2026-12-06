@@ -1,0 +1,198 @@
+"""Message settings, the job page's Messages card and application answers (spec 3.8).
+
+Drafts are only ever shown: the user edits them on the page, copies them or opens the
+email in Gmail, and sends them themselves. Edits on the page aren't saved (a new run
+writes new drafts); the templates on the Settings page are what persists.
+"""
+
+from datetime import UTC, datetime
+from typing import Any, cast
+from uuid import UUID
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.db import transaction
+from django.http import HttpRequest, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
+
+from shortlist.accounts.models import User
+from shortlist.common import ratelimit
+from shortlist.jobs.models import UserJob
+from shortlist.profiles.models import Profile
+from shortlist.profiles.services import get_profile
+from shortlist.resumes.views import latest_approved
+from shortlist.runs import ai_client
+
+from . import brief, gmail, templates
+from .forms import AnswersForm, MessageSettingsForm
+from .models import OutreachDraft
+
+TOO_MANY_ANSWERS = "You've drafted answers 10 times today. Try again tomorrow."
+LINKEDIN_NOTE_LIMIT = (
+    "Free LinkedIn allows only 5 notes a month. Use them for your top picks; for others, "
+    "send the request without a note and message after they accept."
+)
+MESSAGE_KINDS = (
+    OutreachDraft.Kind.CONNECTION_NOTE,
+    OutreachDraft.Kind.REFERRAL_REQUEST,
+    OutreachDraft.Kind.COLD_EMAIL,
+)
+ANSWERS_SHOWN = 10
+
+
+def in_words(steps: list[str]) -> str:
+    """["left out the location", "shortened your brief"] → "left out the location and
+    shortened your brief"."""
+    if len(steps) <= 1:
+        return "".join(steps)
+    return ", ".join(steps[:-1]) + " and " + steps[-1]
+
+
+def _user(request: HttpRequest) -> User:
+    return cast("User", request.user)
+
+
+# --- Settings ---
+
+
+def _initial(profile: Profile) -> dict[str, Any]:
+    return {
+        "brief_line": profile.brief_line,
+        "linkedin_premium": profile.linkedin_premium,
+        **templates.effective(profile.templates),
+    }
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def settings_page(request: HttpRequest) -> HttpResponse:
+    user = _user(request)
+    profile = get_profile(user)
+    if request.method == "POST" and request.POST.get("action") == "reset":
+        Profile.objects.filter(pk=profile.pk).update(templates={})
+        messages.success(request, "Your templates are back to the defaults.")
+        return redirect("settings")
+    if request.method == "POST":
+        form = MessageSettingsForm(request.POST)
+        if form.is_valid():
+            data = form.cleaned_data
+            profile.brief_line = data["brief_line"].strip() or brief.generate(user, profile)
+            profile.linkedin_premium = data["linkedin_premium"]
+            profile.templates = templates.to_store({k: data[k] for k in templates.KINDS})
+            profile.save(
+                update_fields=["brief_line", "linkedin_premium", "templates", "updated_at"]
+            )
+            messages.success(request, "Saved. New messages will use these settings.")
+            return redirect("settings")
+    else:
+        brief.ensure(user, profile)
+        form = MessageSettingsForm(initial=_initial(profile))
+    context = {
+        "form": form,
+        "placeholders": templates.COMMON,
+        "email_only": templates.ALLOWED["cold_email_body"][len(templates.COMMON) :],
+    }
+    return render(request, "outreach/settings.html", context)
+
+
+# --- The Messages card ---
+
+
+def messages_context(user: User, job_id: UUID) -> dict[str, Any]:
+    """What the card shows: the drafts written with the latest approved resume, and the
+    latest application answers for this job."""
+    version = latest_approved(user, job_id)
+    drafts: dict[str, OutreachDraft] = {}
+    if version is not None:
+        for draft in OutreachDraft.objects.filter(
+            user=user, run_id=version.run_id, kind__in=MESSAGE_KINDS
+        ):
+            drafts[draft.kind] = draft
+    answers = list(
+        OutreachDraft.objects.filter(
+            user=user, job_id=job_id, kind=OutreachDraft.Kind.APPLICATION_ANSWER
+        ).order_by("-created_at")[:ANSWERS_SHOWN]
+    )
+    email = drafts.get(OutreachDraft.Kind.COLD_EMAIL)
+    gmail_link, email_cut = gmail.fit_gmail("", email.subject, email.body) if email else ("", False)
+    note = drafts.get(OutreachDraft.Kind.CONNECTION_NOTE)
+    return {
+        "approved": version,
+        "job_id": job_id,
+        "note": note,
+        "note_shortened": in_words(list((note.meta or {}).get("shortened") or [])) if note else "",
+        "referral": drafts.get(OutreachDraft.Kind.REFERRAL_REQUEST),
+        "email": email,
+        "gmail_url": gmail_link,
+        "gmail_cut": email_cut,
+        "mailto_url": gmail.mailto_url("", email.subject, email.body) if email else "",
+        "answers": answers,
+        "answers_form": AnswersForm(),
+        "linkedin_note_limit": LINKEDIN_NOTE_LIMIT,
+    }
+
+
+@login_required
+@require_GET
+def messages_card(request: HttpRequest, job_id: UUID) -> HttpResponse:
+    """HTMX partial, reloaded when a run finishes."""
+    user_job = get_object_or_404(UserJob, user=_user(request), job_id=job_id)
+    return render(
+        request, "outreach/_messages.html", messages_context(_user(request), user_job.job_id)
+    )
+
+
+# --- Application answers ---
+
+
+def _save_answers(user: User, job_id: UUID, found: list[dict[str, Any]]) -> None:
+    rows = []
+    for item in found:
+        text = str(item.get("answer") or "") if not item.get("insufficient") else ""
+        rows.append(
+            OutreachDraft(
+                user=user,
+                job_id=job_id,
+                kind=OutreachDraft.Kind.APPLICATION_ANSWER,
+                body=text,
+                char_count=len(text),
+                meta={
+                    "question": str(item.get("question") or "")[:500],
+                    "insufficient": bool(item.get("insufficient")) or not text,
+                    "evidence_ids": [str(i) for i in item.get("evidence_ids") or []][:10],
+                    "note": str(item.get("note") or "")[:300],
+                    "word_count": len(text.split()),
+                },
+            )
+        )
+    with transaction.atomic():
+        OutreachDraft.objects.bulk_create(rows)
+
+
+@login_required
+@require_POST
+def answers(request: HttpRequest, job_id: UUID) -> HttpResponse:
+    """Draft answers to pasted application questions (at most 10 times a day)."""
+    user = _user(request)
+    user_job = get_object_or_404(UserJob, user=user, job_id=job_id)
+    form = AnswersForm(request.POST)
+    error = ""
+    if form.is_valid():
+        now = datetime.now(UTC)
+        if not ratelimit.hit(user.pk, ratelimit.APPLICATION_ANSWERS, now):
+            error = TOO_MANY_ANSWERS
+        else:
+            try:
+                data = ai_client.answer_questions(
+                    user.pk, user_job.job_id, form.cleaned_data["questions"]
+                )
+            except ai_client.AIServiceError as exc:
+                ratelimit.refund(user.pk, ratelimit.APPLICATION_ANSWERS, now)
+                error = exc.message
+            else:
+                _save_answers(user, user_job.job_id, data.get("answers") or [])
+                form = AnswersForm()
+    context = messages_context(user, user_job.job_id)
+    context.update({"answers_form": form, "answers_error": error})
+    return render(request, "outreach/_answers.html", context)

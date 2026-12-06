@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% load static %}
+{% block head_title %}Settings · Shortlist{% endblock head_title %}
+{% block extra_head %}<script src="{% static 'js/outreach.js' %}" defer></script>{% endblock extra_head %}
+{% block content %}
+<h1 class="text-2xl font-semibold">Settings</h1>
+
+<section class="card mt-6" aria-labelledby="messages-heading">
+  <h2 id="messages-heading" class="text-lg font-semibold">Your messages</h2>
+  <p class="mt-1 text-sm text-slate-600">Shortlist fills these in for each job you approve a resume for. You can use:
+    {% for name in placeholders %}<code class="chip">{{ "{" }}{{ name }}{{ "}" }}</code>{% if not forloop.last %} {% endif %}{% endfor %}.
+    The cold email can also use
+    {% for name in email_only %}<code class="chip">{{ "{" }}{{ name }}{{ "}" }}</code>{% if not forloop.last %} {% endif %}{% endfor %}.
+    Until you pick people to contact, {first_name} is “there”, so messages start “Hi there”.
+  </p>
+
+  <form method="post" class="mt-5 space-y-5" novalidate>
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+
+    <div>
+      <div class="flex items-baseline justify-between gap-2">
+        <label for="{{ form.brief_line.id_for_label }}" class="text-sm font-medium">{{ form.brief_line.label }}</label>
+        <span class="counter" data-count-for="{{ form.brief_line.id_for_label }}">{{ form.brief_line.value|default:""|length }} / 200</span>
+      </div>
+      <p class="text-xs text-slate-600">{{ form.brief_line.help_text }}</p>
+      {{ form.brief_line }}
+      {% if form.brief_line.errors %}<ul class="errorlist">{% for e in form.brief_line.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+    </div>
+
+    <label class="flex items-start gap-2 text-sm">
+      {{ form.linkedin_premium }}
+      <span>{{ form.linkedin_premium.label }}</span>
+    </label>
+
+    {% for field in form.template_fields %}
+      <div>
+        <div class="flex items-baseline justify-between gap-2">
+          <label for="{{ field.id_for_label }}" class="text-sm font-medium">{{ field.label }}</label>
+          <span class="counter" data-count-for="{{ field.id_for_label }}">{{ field.value|default:""|length }} / {{ field.field.max_length }}</span>
+        </div>
+        {% if field.help_text %}<p class="text-xs text-slate-600">{{ field.help_text }}</p>{% endif %}
+        {{ field }}
+        {% if field.errors %}<ul class="errorlist">{% for e in field.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+      </div>
+    {% endfor %}
+
+    <div class="flex flex-wrap gap-2">
+      <button type="submit" class="btn btn-primary">Save</button>
+      <button type="submit" name="action" value="reset" class="btn btn-secondary" formnovalidate
+              data-confirm="Put all five templates back to the defaults? Your brief and Premium setting stay.">Reset templates to the defaults</button>
+    </div>
+  </form>
+</section>
+{% endblock content %}

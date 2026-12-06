@@ -21,6 +21,7 @@ class Limit:
 RESUME_UPLOADS = Limit("resume_upload", 10, timedelta(days=1))
 JOB_ADDS = Limit("job_add", 30, timedelta(minutes=1))  # "expensive endpoints": URL fetches
 JOB_PARSES = Limit("job_parse", 10, timedelta(days=1))  # parses on the app key (spec 3.5)
+APPLICATION_ANSWERS = Limit("answers", 10, timedelta(days=1))  # app key, ≤ 5 questions each
 
 _UPSERT = """
 INSERT INTO rate_counters (user_id, bucket, window_start, count)

@@ -73,3 +73,13 @@ def search_evidence(user_id: Any, queries: list[str], k: int = 3) -> dict[str, A
     return _post(
         "/v1/evidence/search", {"user_id": str(user_id), "queries": queries, "k": k}, timeout_s=30
     )
+
+
+def answer_questions(user_id: Any, job_id: Any, questions: list[str]) -> dict[str, Any]:
+    """Drafted answers to application questions, each grounded in the user's evidence
+    or flagged for the user to answer themselves."""
+    return _post(
+        "/v1/answers",
+        {"user_id": str(user_id), "job_id": str(job_id), "questions": questions},
+        timeout_s=55,
+    )

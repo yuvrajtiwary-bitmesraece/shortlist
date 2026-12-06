@@ -1,0 +1,7 @@
+{
+  "connection_note": "Hi {first_name}, I've applied for {company}'s {role} role in {location}. {brief}. Would you consider my profile?",
+  "referral_request": "Hi {first_name}, Could you please refer me for this job, it would be a great help.\n\nBrief about me : {brief}\n\nJob: (Job ID: {job_id}). {job_link}\nResume: {resume_link}",
+  "cold_email_subject": "{role} application — {my_name}",
+  "cold_email_body": "Hi {first_name},\n\nI've applied for the {role} role at {company}. {why_me_line}\n\n{brief}\n\nResume: {resume_link}\nLinkedIn: {linkedin} · GitHub: {github}\n\nThanks,\n{my_name}",
+  "followup": "Hi {first_name}, just following up on my application for the {role} role at {company}. I'd love to be considered. Resume: {resume_link}. Thanks!"
+}

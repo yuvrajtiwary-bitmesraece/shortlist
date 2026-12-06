@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% load static %}
 {% block head_title %}{{ job.display_title }} · Shortlist{% endblock head_title %}
-{% block extra_head %}<script src="{% static 'js/run.js' %}" defer></script>{% endblock extra_head %}
+{% block extra_head %}<script src="{% static 'js/run.js' %}" defer></script>
+<script src="{% static 'js/outreach.js' %}" defer></script>{% endblock extra_head %}
 {% block content %}
 <a href="{% url 'jobs' %}" class="link text-sm">← All jobs</a>
 <h1 class="mt-2 text-2xl font-semibold">{{ job.display_title }}</h1>
@@ -30,6 +31,7 @@
          data-fit-url="{% url 'job_fit' job.id %}"
          data-review-url="{% url 'run_review' '00000000-0000-0000-0000-000000000000' %}"
          data-resume-url="{% url 'job_resume' job.id %}"
+         data-messages-url="{% url 'job_messages' job.id %}"
          {% if run %}data-run-id="{{ run.id }}" data-run-status="{{ run.status }}"{% endif %}
          data-last-seq="{{ last_seq }}">
       <p class="text-sm text-slate-600">Each requirement is checked against your own evidence. You'll see every step as it happens.</p>
@@ -52,6 +54,8 @@
 </section>
 
 <div id="resume">{% include "resumes/_card.html" %}</div>
+
+<div id="messages">{% include "outreach/_messages.html" %}</div>
 
 <details class="card mt-6">
   <summary class="cursor-pointer font-medium">The job post</summary>

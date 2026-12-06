@@ -134,6 +134,9 @@
     if (window.htmx && root.dataset.resumeUrl && document.getElementById("resume")) {
       window.htmx.ajax("GET", root.dataset.resumeUrl, { target: "#resume", swap: "innerHTML" });
     }
+    if (window.htmx && root.dataset.messagesUrl && document.getElementById("messages")) {
+      window.htmx.ajax("GET", root.dataset.messagesUrl, { target: "#messages", swap: "innerHTML" });
+    }
   }
 
   function showQuestion(payload) {

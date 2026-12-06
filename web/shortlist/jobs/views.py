@@ -17,7 +17,10 @@ from django.views.decorators.http import require_GET, require_http_methods
 from django_htmx.http import HttpResponseClientRedirect
 
 from shortlist.accounts.models import User
+from shortlist.outreach import brief
+from shortlist.outreach.views import messages_context
 from shortlist.profiles.models import EvidenceItem
+from shortlist.profiles.services import get_profile
 from shortlist.resumes.views import card_context as resume_card_context
 from shortlist.resumes.views import latest_approved
 from shortlist.runs.models import FitReport, Run
@@ -117,7 +120,10 @@ def detail(request: HttpRequest, job_id: UUID) -> HttpResponse:
         "profile_ready": EvidenceItem.objects.filter(user=user, archived_at__isnull=True).exists(),
         "ai_url": settings.AI_BASE_URL,
         **resume_card_context(request, latest_approved(user, job_id)),
+        **messages_context(user, job_id),
     }
+    # The messages a run writes need a brief: fill in the default if it's still empty.
+    brief.ensure(user, get_profile(user))
     return render(request, "jobs/detail.html", context)
 
 

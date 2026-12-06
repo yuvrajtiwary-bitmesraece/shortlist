@@ -4,6 +4,7 @@ from django.urls import include, path
 
 from shortlist.common.views import home
 from shortlist.ops.views import healthz
+from shortlist.outreach import views as outreach
 from shortlist.resumes import views as resumes
 from shortlist.runs.views import ai_token, run_events
 
@@ -20,6 +21,9 @@ urlpatterns = [
     path("onboarding/", include("shortlist.profiles.urls")),
     path("jobs/", include("shortlist.jobs.urls")),
     path("jobs/<uuid:job_id>/resume", resumes.card, name="job_resume"),
+    path("jobs/<uuid:job_id>/messages", outreach.messages_card, name="job_messages"),
+    path("jobs/<uuid:job_id>/answers", outreach.answers, name="job_answers"),
+    path("settings", outreach.settings_page, name="settings"),
     path("runs/<uuid:run_id>/events", run_events, name="run_events"),
     path("runs/<uuid:run_id>/review", resumes.review, name="run_review"),
     path("resumes/<uuid:version_id>/pdf", resumes.download, name="resume_pdf"),

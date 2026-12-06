@@ -1,0 +1,56 @@
+{# The messages written with the latest approved resume (spec 3.8). outreach.js handles copy buttons, counters and the Gmail link. #}
+{% if approved %}
+<section class="card mt-6" aria-labelledby="messages-heading">
+  <h2 id="messages-heading" class="text-lg font-semibold">Your messages</h2>
+  <p class="mt-1 text-sm text-slate-600">Edit them here if you like, then copy them or open the email in Gmail. You send them yourself: nothing goes out from Shortlist. Edits here aren't saved; to change every future message, edit your <a href="{% url 'settings' %}" class="link">templates</a>.</p>
+
+  {% if not note and not referral and not email %}
+    <p class="mt-4 text-sm text-slate-600">This resume was approved before Shortlist wrote messages. Check your fit again and approve the new resume to get them.</p>
+  {% else %}
+    {% if note %}
+      <div class="message">
+        <div class="flex items-baseline justify-between gap-2">
+          <label for="msg-note" class="font-medium">LinkedIn connection note</label>
+          <span class="counter" data-count-for="msg-note">{{ note.char_count }} / {{ note.meta.char_limit }}</span>
+        </div>
+        <textarea id="msg-note" rows="3" class="message-text" data-counter data-limit="{{ note.meta.char_limit }}">{{ note.body }}</textarea>
+        {% if note_shortened %}<p class="mt-1 text-xs text-slate-600">To fit {{ note.meta.char_limit }} characters, we {{ note_shortened }}.</p>{% endif %}
+        <p class="alert-warning mt-2">{{ linkedin_note_limit }}</p>
+        <div class="mt-2"><button type="button" class="btn btn-secondary" data-copy="msg-note">Copy note</button></div>
+      </div>
+    {% endif %}
+
+    {% if referral %}
+      <div class="message">
+        <label for="msg-referral" class="font-medium">Referral request</label>
+        <p class="text-xs text-slate-600">Send this once they accept your connection request.</p>
+        <textarea id="msg-referral" rows="7" class="message-text">{{ referral.body }}</textarea>
+        <div class="mt-2"><button type="button" class="btn btn-secondary" data-copy="msg-referral">Copy message</button></div>
+      </div>
+    {% endif %}
+
+    {% if email %}
+      <div class="message" data-email>
+        <p class="font-medium">Cold email</p>
+        <label for="msg-subject" class="mt-2 block text-sm">Subject</label>
+        <input id="msg-subject" type="text" value="{{ email.subject }}" class="message-text" data-email-subject>
+        <div class="mt-2 flex items-baseline justify-between gap-2">
+          <label for="msg-email" class="text-sm">Email</label>
+          <span class="counter" data-count-for="msg-email">{{ email.meta.word_count }} / {{ email.meta.max_words }} words</span>
+        </div>
+        <textarea id="msg-email" rows="12" class="message-text" data-counter data-word-limit="{{ email.meta.max_words }}" data-email-body>{{ email.body }}</textarea>
+        {% if email.meta.why_me_left_out %}<p class="mt-1 text-xs text-slate-600">{{ email.meta.why_me_left_out }}</p>{% endif %}
+        <p class="mt-1 text-xs text-slate-600" data-gmail-cut {% if not gmail_cut %}hidden{% endif %}>The email is too long for a Gmail link, so Gmail opens with the end cut off. Copy it instead to send all of it.</p>
+        <div class="mt-2 flex flex-wrap gap-2">
+          <a href="{{ gmail_url }}" class="btn btn-primary" target="_blank" rel="noopener noreferrer" data-gmail>Open in Gmail</a>
+          <button type="button" class="btn btn-secondary" data-copy="msg-email">Copy email</button>
+          <button type="button" class="btn btn-secondary sm:hidden" data-copy-email>Copy subject and email</button>
+          <a href="{{ mailto_url }}" class="btn btn-secondary sm:hidden" data-mailto>Open in mail app</a>
+        </div>
+      </div>
+    {% endif %}
+  {% endif %}
+
+  <div id="answers" class="message">{% include "outreach/_answers.html" %}</div>
+</section>
+{% endif %}

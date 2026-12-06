@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     "shortlist.jobs",
     "shortlist.runs",
     "shortlist.resumes",
+    "shortlist.outreach",
 ]
 
 MIDDLEWARE = [
