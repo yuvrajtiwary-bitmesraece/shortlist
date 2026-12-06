@@ -1,5 +1,6 @@
 """The instant test on each key screen (spec 3.12 step 4), and what runs after a key is
-added. Tests cost no credits: PDL's company cleaner and Hunter's account call are free."""
+added. Tests cost no credits: PDL's company cleaner, Hunter's account call and Gemini's
+model list are free."""
 
 from dataclasses import dataclass
 
@@ -8,6 +9,7 @@ from shortlist.emails import hunter
 from shortlist.referrers import pdl
 from shortlist.referrers import services as referrers
 
+from . import gemini
 from .models import ApiCredential
 
 PDL_REFUSED = (
@@ -28,6 +30,12 @@ class Check:
 
 
 def check(provider: str, key: str) -> Check:
+    if provider == ApiCredential.Provider.GEMINI:
+        try:
+            gemini.check_key(key)
+        except gemini.GeminiError as exc:
+            return Check(False, exc.message)
+        return Check(True)
     if provider == ApiCredential.Provider.PDL:
         try:
             left = pdl.check_key(key)

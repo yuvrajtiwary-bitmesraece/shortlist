@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     "shortlist.emails",
     "shortlist.tracker",
     "shortlist.tasks",
+    "shortlist.privacy",
 ]
 
 MIDDLEWARE = [
@@ -228,6 +229,11 @@ QSTASH_DAILY_BUDGET = env.int("QSTASH_DAILY_BUDGET", default=250)
 # --- Profiles ---
 GITHUB_TOKEN = env.str("GITHUB_TOKEN", default="")  # fine-grained, public repos, read-only
 TRIAL_RUNS_PER_USER = env.int("TRIAL_RUNS_PER_USER", default=2)
+# Shortlist's own Gemini key, per Pacific day (spec 3.12). The AI service enforces these
+# (same values there); web shows what's left.
+APP_DAILY_LLM_BUDGET = env.int("APP_DAILY_LLM_BUDGET", default=400)
+APP_DAILY_EMBED_BUDGET = env.int("APP_DAILY_EMBED_BUDGET", default=800)
+APP_MAX_CONCURRENT_RUNS = env.int("APP_MAX_CONCURRENT_RUNS", default=2)
 # Resume PDFs are at most 3 MB; keep uploads in memory (never written to disk).
 FILE_UPLOAD_MAX_MEMORY_SIZE = 4 * 1024 * 1024
 DATA_UPLOAD_MAX_MEMORY_SIZE = 4 * 1024 * 1024

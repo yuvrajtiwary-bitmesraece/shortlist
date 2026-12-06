@@ -214,7 +214,7 @@ def test_a_scanned_pdf_shows_the_spec_message(signed_in: Client, ai: Any) -> Non
 
 
 def test_ai_busy_is_a_plain_message_and_saves_nothing(signed_in: Client, ai: Any) -> None:
-    ai["extract"].respond(status_code=429, json={"detail": "rate limited"})
+    ai["extract"].respond(status_code=429, json={})  # no detail: the platform's own 429
     response = upload(signed_in)
     assert response.status_code == 200
     assert ai_client.BUSY.replace("'", "&#x27;") in response.content.decode()

@@ -172,8 +172,16 @@
     row.querySelector("button").focus();
   }
 
-  function showError(message) {
+  function showError(message, offerKey = false) {
     errorBox.textContent = message;
+    if (offerKey && root.dataset.keyUrl) {
+      // No free runs left, today's budget used up, or a saved key that stopped working.
+      const link = document.createElement("a");
+      link.href = root.dataset.keyUrl;
+      link.className = "link ml-1";
+      link.textContent = "Add your free Gemini key →";
+      errorBox.append(" ", link);
+    }
     errorBox.hidden = false;
   }
 
@@ -305,7 +313,8 @@
         // The AI service said no before anything started.
         setBusy(false);
         retryButton.hidden = root.dataset.runStatus !== "failed";
-        showError(error.message);
+        const refused = error.status === 403 || error.status === 429;
+        showError(error.message, refused && error.message.includes("Gemini key"));
         if (state.reviewing) loadReview(); // put the review back so nothing is lost
       } else if (state.runId) {
         startPolling(); // the run exists: follow it from the database

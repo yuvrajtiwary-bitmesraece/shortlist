@@ -120,3 +120,34 @@ class FitReport(models.Model):
 
     def __str__(self) -> str:
         return f"fit {self.score} for {self.run_id}"
+
+
+class LlmUsageDaily(models.Model):
+    """Gemini requests per Pacific day, per key and model (spec 3.3, 3.12). The AI
+    service adds to it after every call it makes; web reads it to show what's left.
+
+    `key_owner` is "app" for Shortlist's own key, or the user's id for their own key.
+    Embedding models have "embedding" in their id, which is how the two daily budgets
+    (generation and embeddings) are told apart.
+    """
+
+    APP = "app"
+
+    id = models.BigAutoField(primary_key=True)
+    pacific_date = models.DateField()
+    key_owner = models.CharField(max_length=40)
+    model = models.CharField(max_length=100)
+    requests = models.PositiveIntegerField(default=0)
+    input_tokens = models.BigIntegerField(default=0)
+    output_tokens = models.BigIntegerField(default=0)
+
+    class Meta:
+        db_table = "llm_usage_daily"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["pacific_date", "key_owner", "model"], name="llm_usage_daily_unique"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.pacific_date} {self.key_owner} {self.model}: {self.requests}"

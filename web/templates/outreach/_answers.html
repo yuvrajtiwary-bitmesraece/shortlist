@@ -11,7 +11,8 @@
     <span class="htmx-indicator items-center gap-2 text-sm text-slate-400" role="status"><span class="spinner" aria-hidden="true"></span> Drafting… this takes a few seconds.</span>
   </div>
 </form>
-{% if answers_error %}<p class="alert-error mt-3" role="alert">{{ answers_error }}</p>{% endif %}
+{% if answers_error %}<p class="alert-error mt-3" role="alert">{{ answers_error }}{% if "Gemini key" in answers_error %}
+  <a href="{% url 'key_page' 'gemini' %}" class="link ml-1">Add your free Gemini key →</a>{% endif %}</p>{% endif %}
 
 {% if answers %}
   <ul class="mt-4 space-y-4" aria-label="Your latest answers">
