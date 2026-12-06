@@ -34,7 +34,10 @@ def test_removed_email_loses_staff_on_next_sign_in(client: Client) -> None:
 
 def test_admin_is_forbidden_for_normal_users(client: Client) -> None:
     client.force_login(User.objects.create_user("someone@example.com"))
-    assert client.get("/admin/").status_code == 403
+    # The admin redirects to its login view, which allauth's guard turns into a 403.
+    response = client.get("/admin/", follow=True)
+    assert response.status_code == 403
+    assert "You can't open this page" in response.content.decode()
 
 
 def test_admin_sends_visitors_to_google_sign_in(client: Client) -> None:
@@ -50,7 +53,7 @@ def test_sign_in_starts_a_pkce_flow_with_basic_scopes(client: Client) -> None:
     url = urlparse(response["Location"])
     assert url.netloc == "accounts.google.com"
     query = parse_qs(url.query)
-    assert query["scope"] == ["openid email profile"]
+    assert set(query["scope"][0].split()) == {"openid", "email", "profile"}  # nothing more
     assert query["client_id"] == ["test-client-id"]
     assert query["redirect_uri"] == ["http://testserver/accounts/google/login/callback/"]
     assert query["code_challenge_method"] == ["S256"]
