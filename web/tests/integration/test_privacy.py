@@ -141,7 +141,7 @@ def test_the_export_has_everything_and_no_secrets(
 
 def test_delete_asks_for_the_word(signed_in: Client, user: User) -> None:
     page = signed_in.get("/privacy/delete").content.decode()
-    assert "Delete everything" in page and "It can&#x27;t be undone." in page
+    assert "Delete everything" in page and "It can't be undone." in page
     response = signed_in.post("/privacy/delete", {"confirm": "yes"})
     assert "Type &quot;delete&quot; to confirm." in response.content.decode()
     assert User.objects.filter(pk=user.pk).exists()

@@ -126,7 +126,7 @@ def detail(request: HttpRequest, job_id: UUID) -> HttpResponse:
         "profile_ready": EvidenceItem.objects.filter(user=user, archived_at__isnull=True).exists(),
         "ai_url": settings.AI_BASE_URL,
         "access": trials.access(user, timezone.now()),
-        "key_url": reverse("key_page", args=["gemini"])
+        "gemini_key_url": reverse("key_page", args=["gemini"])
         + "?"
         + urlencode({"next": request.get_full_path()}),
         **resume_card_context(request, latest_approved(user, job_id)),
