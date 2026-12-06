@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     "shortlist.outreach",
     "shortlist.keys",
     "shortlist.referrers",
+    "shortlist.emails",
 ]
 
 MIDDLEWARE = [
@@ -229,5 +230,11 @@ LOGGING = {
     "formatters": {"plain": {"format": "%(levelname)s %(name)s %(message)s"}},
     "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "plain"}},
     "root": {"handlers": ["console"], "level": "WARNING"},
-    "loggers": {"shortlist": {"handlers": ["console"], "level": "INFO", "propagate": False}},
+    "loggers": {
+        "shortlist": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        # httpx logs each request's URL at INFO, and a Hunter Email Finder URL carries the
+        # person's name. Keep it quiet even if the root level is lowered.
+        "httpx": {"level": "WARNING"},
+        "httpcore": {"level": "WARNING"},
+    },
 }

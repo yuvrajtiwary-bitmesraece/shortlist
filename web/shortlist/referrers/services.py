@@ -10,17 +10,16 @@ a double click can't spend credits twice.
 """
 
 import contextlib
-import hashlib
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from django.db import connection, transaction
+from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
 from shortlist.accounts.models import User
-from shortlist.common import ratelimit
+from shortlist.common import locks, ratelimit
 from shortlist.jobs.models import Job
 from shortlist.keys import services as keys
 from shortlist.keys.models import ApiCredential
@@ -42,6 +41,7 @@ ALREADY_RUNNING = "A search for this job is already running. Give it a few secon
 TOO_MANY = "That's a lot of searches in one minute. Try again in a minute."
 NOTHING_FOUND = "PDL found nobody at {company} who matches."
 NOT_LEFT = "Mark them as having left the company first."
+UNNAMED = "Name not shown"  # PDL gave no name
 
 SETTABLE = (
     ReferrerCandidate.Status.SHOWN,
@@ -179,18 +179,6 @@ def visible(user: User, job: Job) -> list[ReferrerCandidate]:
 # --- Searching ---
 
 
-def _lock_key(user_id: Any, job_id: Any) -> int:
-    digest = hashlib.blake2b(f"referrers:{user_id}:{job_id}".encode(), digest_size=8).digest()
-    return int.from_bytes(digest, "big", signed=True)
-
-
-def _try_lock(user_id: Any, job_id: Any) -> bool:
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_try_advisory_xact_lock(%s)", [_lock_key(user_id, job_id)])
-        (locked,) = cursor.fetchone()
-    return bool(locked)
-
-
 def _candidate(
     item: cascade.Found, search: ReferrerSearch, t: q.Target, labels: dict[str, str]
 ) -> ReferrerCandidate:
@@ -200,7 +188,7 @@ def _candidate(
         user_id=search.user_id,
         job_id=search.job_id,
         provider_person_id=f.id[:100],
-        full_name=ranking.words_title(str(person.get("full_name") or ""))[:200] or "Name not shown",
+        full_name=ranking.words_title(str(person.get("full_name") or ""))[:200] or UNNAMED,
         job_title=ranking.words_title(str(person.get("job_title") or ""))[:200],
         title_levels=[level for level in f.levels if level in roles.PDL_LEVELS][:5],
         role=(f.sub_role or f.role)[:60],
@@ -248,7 +236,7 @@ def find(
         return Result(error=pdl.MESSAGES[pdl.OUT_OF_CREDITS])
     key = keys.reveal(cred)
     with transaction.atomic():
-        if not _try_lock(user.pk, job.pk):
+        if not locks.try_xact_lock("referrers", user.pk, job.pk):
             return Result(error=ALREADY_RUNNING)
         profile = get_profile(user)
         try:

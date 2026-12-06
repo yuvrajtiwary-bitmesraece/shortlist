@@ -85,9 +85,10 @@ def answer_questions(user_id: Any, job_id: Any, questions: list[str]) -> dict[st
     )
 
 
-def person_notes(user_id: Any, job_id: Any, people: list[dict[str, str]]) -> dict[str, Any]:
-    """Connection notes and referral requests for named people ({"id", "first_name"}).
-    Only the id and first name of each person leave web."""
+def person_notes(user_id: Any, job_id: Any, people: list[dict[str, Any]]) -> dict[str, Any]:
+    """Messages for named people ({"id", "first_name", "kinds"}): connection notes,
+    referral requests and cold emails. Only an id, a first name and the kinds wanted
+    leave web for each person: never their email address."""
     return _post(
         "/v1/outreach/people",
         {"user_id": str(user_id), "job_id": str(job_id), "people": people},
