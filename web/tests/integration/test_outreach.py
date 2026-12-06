@@ -176,7 +176,8 @@ def test_an_empty_brief_is_written_again(signed_in: Client, user: User) -> None:
 
 
 def test_reset_puts_the_templates_back(signed_in: Client, user: User) -> None:
-    Profile.objects.filter(user=user).update(templates={"followup": "x"}, brief_line="Mine")
+    profile = get_profile(user)  # the profile row exists before the update
+    Profile.objects.filter(pk=profile.pk).update(templates={"followup": "x"}, brief_line="Mine")
     response = signed_in.post(reverse("settings"), {"action": "reset"})
     assert response.status_code == 302
     profile = get_profile(user)
