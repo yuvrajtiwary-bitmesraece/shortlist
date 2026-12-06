@@ -118,7 +118,67 @@ The redirect URI for the Vercel dev site is added in Block 1, once that site exi
 
 ---
 
-## 2. Backups
+## 2. Sign-in locally and on the dev site (Block 1)
+
+Until the production accounts exist (Block 11), both Vercel projects use the **dev** resources in every environment. Block 11 replaces the Production values with prod ones.
+
+### A. Locally
+
+1. Fill in `web/.env` and `ai/.env` (section 1).
+2. In `web/`, run `uv run python manage.py migrate` and then `uv run python manage.py runserver`.
+3. Open http://localhost:8000 → **Sign in with Google**. If your email is in `ADMIN_EMAILS`, http://localhost:8000/admin/ opens too.
+
+### B. Vercel environment variables
+
+In each project, go to **Settings** → **Environment Variables**. For every variable, tick **Production**, **Preview** and **Development**. You can paste several `KEY=value` lines at once into the first Key box.
+
+**`shortlist-<x>` (web):**
+
+| Variable | Value |
+|---|---|
+| `DJANGO_SETTINGS_MODULE` | `config.settings.prod` |
+| `DJANGO_ALLOWED_HOSTS` | `shortlist-<x>.vercel.app` |
+| `WEB_BASE_URL` | `https://shortlist-<x>.vercel.app` |
+| `AI_BASE_URL` | `https://shortlist-ai-<x>.vercel.app` |
+
+Also add these with the same values as in your `web/.env`:
+- `DJANGO_SECRET_KEY`
+- `DATABASE_URL`
+- `DATABASE_URL_MIGRATIONS`
+- `GOOGLE_OAUTH_CLIENT_ID`
+- `GOOGLE_OAUTH_CLIENT_SECRET`
+- `ADMIN_EMAILS`
+- `AI_JWT_SECRET`
+- `FIELD_ENCRYPTION_KEYS`
+
+**`shortlist-ai-<x>` (ai):**
+
+| Variable | Value |
+|---|---|
+| `AI_JWT_SECRET` | same as web |
+| `FIELD_ENCRYPTION_KEYS` | same as web |
+| `WEB_ORIGIN` | `https://shortlist-<x>.vercel.app` |
+| `LLM_MODE` | `fake` (until Block 2) |
+
+Environment variables only apply to new deployments. In each project, go to **Deployments** → the latest deployment → **⋯** → **Redeploy**.
+
+### C. Google redirect for the dev site
+
+1. Go to [console.cloud.google.com/auth/branding](https://console.cloud.google.com/auth/branding) (project `shortlist-dev`) → **Authorized domains** → add `shortlist-<x>.vercel.app` → **Save**.
+2. Go to **Clients** → `Shortlist web (dev)` → **Authorized redirect URIs** → add `https://shortlist-<x>.vercel.app/accounts/google/login/callback/` → **Save**. It can take from 5 minutes to a few hours to start working.
+
+Pull-request previews get a new URL on every push, so Google sign-in can't work there. Previews are checked through demo mode instead (Block 13).
+
+### D. Check
+
+- `https://shortlist-<x>.vercel.app/healthz` → `{"status": "ok", "database": "ok", …}`
+- `https://shortlist-ai-<x>.vercel.app/health` → `{"status": "ok", "llm_mode": "fake", …}`
+- Sign in with Google on the site. With an `ADMIN_EMAILS` account, `/admin/` opens.
+- The browser's dev tools → **Network** → the page request shows a `Server-Timing` header.
+
+---
+
+## 3. Backups
 
 Supabase's free plan has **no daily backups**; they start at Pro. Take a manual dump before risky migrations, and on a regular schedule for prod:
 
@@ -128,7 +188,7 @@ supabase db dump --db-url "$DATABASE_URL_MIGRATIONS" -f backup.sql
 
 This is a placeholder; Block 14 completes this section.
 
-## 3. To be written (Block 14)
+## 4. To be written (Block 14)
 
 - Rotating each secret, including the Fernet keys.
 - Gemini budget exhaustion.

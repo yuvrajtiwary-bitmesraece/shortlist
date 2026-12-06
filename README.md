@@ -2,7 +2,7 @@
 
 Shortlist turns a job post into an honest, tailored application in minutes (fit check, one-page resume, people to ask for a referral, messages and an email ready to send), then tracks what happens so you learn what gets you callbacks.
 
-> **Status:** under construction. Block 0 (accounts and local setup) is in progress. See [docs/shortlist-spec.md](docs/shortlist-spec.md) for the full spec and [docs/interview-notes.md](docs/interview-notes.md) for build notes.
+> **Status:** under construction. Done: Google sign-in, both service skeletons, CI (Block 1). Next: resume upload and evidence (Block 2). See [docs/shortlist-spec.md](docs/shortlist-spec.md) for the full spec and [docs/interview-notes.md](docs/interview-notes.md) for build notes.
 
 ## Repository layout
 
@@ -10,21 +10,61 @@ Shortlist turns a job post into an honest, tailored application in minutes (fit 
 |---|---|
 | `web/` | Django 6.1 site: pages, sign-in, profiles, jobs, tracker (Vercel project 1) |
 | `ai/` | FastAPI service: every LLM call, the LangGraph agent, PDF rendering (Vercel project 2) |
-| `docs/` | Spec, runbook, privacy, ADRs, interview notes |
+| `docs/` | Spec, runbook, spec deltas, interview notes |
+
+```mermaid
+flowchart LR
+  B[Browser] -->|HTML + HTMX, session cookie| W[web: Django]
+  B -->|Bearer JWT, 10 min| A[ai: FastAPI]
+  W -->|POST /ai/token mints the JWT| B
+  W -->|service JWT, 2 min| A
+  W --> DB[(Supabase Postgres, Mumbai)]
+```
 
 ## Local development (no Docker)
 
-Prerequisites: Python 3.13 and [`uv`](https://docs.astral.sh/uv/).
+Prerequisites: Python 3.13 and [`uv`](https://docs.astral.sh/uv/). First-time account setup (Google Cloud, AI Studio, Supabase, GitHub, Vercel) is in [docs/runbook.md](docs/runbook.md).
 
 ```sh
 uv python install 3.13
-cp web/.env.example web/.env   # then fill in the dev values
+cp web/.env.example web/.env   # then fill in the dev values (runbook section 1)
 cp ai/.env.example ai/.env
 ```
 
-First-time account setup (Google Cloud, AI Studio, Supabase, GitHub, Vercel) is in [docs/runbook.md](docs/runbook.md).
+**web** (http://localhost:8000):
 
-Run commands for each service will be added as the services are built.
+```sh
+cd web
+uv sync
+uv run python manage.py migrate     # uses DATABASE_URL_MIGRATIONS (session pooler)
+uv run python manage.py runserver
+uv run python scripts/tailwind.py watch   # second terminal, while editing templates
+```
+
+**ai** (http://localhost:8001, API docs at /docs locally only):
+
+```sh
+cd ai
+uv sync
+uv run uvicorn shortlist_ai.app:app --port 8001 --reload
+```
+
+## Tests and CI
+
+```sh
+uv run pytest -m "not integration"   # in web/ or ai/: unit tests, no database needed
+uv run ruff format --check . && uv run ruff check . && uv run mypy .
+uvx pre-commit install               # once: format and lint on every commit
+```
+
+Tests that touch the database are marked `integration` automatically and run in CI against Postgres (`pgvector/pgvector:pg17`). [`ci.yml`](.github/workflows/ci.yml) runs, for each service, format → lint → types → unit tests → integration tests → migration check → CSS check → `pip-audit`.
+
+## Performance (measured)
+
+| Date | What | Result |
+|---|---|---|
+| 2026-12-06 | Landing page, local, anonymous | 0 database queries, 1.3 ms server time |
+| 2026-12-06 | Landing page weight | 13.5 KB CSS + 52 KB HTMX (uncompressed), under the 150 KB budget |
 
 ## License
 
