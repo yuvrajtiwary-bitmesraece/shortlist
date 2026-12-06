@@ -394,3 +394,58 @@ One entry per build block: what was built, why, the alternatives, what breaks fi
    - It's decrypted only in the request that calls PDL, and sent only in PDL's `X-Api-Key` header, never in a URL, so it can't end up in access logs.
    - Error messages and logs carry status codes and error types, never the key; the paste box is a password field that's never filled back in.
    - Every query is scoped to the signed-in user, adding and removing a key is logged in `security_events`, and Supabase's API roles have no access to the table.
+
+## Block 7: work emails with Hunter (2026-12-07)
+
+### What was built
+
+- **`/keys/hunter`:** the same guided 4-step screen as PDL. The instant test calls Hunter's free account endpoint and shows the credits left. The key is stored like PDL's: encrypted, last 4 characters shown, sent only in Hunter's `X-API-KEY` header.
+- **Hunter client (web, `emails/hunter.py`):**
+  - Email Finder, Domain Search (HR, named people only), Email Verifier and the account check.
+  - Error codes: 401 marks the key invalid; 403 is Hunter's rate limit, so it waits and retries once; 429 means credits used up; 451 means the person asked not to be shared.
+  - Addresses from Hunter are validated before they go near a Gmail link.
+- **`email_contacts`:** one row per address per job. It holds the person (a referrer, or nobody for HR), their name and position, Hunter's confidence, and a verification status.
+- **On each person on the referrers card:**
+  - **Find email (1 credit if found · N left)** shows the address, how sure Hunter is, **Copy address** and **Check address (½ credit)**.
+  - Then **Email to <first name>** has subject and body, **Open in Gmail** addressed to them, **Copy email**, and on phones **Open in mail app**.
+- **Email HR card:** **Find HR emails** (up to 3 credits) lists up to 3 HR people, most likely address first, each with their own email.
+- **Per-person cold emails (AI service):**
+  - `POST /v1/outreach/people` takes `kinds` per person, so the same call writes notes, referral requests and cold emails.
+  - The job's model-written "why me" line is now kept with the job's cold email and reused, so a person's email costs no model call.
+- **Credits:** after every paid call, the free account call says what's really left. If Hunter can't be asked, the count falls back to 50 minus our own count (lookups, plus half a credit per check).
+
+### Why this design
+
+- **Found results are kept; "not found" isn't.** A found address is paid for, so asking again must be free. A miss costs nothing, and Hunter's data grows, so trying again later should stay possible.
+- **Ask Hunter what's left instead of counting.** Hunter's docs disagree on what Domain Search costs (per email or per search), and the user may spend credits outside Shortlist. The account call is free and authoritative, so we use it after every spend. Our own count is only the fallback.
+- **`type=personal` for HR.** Generic addresses (careers@) have no name, and the email greets a person by name. Named HR people also get read more often than a shared inbox.
+- **The address never goes to the AI service.** It only needs a first name to fill the greeting. Web puts the address into the Gmail link itself.
+- **One shared partial, two cards.** A found address looks the same on a referrer and on an HR person: one template and one context builder (`emails/cards.py`). Its Check button posts which card to re-render.
+
+### Alternatives considered
+
+- **Sending the email from Shortlist** (Gmail API, SMTP): out of scope by design. It needs Google's review of the send permission, an owned domain, and would put Shortlist between the user and their inbox. "Open in Gmail" keeps the user in control and needs no scopes.
+- **Showing Hunter's generic addresses too:** more results, but no name to greet, and they're often unread. Left out; the user can still find addresses on the company's site.
+- **Calling the AI service in the same request as Hunter:** simpler, but it makes the click slower and turns an AI failure into a lookup failure. The card asks for the email in a follow-up request, like the notes, and never loops.
+- **Writing the person's email in web by swapping "Hi there" for "Hi Meera":** quick, but it breaks as soon as a user's template doesn't start that way. The templates stay in one service.
+
+### What breaks first
+
+- **10× users:** Hunter's limits are per key (15 requests a second for the finder), so users don't compete with each other. The extra account call after each spend doubles Hunter traffic, which is still tiny.
+- **100× users:**
+  - `email_contacts` is personal data about third parties with no retention rule in the spec. It should get one in Block 13 (for example, delete with the job, or after 90 days untouched).
+  - The template fingerprint now covers four templates and the profile's links. Any edit marks every person's messages stale, which means one AI call per job card the next time it's opened. That's fine for templates, but a heavy user with many jobs would rather rewrite only on demand.
+
+### Likely interview questions
+
+1. **Hunter's docs contradict themselves on what Domain Search costs. How do you show an honest cost?**
+   Show the worst case before the click ("up to 3 credits, 1 per email found"), never ask for more than the credits left, and after the call ask Hunter's free account endpoint what's really left. The number on the card is then Hunter's own, whatever the true pricing is. Yuvraj's first real search settles which reading is right, and it's in the runbook as a thing to report.
+
+2. **What's different about Hunter's error codes, and why does it matter?**
+   Hunter uses 403 for its rate limit and 429 for the monthly usage limit, the reverse of PDL and of the usual convention. Treating 429 as "busy, retry" would retry a request that can't succeed and tell the user to wait a minute when their credits are gone for the month. So each client maps its own codes into the same small set of outcomes (invalid key, out of credits, busy, unavailable), and the rest of the app only sees those.
+
+3. **How does Open in Gmail stay safe with data from a third party?**
+   - The address from Hunter is validated as an email and lower-cased; anything with spaces, line breaks or extra parameters is dropped.
+   - Every part of the link is percent-encoded, so an address can't add a `cc` or `bcc`. The page escapes everything it shows.
+   - Nothing is sent: Gmail opens a draft, and the user reads it and presses Send.
+   - The address never reaches the AI service or the logs. httpx's own request logging, which would print the finder URL with the person's name, is pinned to WARNING.

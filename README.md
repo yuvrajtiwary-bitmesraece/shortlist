@@ -2,7 +2,7 @@
 
 Shortlist turns a job post into an honest, tailored application in minutes (fit check, one-page resume, people to ask for a referral, messages and an email ready to send), then tracks what happens so you learn what gets you callbacks.
 
-> **Status:** under construction. Done: Google sign-in, both service skeletons, CI (Block 1); resume upload, contact masking, evidence, embeddings and hybrid search, GitHub import (Block 2); adding jobs by text or link, job parsing, deal-breakers, and the agent's fit check with live steps, a pause to ask, and resume (Block 3); the tailored resume: drafted from your own lines, checked claim by claim, reviewed by you, then a one-page PDF with a private share link (Block 4); a LinkedIn note, referral request and cold email written from your templates, Open in Gmail, and application answers grounded in your evidence (Block 5); your own encrypted People Data Labs key and up to 5 people at the company who could refer you, with reasons and a note each (Block 6). Blocks 4 and 5 are for `ADMIN_EMAILS` accounts until trials arrive. Next: finding an email address with Hunter (Block 7). See [docs/shortlist-spec.md](docs/shortlist-spec.md) for the full spec and [docs/interview-notes.md](docs/interview-notes.md) for build notes.
+> **Status:** under construction. Done: Google sign-in, both service skeletons, CI (Block 1); resume upload, contact masking, evidence, embeddings and hybrid search, GitHub import (Block 2); adding jobs by text or link, job parsing, deal-breakers, and the agent's fit check with live steps, a pause to ask, and resume (Block 3); the tailored resume: drafted from your own lines, checked claim by claim, reviewed by you, then a one-page PDF with a private share link (Block 4); a LinkedIn note, referral request and cold email written from your templates, Open in Gmail, and application answers grounded in your evidence (Block 5); your own encrypted People Data Labs key and up to 5 people at the company who could refer you, with reasons and a note each (Block 6); your own Hunter key to find a person's or HR's work email, with the cold email to them ready to open in Gmail (Block 7). Blocks 4 and 5 are for `ADMIN_EMAILS` accounts until trials arrive. Next: the tracker, follow-ups and scheduled jobs (Block 8). See [docs/shortlist-spec.md](docs/shortlist-spec.md) for the full spec and [docs/interview-notes.md](docs/interview-notes.md) for build notes.
 
 ## Repository layout
 
@@ -26,6 +26,7 @@ flowchart LR
   W -->|public data, read-only token| GH[GitHub GraphQL]
   B -.->|compose link; the user presses Send| GM[Gmail]
   W -->|the user's own key| PDL[People Data Labs]
+  W -->|the user's own key| H[Hunter]
   B -.->|the user opens profiles| LI[LinkedIn]
 ```
 
@@ -55,6 +56,11 @@ The browser streams each step from the AI service over SSE (`fetch` with a 10-mi
 - Results are ranked in code (PDL has no sort), each with reason tags taken from the record, and only the fields the card shows are stored. No emails or phones are ever requested.
 - Each person gets a connection note and referral request with their first name, written by the AI service from the user's templates; the user opens LinkedIn and sends them themselves.
 - Without a key, the card shows labelled sample people. Free LinkedIn search links (alumni, the role, recruiters) are always there.
+
+**How a person's email is found:** with the user's own Hunter key (stored and shown like the PDL key; tested for free by Hunter's account call), **Find email** on a person calls the Email Finder with their first and last name and the company's website (1 credit, only if found), and **Find HR emails** calls Domain Search for up to 3 named people in HR (1 credit per email). An address can be checked with the Email Verifier for half a credit.
+- Every button shows its cost and the credits left before anything is spent; after a paid call, the free account call says what's really left. Found addresses are kept, so asking again is free.
+- The AI service writes the cold email to each person from the user's template with their first name, reusing the job's checked "why me" line. It gets only an id and a first name, never the address.
+- **Open in Gmail** opens a compose window addressed to them with the email filled in; the user sends it. Nothing goes out from Shortlist.
 
 ## Local development (no Docker)
 
