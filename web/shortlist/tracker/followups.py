@@ -1,0 +1,280 @@
+"""The daily follow-up pass (spec 3.11), 10:15 IST.
+
+For each open application whose next step is due:
+- check (day 5): "Any reply from {company}?" → the one-tap check page;
+- followup1, followup2 (days 7 and 14): follow-ups for the people the user reached (an
+  email to each person they emailed, a LinkedIn message to each referrer who accepted)
+  → "Follow-up ready";
+- close (day 21): "No response", plus a reminder to withdraw connection requests still
+  pending.
+
+These rules ("collect due items → decide by rules") live here, next to the tracker's
+tables; the AI service's follow-up graph writes the words (`/v1/followups/draft`). One
+step per application per pass, so a site that missed a few days catches up gently. A
+step whose follow-ups couldn't be written stays due and is tried again the next pass.
+"""
+
+import logging
+import time
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from django.db import transaction
+
+from shortlist.emails.models import EmailContact
+from shortlist.outreach import personal
+from shortlist.outreach.models import OutreachDraft
+from shortlist.profiles.services import get_profile
+from shortlist.referrers.models import ReferrerCandidate
+from shortlist.referrers.ranking import first_name
+from shortlist.runs import ai_client
+
+from . import notify, plan, services
+from .models import Application, ApplicationEvent
+
+logger = logging.getLogger(__name__)
+
+EMAIL = "email"
+LINKEDIN = "linkedin"
+MAX_PER_CHANNEL = 5
+KINDS = (OutreachDraft.Kind.FOLLOWUP_EMAIL, OutreachDraft.Kind.FOLLOWUP_LINKEDIN)
+Action = Application.Action
+
+
+@dataclass(frozen=True)
+class Target:
+    """Someone to follow up with. Without a person (the user ticked a channel but didn't
+    mark anyone here), the follow-up greets "there" and the user picks who gets it."""
+
+    id: UUID  # what the AI service echoes back
+    channel: str  # email | linkedin
+    first_name: str
+    contact: EmailContact | None = None
+    candidate: ReferrerCandidate | None = None
+
+
+@dataclass(frozen=True)
+class Pass:
+    done: int
+    failed: int
+    more: bool
+
+
+def targets(application: Application) -> list[Target]:
+    user_id, job_id = application.user_id, application.job_id
+    out: list[Target] = []
+    if Application.Channel.EMAIL in application.channels:
+        sent = list(
+            EmailContact.objects.filter(
+                user_id=user_id, job_id=job_id, sent_at__isnull=False
+            ).order_by("sent_at")[:MAX_PER_CHANNEL]
+        )
+        out += [Target(c.id, EMAIL, first_name(c.full_name), contact=c) for c in sent]
+        if not sent:
+            out.append(Target(uuid.uuid5(application.id, EMAIL), EMAIL, ""))
+    if Application.Channel.REFERRAL in application.channels:
+        connected = list(
+            ReferrerCandidate.objects.filter(
+                user_id=user_id, job_id=job_id, status__in=services.CONNECTED
+            ).order_by("rank")[:MAX_PER_CHANNEL]
+        )
+        out += [Target(p.id, LINKEDIN, first_name(p.full_name), candidate=p) for p in connected]
+        if not connected:
+            out.append(Target(uuid.uuid5(application.id, LINKEDIN), LINKEDIN, ""))
+    return out
+
+
+def _subject(application: Application, target: Target) -> str:
+    """ "Re:" and the subject of the email they got, so it reads as a reply."""
+    sent: OutreachDraft | None = None
+    if target.contact is not None:
+        sent = personal.email_drafts(application.user, application.job, [target.contact.id]).get(
+            target.contact.id
+        )
+    else:
+        sent = services.generic_email(application.user, application.job)
+    if sent is not None and sent.subject:
+        return ("Re: " + sent.subject.removeprefix("Re: "))[:300]
+    role = application.job.display_title
+    return f"Following up: {role} application"[:300]
+
+
+def write(application: Application, round_: int, found: list[Target]) -> bool:
+    """Ask the AI service for these follow-ups and keep them, replacing the last round's.
+    False if it couldn't write them (they're tried again next pass)."""
+    people = [{"id": str(t.id), "first_name": t.first_name} for t in found]
+    try:
+        data = ai_client.followups(application.user_id, application.job_id, round_, people)
+    except ai_client.AIServiceError as exc:
+        logger.warning("followups not written status=%s", exc.status)
+        return False
+    by_id = {str(d.get("id")): d for d in data.get("drafts") or [] if isinstance(d, dict)}
+    rows = []
+    for t in found:
+        body = str((by_id.get(str(t.id)) or {}).get("body") or "").strip()
+        if not body:
+            continue
+        email = t.channel == EMAIL
+        rows.append(
+            OutreachDraft(
+                user_id=application.user_id,
+                job_id=application.job_id,
+                kind=OutreachDraft.Kind.FOLLOWUP_EMAIL
+                if email
+                else OutreachDraft.Kind.FOLLOWUP_LINKEDIN,
+                candidate_id=t.candidate.id if t.candidate else None,
+                subject=_subject(application, t) if email else "",
+                body=body,
+                char_count=len(body),
+                meta={
+                    "application_id": str(application.id),
+                    "round": round_,
+                    "target": str(t.id),
+                    "contact_id": str(t.contact.id) if t.contact else None,
+                    "source": str(data.get("source") or ""),
+                },
+            )
+        )
+    if len(rows) != len(found):
+        return False
+    with transaction.atomic():
+        OutreachDraft.objects.filter(
+            user_id=application.user_id, job_id=application.job_id, kind__in=KINDS
+        ).delete()
+        OutreachDraft.objects.bulk_create(rows)
+    return True
+
+
+def drafts_for(application: Application) -> list[OutreachDraft]:
+    return list(
+        OutreachDraft.objects.filter(
+            user_id=application.user_id,
+            job_id=application.job_id,
+            kind__in=KINDS,
+            meta__application_id=str(application.id),
+        ).order_by("kind", "created_at")
+    )
+
+
+def _names(application: Application) -> tuple[str, str]:
+    job = application.job
+    return job.display_company or "the company", job.display_title
+
+
+def _check(application: Application) -> None:
+    company, role = _names(application)
+    notify.send(
+        application.user_id,
+        "check",
+        f"Any reply from {company} about the {role} role? One tap tells us.",
+        f"/applications/{application.id}/check",
+    )
+
+
+def _followup(application: Application, round_: int) -> bool:
+    found = targets(application)
+    if not found:  # applied on the site only: nobody to follow up with
+        return True
+    if not write(application, round_, found):
+        return False
+    company, _ = _names(application)
+    last = "last " if round_ == 2 else ""
+    notify.send(
+        application.user_id,
+        "followup_ready",
+        f"Your {last}follow-up for {company} is ready to send.",
+        f"/applications/{application.id}#followups",
+    )
+    return True
+
+
+def _close(application: Application, days: dict[str, int]) -> None:
+    company, _ = _names(application)
+    text = (
+        f"No reply from {company} in {days['close']} days, so it's marked “No response”. "
+        "You can reopen it anytime."
+    )
+    pending = services.pending_requests(application)
+    if pending:
+        n = len(pending)
+        text += (
+            f" {n} LinkedIn connection request{'s' if n != 1 else ''} for it "
+            f"{'are' if n != 1 else 'is'} still pending: you might withdraw "
+            f"{'them' if n != 1 else 'it'}."
+        )
+        ApplicationEvent.objects.create(
+            application=application,
+            type=ApplicationEvent.Type.WITHDRAW_REMINDER,
+            channel=Application.Channel.REFERRAL,
+            data={"candidate_ids": [str(p.id) for p in pending]},
+        )
+    application.status = Application.Status.NO_RESPONSE
+    notify.send(application.user_id, "closed", text, f"/applications/{application.id}")
+
+
+def process(application_id: UUID, now: datetime) -> bool:
+    """Take one application's due step. True when it's done (or someone else did it)."""
+    with transaction.atomic():
+        application = (
+            Application.objects.select_for_update(skip_locked=True, of=("self",))
+            .select_related("job", "user")
+            .filter(
+                pk=application_id,
+                status=Application.Status.APPLIED,
+                next_action__in=Application.Action.values,
+                next_action_at__lte=now,
+            )
+            .first()
+        )
+        if application is None:
+            return True
+        action = str(application.next_action)
+        days = plan.days_of(get_profile(application.user).followup_days)
+        if action == Action.CHECK:
+            _check(application)
+        elif action in (Action.FOLLOWUP1, Action.FOLLOWUP2):
+            if not _followup(application, 1 if action == Action.FOLLOWUP1 else 2):
+                return False
+        elif action == Action.CLOSE:
+            _close(application, days)
+        step = plan.after(action, application.applied_at, days)
+        application.next_action = step.action if step else ""
+        application.next_action_at = step.at if step else None
+        application.save(update_fields=["status", "next_action", "next_action_at"])
+    return True
+
+
+def due(now: datetime, limit: int) -> list[UUID]:
+    return list(
+        Application.objects.filter(
+            status=Application.Status.APPLIED,
+            next_action__in=Application.Action.values,
+            next_action_at__lte=now,
+        )
+        .order_by("next_action_at")
+        .values_list("id", flat=True)[:limit]
+    )
+
+
+def run_due(now: datetime, *, limit: int = 200, deadline: float | None = None) -> Pass:
+    """Work through what's due by `now`, stopping at `limit` or the monotonic `deadline`
+    (the caller hands the rest to a fresh task)."""
+    ids = due(now, limit + 1)
+    more = len(ids) > limit
+    done = failed = 0
+    for application_id in ids[:limit]:
+        if deadline is not None and time.monotonic() > deadline:
+            more = True
+            break
+        if process(application_id, now):
+            done += 1
+        else:
+            failed += 1
+    return Pass(done, failed, more)
+
+
+def summary(result: Pass) -> dict[str, Any]:
+    return {"done": result.done, "failed": result.failed, "more": result.more}

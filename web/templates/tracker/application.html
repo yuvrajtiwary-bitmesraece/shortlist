@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% load static %}
+{% block head_title %}{{ job.display_title }} · Applications · Shortlist{% endblock head_title %}
+{% block extra_head %}<script src="{% static 'js/outreach.js' %}" defer></script>{% endblock extra_head %}
+{% block content %}
+{% with a=application %}
+<a href="{% url 'applications' %}" class="link text-sm">← Applications</a>
+<div class="mt-2 flex flex-wrap items-start justify-between gap-3">
+  <div class="min-w-0">
+    <h1 class="text-2xl font-semibold text-white">{{ job.display_title }}</h1>
+    <p class="mt-1 text-slate-400">{{ job.display_company|default:"" }} · applied {{ a.applied_at|date:"D j M Y" }}{% if a.is_open %} · day {{ day_number }}{% endif %}</p>
+  </div>
+  <span class="pill {{ pill }} text-sm">{{ a.get_status_display }}</span>
+</div>
+
+{% if a.is_open %}
+<section class="card mt-6" aria-labelledby="reply-heading">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h2 id="reply-heading" class="heading">Any reply yet?</h2>
+      {% if next_step %}<p class="mt-1 text-sm text-slate-400">Next: {{ next_step }}</p>{% endif %}
+    </div>
+    <form method="post" action="{% url 'application_check' a.id %}" class="flex flex-wrap gap-2">
+      {% csrf_token %}
+      <button type="submit" name="answer" value="replied" class="btn btn-primary">They replied</button>
+      <button type="submit" name="answer" value="no_reply" class="btn btn-secondary">No reply yet</button>
+      <button type="submit" name="answer" value="rejected" class="btn btn-secondary">Rejected</button>
+    </form>
+  </div>
+</section>
+{% endif %}
+
+<section id="followups" class="card mt-6" aria-labelledby="followups-heading">
+  <h2 id="followups-heading" class="heading">Follow-ups</h2>
+  {% if boxes %}
+    <p class="mt-1 text-sm text-slate-400">Check each one, send it yourself, then mark it sent.</p>
+    <ul class="mt-4 space-y-4">
+      {% for box in boxes %}
+        <li class="person">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="font-medium text-white">{% if box.email %}Email{% else %}LinkedIn message{% endif %}{% if box.name %} to {{ box.name }}{% endif %}</p>
+            <span class="flex items-center gap-2">
+              {% if box.draft.meta.round == 2 %}<span class="pill pill-warn">Last one</span>{% endif %}
+              {% if box.sent %}<span class="pill pill-proven">Sent</span>{% endif %}
+            </span>
+          </div>
+          {% if box.email %}
+            <div data-email data-email-to="{{ box.to }}">
+              {% if box.to %}<p class="mt-1 font-mono text-sm break-all text-slate-300">{{ box.to }}</p>{% else %}<p class="mt-1 text-xs text-slate-400">Reply in the thread where you sent your first email, or add their address in Gmail.</p>{% endif %}
+              <label for="fu-subject-{{ box.draft.id }}" class="mt-2 block text-sm">Subject</label>
+              <input id="fu-subject-{{ box.draft.id }}" type="text" value="{{ box.draft.subject }}" class="message-text" data-email-subject>
+              <div class="mt-2 flex items-baseline justify-between gap-2">
+                <label for="fu-{{ box.draft.id }}" class="text-sm">Email</label>
+                <span class="counter" data-count-for="fu-{{ box.draft.id }}">{{ box.words }} / 60 words</span>
+              </div>
+              <textarea id="fu-{{ box.draft.id }}" rows="5" class="message-text" data-counter data-word-limit="60" data-email-body>{{ box.draft.body }}</textarea>
+              <p class="mt-1 text-xs text-slate-400" data-gmail-cut {% if not box.gmail_cut %}hidden{% endif %}>Too long for a Gmail link: copy it instead.</p>
+              <div class="mt-2 flex flex-wrap gap-2">
+                <a href="{{ box.gmail_url }}" class="btn btn-primary" target="_blank" rel="noopener noreferrer" data-gmail>Open in Gmail</a>
+                <button type="button" class="btn btn-secondary" data-copy="fu-{{ box.draft.id }}">Copy</button>
+                <a href="{{ box.mailto_url }}" class="btn btn-secondary sm:hidden" data-mailto>Open in mail app</a>
+              </div>
+            </div>
+          {% else %}
+            <label for="fu-{{ box.draft.id }}" class="sr-only">LinkedIn message{% if box.name %} to {{ box.name }}{% endif %}</label>
+            <textarea id="fu-{{ box.draft.id }}" rows="4" class="message-text mt-2" data-counter data-word-limit="60">{{ box.draft.body }}</textarea>
+            <span class="counter" data-count-for="fu-{{ box.draft.id }}">{{ box.words }} / 60 words</span>
+            <div class="mt-2 flex flex-wrap gap-2">
+              {% if box.linkedin_url %}<a href="{{ box.linkedin_url }}" class="btn btn-primary" target="_blank" rel="noopener noreferrer">Open LinkedIn ↗</a>{% endif %}
+              <button type="button" class="btn btn-secondary" data-copy="fu-{{ box.draft.id }}">Copy</button>
+            </div>
+          {% endif %}
+          {% if not box.sent %}
+            <form method="post" action="{% url 'followup_sent' a.id box.draft.id %}" class="mt-3">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-secondary">I sent it</button>
+            </form>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="mt-2 text-sm text-slate-400">{% if a.is_open %}On days {{ days.followup1 }} and {{ days.followup2 }}, follow-ups appear here for the people you emailed or asked for a referral. Applied on their site only? There's nobody to follow up with, and that's fine.{% else %}None for this application.{% endif %}</p>
+  {% endif %}
+</section>
+
+{% if pending %}
+<section class="card mt-6" aria-labelledby="pending-heading">
+  <h2 id="pending-heading" class="heading">Connection requests still pending</h2>
+  <p class="mt-1 text-sm text-slate-400">LinkedIn limits pending requests. You might withdraw these: open each profile, then "Pending" → "Withdraw".</p>
+  <ul class="mt-3 space-y-2">
+    {% for p in pending %}
+      <li class="flex flex-wrap items-center justify-between gap-2 text-sm"><span>{{ p.full_name }}</span>{% if p.linkedin_url %}<a href="{{ p.linkedin_url }}" class="link" target="_blank" rel="noopener noreferrer">Open LinkedIn ↗</a>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<div class="mt-6 grid gap-6 md:grid-cols-2">
+  <section class="card" aria-labelledby="status-heading">
+    <h2 id="status-heading" class="heading">Status</h2>
+    <p class="mt-1 text-sm text-slate-400">Setting one stops the automatic steps.{% if not a.is_open %} Reopen it to keep it open.{% endif %}</p>
+    <form method="post" action="{% url 'application_status' a.id %}" class="mt-3 flex flex-wrap gap-2">
+      {% csrf_token %}
+      {% for value, label in statuses %}
+        <button type="submit" name="status" value="{{ value }}" class="btn btn-secondary">{% if value == "applied" %}Reopen{% else %}{{ label }}{% endif %}</button>
+      {% endfor %}
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="details-heading">
+    <h2 id="details-heading" class="heading">Channels and notes</h2>
+    <form method="post" action="{% url 'application_update' a.id %}" class="mt-3">
+      {% csrf_token %}
+      <fieldset>
+        <legend class="sr-only">Channels</legend>
+        <div class="flex flex-wrap gap-2">
+          {% for c in channels %}
+            <label class="chip inline-flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" name="channels" value="{{ c.value }}" {% if c.checked %}checked{% endif %}> {{ c.label }}</label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <label for="notes" class="mt-3 block text-sm">Notes (only you see them)</label>
+      <textarea id="notes" name="notes" rows="3" maxlength="2000" class="field">{{ a.notes }}</textarea>
+      <button type="submit" class="btn btn-secondary mt-3">Save</button>
+    </form>
+  </section>
+</div>
+
+<section class="card mt-6" aria-labelledby="history-heading">
+  <h2 id="history-heading" class="heading">History</h2>
+  <ol class="timeline">
+    {% for e in events %}
+      <li><span class="tabular-nums text-slate-400">{{ e.created_at|date:"j M" }}</span> · {{ e.get_type_display }}{% if e.type == "check_answered" %}: {% if e.data.answer == "replied" %}they replied{% elif e.data.answer == "rejected" %}rejected{% else %}no reply yet{% endif %}{% endif %}</li>
+    {% endfor %}
+  </ol>
+  <p class="mt-4 text-sm"><a href="{% url 'job_detail' job.id %}" class="link">Open the job page</a></p>
+</section>
+{% endwith %}
+{% endblock content %}

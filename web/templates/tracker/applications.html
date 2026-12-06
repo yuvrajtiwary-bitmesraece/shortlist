@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block head_title %}Applications · Shortlist{% endblock head_title %}
+{% block content %}
+<div class="flex flex-wrap items-end justify-between gap-3">
+  <div>
+    <h1 class="text-2xl font-semibold text-white">Applications</h1>
+    <p class="mt-1 text-slate-400">Everything you applied for, and what happens next.</p>
+  </div>
+  <a href="{% url 'stats' %}" class="btn btn-secondary">See what works →</a>
+</div>
+
+{% if items %}
+  <ul class="mt-6 space-y-3">
+    {% for item in items %}
+      {% with a=item.application %}
+      <li>
+        <a href="{% url 'application' a.id %}" class="row-link">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div class="min-w-0">
+              <p class="truncate font-medium text-white">{{ a.job.display_title }}</p>
+              <p class="text-sm text-slate-400">{{ a.job.display_company|default:"—" }} · applied {{ a.applied_at|date:"j M" }}</p>
+            </div>
+            <span class="pill {{ item.pill }}">{{ a.get_status_display }}</span>
+          </div>
+          {% if item.next_step %}<p class="mt-2 text-sm text-slate-300">{{ item.next_step }}</p>{% endif %}
+        </a>
+      </li>
+      {% endwith %}
+    {% endfor %}
+  </ul>
+{% else %}
+  <section class="card mt-6 text-center">
+    <p class="text-lg font-medium text-white">No applications yet</p>
+    <p class="mx-auto mt-2 max-w-md text-sm text-slate-400">When you apply for a job, press <span class="font-medium text-slate-200">I applied</span> on its page. Shortlist then asks whether they replied and has your follow-ups ready on time.</p>
+    <a href="{% url 'jobs' %}" class="btn btn-primary mt-4">Go to your jobs</a>
+  </section>
+{% endif %}
+{% endblock content %}

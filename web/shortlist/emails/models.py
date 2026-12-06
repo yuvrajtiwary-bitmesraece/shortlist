@@ -45,6 +45,8 @@ class EmailContact(models.Model):
     verification = models.CharField(
         max_length=10, choices=Verification.choices, default=Verification.UNKNOWN
     )
+    # "I sent it" (spec flow 7): the tracker's email channel and who gets a follow-up.
+    sent_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

@@ -27,6 +27,8 @@ from shortlist.outreach import personal
 from shortlist.outreach.models import OutreachDraft
 from shortlist.outreach.views import LINKEDIN_NOTE_LIMIT, in_words
 from shortlist.profiles.services import get_profile
+from shortlist.tracker import services as tracker
+from shortlist.tracker.models import Application, ApplicationEvent
 
 from . import links, notes, samples, services
 from . import query as q
@@ -34,6 +36,10 @@ from .models import ReferrerCandidate
 from .ranking import first_name
 
 NOTES_FAILED = "We couldn't write the notes just now. Try again in a minute."
+TRACKED_EVENTS: dict[str, str] = {
+    ReferrerCandidate.Status.REQUEST_SENT: ApplicationEvent.Type.REFERRAL_REQUESTED,
+    ReferrerCandidate.Status.ACCEPTED: ApplicationEvent.Type.REQUEST_ACCEPTED,
+}
 UNKNOWN_STATUS = "That isn't a status we know."
 
 
@@ -155,8 +161,18 @@ def replace(request: HttpRequest, job_id: UUID, candidate_id: UUID) -> HttpRespo
 def status(request: HttpRequest, job_id: UUID, candidate_id: UUID) -> HttpResponse:
     job = _job(request, job_id)
     candidate = _candidate(request, job, candidate_id)
-    if not services.set_status(candidate, request.POST.get("status", "")):
+    new = request.POST.get("status", "")
+    if not services.set_status(candidate, new):
         return _card(request, job, error=UNKNOWN_STATUS)
+    event = TRACKED_EVENTS.get(new)
+    if event:  # the tracker's referral channel (spec 3.11)
+        tracker.record(
+            _user(request),
+            job,
+            channel=Application.Channel.REFERRAL,
+            event=event,
+            data={"candidate_id": str(candidate.id)},
+        )
     return _card(request, job)
 
 
