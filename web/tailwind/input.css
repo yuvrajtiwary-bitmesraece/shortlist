@@ -122,6 +122,10 @@
   .person {
     @apply rounded-lg border border-slate-200 p-4;
   }
+  /* A work email Hunter found (referrers and Email HR cards). */
+  .email-box {
+    @apply mt-3 rounded-lg bg-slate-50 p-3;
+  }
   .toast-float {
     @apply fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-slate-900 px-4 py-2 text-sm text-white shadow-lg;
   }
