@@ -43,8 +43,9 @@ INSTALLED_APPS = [
     "shortlist.common",
     "shortlist.accounts",
     "shortlist.ops",
-    "shortlist.runs",
     "shortlist.profiles",
+    "shortlist.jobs",
+    "shortlist.runs",
 ]
 
 MIDDLEWARE = [
