@@ -138,6 +138,7 @@ One entry per build block: what was built, why, the alternatives, what breaks fi
 - **100× users:**
   - **Daily embedding quota:** about 1,000 requests a day. App-wide budget accounting (`llm_usage_daily`, Block 9) and copying vectors for unchanged lines are the levers.
   - **Filtered HNSW:** with many users, an HNSW scan filtered by user returns too few rows. Iterative scans (pgvector 0.8) handle it. Beyond that: partial indexes, or partition by user.
+    - What CI's `EXPLAIN` showed: with few rows per user, Postgres skips HNSW and uses the `user_id` btree plus an exact sort. That's exact, and cheap at a few hundred items per user. HNSW only helps once a single user's item count is large, and the planner switches on its own. The join back for the text hash-joined the whole (tiny) table. Read the plan on real data before tuning.
   - **Synchronous upload:** it holds a web function for up to about 20 s, so a queue would be next.
 
 ### Likely interview questions
