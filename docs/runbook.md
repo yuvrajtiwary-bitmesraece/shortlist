@@ -505,7 +505,71 @@ Take two screenshots: PDL's sign-up page (the work email box), and its **API Key
 
 ---
 
-## 8. Backups
+## 8. Emailing people with Hunter (Block 7)
+
+With **your own** Hunter key, Shortlist can find the work email of a person on a job's referrers card, or of up to 3 people in HR at the company, and write each of them the cold email from your template, greeting them by name. It never sends anything: **Open in Gmail** opens a filled-in draft and you press Send.
+
+### A. Sign up for Hunter (you do this; I can't create accounts)
+
+1. Open <https://hunter.io/users/sign_up> and sign up. Try your college email first.
+   - If any step asks for a card, **stop** and tell me. Never enter card details.
+   - Note whether Hunter accepts the email you used, and tell me if it refuses one.
+2. Confirm the email Hunter sends you and finish its onboarding questions.
+3. Open <https://hunter.io/api-keys> and copy your key with its copy button. Paste it only into Shortlist (step B4).
+
+### B. Locally
+
+1. Pull `main`, then run `uv sync` in both `web/` and `ai/`. No new packages.
+2. In `web/`, run `uv run python manage.py migrate`. This creates `email_contacts` and removes Supabase's `anon`/`authenticated` access to it.
+3. No new environment values. Restart both services as in section 4A step 5: the AI service's people endpoint changed.
+4. **Settings** → **Your keys**: "Hunter: not added" → **Add your free key**. Paste the key → **Test and save**.
+   - Expected: "✓ Connected to Hunter. You have N credits left this month." If there's no number, Hunter's account reply looked different from its docs: tell me.
+5. Open a job where you found people in section 7. Each person now has **Find email** with "1 credit if found · N left this month". Click it on one person → **OK**.
+   - Either an address appears with "NN% sure" and a status (Verified, Can't be sure, Not checked), or a line says "Hunter has no email for <name> at <company>. That used no credits."
+   - "Writing a note for each person…" shows for a moment. Then the address box has **Email to <first name>: check it, then open it in Gmail**.
+6. Open that email. It greets the person by first name. If the job's resume was approved before this update, it has no "why me" line; a new run adds it.
+   - Click **Open in Gmail**: a new tab opens Gmail's compose window with To, Subject and the email filled in. **Don't send it just to test**: it's a real person. Close the window and delete the draft Gmail saved.
+   - Change a word in the email on Shortlist's page, then click **Open in Gmail** again: the change is there, still addressed to them.
+7. Click **Find email** on the same person again: nothing is spent (the credits count doesn't change).
+8. Under the referrers card, the new **Email HR at <company>** card says "Uses up to 3 credits, 1 per email found." Click **Find HR emails at <company>**.
+   - Up to 3 people appear with their positions, most likely address first. After a moment each has its own email.
+9. On an address marked **Not checked** or **Can't be sure**, click **Check address (½ credit)** → **OK**. The status changes, and a line says what Hunter found.
+10. On your phone (or a narrow window), the email also has **Copy subject and email** and **Open in mail app**.
+11. **Settings** → **Your keys** → Hunter's **Manage** → **Delete this key** → **OK**. On the job, the referrers card says "To email these people instead, add your free Hunter key", and the Email HR card shows **Add your free Hunter key (2 minutes)**.
+
+### C. Dev site (Vercel)
+
+1. No new environment variables.
+2. Redeploy `shortlist-<x>` first (its build runs `migrate`), then `shortlist-ai-<x>`.
+3. Repeat steps B4–B9 on the dev site.
+
+### D. Check the hardening
+
+In Supabase's **SQL Editor**, run:
+
+```sql
+select has_table_privilege('anon', 'public.email_contacts', 'select') as emails;
+select provider, last4, left(ciphertext, 6) as starts_with from api_credentials;
+```
+
+`emails` must be `false`, and every `starts_with` must be `gAAAAA`.
+
+### E. Real screenshots for the key screen
+
+Take two screenshots: Hunter's sign-up page, and its **API keys** page with the copy button. **Blur or crop out the key.** Send them to me and I'll put them in place of `web/static/img/keys/hunter-1-sign-up.svg` and `hunter-2-api-keys.svg`.
+
+### F. Send me
+
+- whether Hunter accepted your college email, and whether any step asked for a card;
+- the "✓ Connected" message, and whether it showed a credits number;
+- one **Find email**: found or not, and the credits in Hunter's dashboard (**Usage**) before and after, compared with what Shortlist said;
+- the **Find HR emails** search: how many people came back and how many credits Hunter charged. Its docs disagree on whether that's 1 per email or 1 per search;
+- one **Check address**: how many credits it used;
+- anything that looked wrong (a wrong company, a name greeted wrongly, a Gmail link that opened empty).
+
+---
+
+## 9. Backups
 
 Supabase's free plan has **no daily backups**; they start at Pro. Take a manual dump before risky migrations, and on a regular schedule for prod:
 
@@ -515,7 +579,7 @@ supabase db dump --db-url "$DATABASE_URL_MIGRATIONS" -f backup.sql
 
 This is a placeholder; Block 14 completes this section.
 
-## 9. To be written (Block 14)
+## 10. To be written (Block 14)
 
 - Rotating each secret. For the Fernet keys the command exists: put the new key first in `FIELD_ENCRYPTION_KEYS` in both services, deploy, run `uv run python manage.py rotate_encryption` in `web/`, then remove the old key.
 - Gemini budget exhaustion.
