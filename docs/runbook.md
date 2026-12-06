@@ -1,0 +1,138 @@
+# Runbook
+
+Click paths were checked against the official docs on 2026-12-06. Dashboards change, so if a button has moved, search the page for its name.
+
+Never turn on billing anywhere. If a screen offers a free trial that asks for a card, skip it.
+
+---
+
+## 1. First-time setup: dev environment (Block 0)
+
+Use the **dev** Google account (the one ending 699) for A and B. As you go, paste values into `web/.env` and `ai/.env`. Both files already exist; the table at the end of this section says what goes where.
+
+### A. Google Cloud: project and Google sign-in
+
+1. Go to [console.cloud.google.com](https://console.cloud.google.com) and sign in with the dev account.
+2. Open the project picker (top left) → **New project** → name `shortlist-dev`, organization "No organization" → **Create**. Then select the new project.
+3. Go to [console.cloud.google.com/auth/overview](https://console.cloud.google.com/auth/overview) → **Get started**.
+   - **App information:** App name `Shortlist`, User support email = the dev account → **Next**.
+   - **Audience:** choose **External** → **Next**. Don't choose **Personal**: it works only for your own account and can never be changed.
+   - **Contact information:** your email → **Next** → accept the policy → **Create**.
+4. Go to **Audience** → **Publish app** → **Confirm**. The status should now read **In production**.
+   - The basic scopes (`openid`, `email`, `profile`) need no Google verification.
+   - Until you do the optional brand verification, the consent screen shows the domain instead of the name "Shortlist". That's fine.
+5. **Data Access:** leave it alone. The sign-in scopes are already included.
+6. Go to **Clients** → **Create client**.
+   - Application type **Web application**, name `Shortlist web (dev)`.
+   - **Authorized redirect URIs** → **Add URI** → `http://localhost:8000/accounts/google/login/callback/`
+   - **Create**.
+7. **Copy the Client ID and the Client secret right away.** Google shows the secret only once; after that, only its last 4 characters. If you lose it, rotate the secret on the client page.
+   - Paste them into `web/.env` as `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET`.
+   - Changes can take from 5 minutes to a few hours to start working.
+
+The redirect URI for the Vercel dev site is added in Block 1, once that site exists.
+
+### B. Google AI Studio: the app's Gemini key
+
+1. Go to [aistudio.google.com](https://aistudio.google.com) and sign in with the **same dev account**.
+2. In the left panel, open **Dashboard** → **Projects** → **Import projects** → select `shortlist-dev` → **Import**.
+3. If the project shows **Verify project**: click **Verify project** → **Verify device** → scan the QR code with your phone.
+   - Projects created outside AI Studio may need this before the free tier works. Without it, calls fail with `FREE_TIER_VERIFICATION_REQUIRED`.
+   - **Don't** pick the "set up billing" alternative.
+4. Go to **API Keys** → **Create API key** → choose `shortlist-dev` → copy the key into `ai/.env` as `GEMINI_API_KEY`.
+5. Open [aistudio.google.com/rate-limit](https://aistudio.google.com/rate-limit) with `shortlist-dev` selected. Write down the requests per minute and per day for these models and send them to me:
+   - `gemini-3.5-flash-lite`
+   - `gemini-3.1-flash-lite`
+   - `gemma-4-31b-it`
+   - `gemini-embedding-2`
+
+   The docs don't publish free-tier numbers, and the daily budgets in the settings depend on them.
+
+### C. Supabase: dev database and storage
+
+**Before you start:**
+- You get **2 free projects**, counted across every organization where you're Owner or Admin. EarlyBird already uses one. Paused projects don't count.
+- So `shortlist-dev` can be the second project on the account EarlyBird uses. **Production will need a separate Supabase account** (sign up with the prod Google account). A second organization under the same account doesn't help.
+
+**Create the project:**
+
+1. Go to [supabase.com/dashboard](https://supabase.com/dashboard) → **New project**.
+   - **Organization:** yours.
+   - **Project name:** `shortlist-dev`.
+   - **Database password:** click **Generate**, then save it in your password manager. It's never shown again, and you need it for the connection strings. Letters and digits only are easiest; symbols must be URL-encoded later.
+2. **Region:** click **Need a specific region?** → **South Asia (Mumbai)** `ap-south-1`. The region can never be changed.
+   - If you see "Upgrade to Pro to choose a specific region" instead, **stop and tell me**. The fallback is Singapore for the database, with Vercel in `sin1`.
+3. **Data access:** **uncheck "Enable Data API"**. Leave the other two boxes as they are; they don't matter once the Data API is off. Then **Create new project** and wait about 2 minutes.
+   - If the project already exists, go to **Integrations** → **Data API** → **Overview** and switch off **Enable Data API**.
+
+**Inside the project:**
+
+4. Go to **Database** → **Extensions** → search `vector` → enable it, keeping the default schema `extensions`.
+5. Go to **Storage** → **Files** → **New bucket** → name `pdfs`, **Public bucket off** → **Create**.
+6. Go to **Storage** → **S3**.
+   - Under **Connection**, make sure **S3 protocol connection** is on. Copy **Endpoint** → `STORAGE_S3_ENDPOINT` and **Region** → `STORAGE_S3_REGION`.
+   - Under **Access keys**, click **New access key** → description `shortlist-dev` → **Create**.
+   - Copy the **Access key ID** → `STORAGE_S3_ACCESS_KEY_ID` and the **Secret** → `STORAGE_S3_SECRET_ACCESS_KEY` now; the secret isn't shown again.
+   - These keys bypass row-level security, so they're for the server only.
+   - Put all four values in **both** `web/.env` and `ai/.env`.
+7. Click **Connect** (top bar).
+   - **Transaction pooler** (port 6543): copy the URI, replace `[YOUR-PASSWORD]` with your password, and set it as `DATABASE_URL` in both files.
+   - **Session pooler** (port 5432): do the same and set it as `DATABASE_URL_MIGRATIONS` in both files.
+   - Copy the host exactly as shown (`aws-…pooler.supabase.com`). Don't use the "Direct connection": on the free plan it's IPv6-only.
+
+### D. GitHub: repo, secret protection, import token
+
+1. **Repo:** create a **public** repo named `shortlist`, or tell me which account to use and I'll create it and push with `gh`.
+   - If you create it on [github.com/new](https://github.com/new), add **no** README, license or .gitignore; the repo already has them.
+2. In the repo, go to **Settings** → under **Security and quality**, click **Advanced Security**.
+   - **Secret Protection** → **Enable** → **Enable Secret Protection**.
+   - **Push protection** → **Enable**.
+3. **Token for GitHub import (used in Block 2):**
+   1. Profile picture → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+   2. Name it `shortlist-dev-github-import`, set an expiration, and set Resource owner = you.
+   3. Repository access: **Public repositories**. Add **no** permissions.
+   4. **Generate token** → copy it into `web/.env` as `GITHUB_TOKEN`.
+
+### E. Vercel: two projects in Mumbai (after the repo is on GitHub)
+
+1. Go to [vercel.com](https://vercel.com) and sign in with GitHub (the account that owns the repo) → **Add New** → **Project** → **Import** `shortlist`.
+   - **Project name:** `shortlist-<x>`. Pick any short suffix; it becomes the `*.vercel.app` address.
+   - **Root Directory** → **Edit** → `web`.
+   - **Deploy.** The first deployment will fail because there's no app yet. That's expected; Block 1 fixes it.
+2. In the project, go to **Settings** → **Functions** → **Function Regions** → choose **Mumbai, India (bom1)** → **Save**.
+3. Repeat steps 1–2 with project name `shortlist-ai-<x>` and Root Directory `ai`.
+4. Send me both addresses. Environment variables are added in Block 1.
+
+### Where each value goes
+
+| Value | `web/.env` | `ai/.env` |
+|---|---|---|
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | ✓ | |
+| `ADMIN_EMAILS` (your own Google emails, comma-separated) | ✓ | |
+| `GEMINI_API_KEY` | | ✓ |
+| `DATABASE_URL`, `DATABASE_URL_MIGRATIONS` | ✓ | ✓ |
+| `STORAGE_S3_ENDPOINT`, `_REGION`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY` | ✓ | ✓ |
+| `GITHUB_TOKEN` | ✓ | |
+| `DJANGO_SECRET_KEY` | already generated | |
+| `AI_JWT_SECRET`, `FIELD_ENCRYPTION_KEYS` | already generated (same value in both) | already generated |
+
+---
+
+## 2. Backups
+
+Supabase's free plan has **no daily backups**; they start at Pro. Take a manual dump before risky migrations, and on a regular schedule for prod:
+
+```sh
+supabase db dump --db-url "$DATABASE_URL_MIGRATIONS" -f backup.sql
+```
+
+This is a placeholder; Block 14 completes this section.
+
+## 3. To be written (Block 14)
+
+- Rotating each secret, including the Fernet keys.
+- Gemini budget exhaustion.
+- A Supabase pause.
+- Kafka down.
+- QStash budget warnings.
+- Deleting a user by hand.
