@@ -486,7 +486,11 @@ def test_nobody_sees_or_changes_another_users_referrers(
     url = f"/jobs/{job.id}/referrers/{meera.id}/status"
     assert client.post(url, {"status": "left"}).status_code == 404
     assert client.post(f"/jobs/{job.id}/referrers/{meera.id}/replace").status_code == 404
-    assert "Meera Iyer" not in client.get(f"/jobs/{job.id}/referrers").content.decode()
+    page = client.get(f"/jobs/{job.id}/referrers").content.decode()
+    # They have no key, so they see the labelled samples (one of which is also called
+    # Meera Iyer), never my real record.
+    assert "Sample people." in page
+    assert str(meera.id) not in page and "meera-iyer-fixture" not in page
     meera.refresh_from_db()
     assert meera.status == "shown"
 
