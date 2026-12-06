@@ -220,26 +220,19 @@ async def test_a_failed_why_me_line_still_gives_messages(
     assert final.values["done_message"] == graph_module.READY
 
 
-async def test_tailoring_is_for_admins_only_while_the_flag_is_on(
+@pytest.mark.parametrize("billing", ["trial", "own_key", "owner"])
+async def test_every_billing_goes_on_to_the_review(
     world: World,  # noqa: F811
     resumes: Resumes,
+    billing: str,
 ) -> None:
+    """Who pays is settled before the run starts (quota.py); the graph doesn't care."""
     llm = FakeLLM({"parse_job": [PARSED], "fit_check": [FIT]}, defaults=fake_defaults())
     graph = compile_graph(llm)
-    state, config = start(billing="trial")
-    _, interrupts = await drive(graph, state, config)
-    assert interrupts == []
-    final = await graph.aget_state(config)
-    assert final.next == () and final.values["done_message"] == graph_module.NOT_YET
-    assert tasks(llm) == ["parse_job", "fit_check"] and resumes.drafts == []
-
-    # With the flag off, a trial run goes on to the review.
-    llm = FakeLLM({"parse_job": [PARSED], "fit_check": [FIT]}, defaults=fake_defaults())
-    settings = Settings(_env_file=None, ai_jwt_secret="x" * 32, tailoring_admins_only=False)
-    graph = compile_graph(llm, settings=settings)
-    state, config = start(billing="trial")
+    state, config = start(billing=billing)
     _, interrupts = await drive(graph, state, config)
     assert [i["kind"] for i in interrupts] == ["review"]
+    assert len(resumes.drafts) == 1
 
 
 def _bad_draft() -> dict[str, Any]:

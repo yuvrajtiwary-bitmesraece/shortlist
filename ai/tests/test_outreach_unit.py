@@ -13,11 +13,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from shortlist_ai import quota
 from shortlist_ai.embed.search import Hit
 from shortlist_ai.jobs import store as job_store
-from shortlist_ai.llm import FakeLLM, LLMBadOutput, LLMRateLimited
+from shortlist_ai.llm import FakeLLM, LLMBadOutput, LLMKeyInvalid, LLMRateLimited
 from shortlist_ai.outreach import answers, drafts, people, templates, why_me
-from shortlist_ai.runs import store as run_store
 
 from .conftest import bearer, make_token, service_headers
 
@@ -421,13 +421,47 @@ def test_fake_replies_match_the_schemas() -> None:
 # --- POST /v1/answers ---
 
 
+def account(key_status: str | None = None) -> quota.Account:
+    ciphertext = None if key_status is None else "encrypted"
+    return quota.Account(
+        is_staff=False, trials_left=0, key_ciphertext=ciphertext, key_status=key_status
+    )
+
+
+async def _quiet(*_args: Any, **_kwargs: Any) -> None:
+    return None
+
+
+def stub_quota(monkeypatch: pytest.MonkeyPatch, world: dict[str, Any]) -> None:
+    """Who pays, without a database: `account` (None: not the user's job) and `left`
+    (LLM calls, embedding requests left on Shortlist's key today)."""
+
+    async def found(*_args: Any) -> quota.Account | None:
+        return world["account"]
+
+    async def app_left(*_args: Any) -> tuple[int, int]:
+        return world["left"]
+
+    world.setdefault("account", account())
+    world.setdefault("left", (400, 800))
+    world["marked"] = []
+
+    async def mark_key(_db: Any, _user: Any, status: str) -> None:
+        world["marked"].append(status)
+
+    monkeypatch.setattr(quota, "account", found)
+    monkeypatch.setattr(quota, "app_left", app_left)
+    monkeypatch.setattr(quota, "record", _quiet)
+    monkeypatch.setattr(quota, "touch_key", _quiet)
+    monkeypatch.setattr(quota, "mark_key", mark_key)
+    monkeypatch.setattr(quota.crypto, "decrypt", lambda _settings, _token: "AIzaTestKey")
+
+
 @pytest.fixture
 def stubbed(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """The endpoint with its data access stubbed: `staff` says who's asking."""
-    world: dict[str, Any] = {"staff": True}
-
-    async def start_check(_db: Any, _user: uuid.UUID, _job: uuid.UUID) -> bool | None:
-        return world["staff"]
+    """The endpoint with its data access stubbed (see stub_quota for who pays)."""
+    world: dict[str, Any] = {}
+    stub_quota(monkeypatch, world)
 
     async def job_for_user(_db: Any, job_id: uuid.UUID, _user: uuid.UUID) -> job_store.JobRow:
         return job_store.JobRow(job_id, "Backend Engineer", "Acme", "Pune", "A job.", None, "")
@@ -435,7 +469,6 @@ def stubbed(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     async def search(_db: Any, _emb: Any, _user: Any, queries: list[str], top: int) -> Any:
         return [[_hit("Built Django REST APIs for 2,000 merchants")] for _ in queries]
 
-    monkeypatch.setattr(run_store, "start_check", start_check)
     monkeypatch.setattr(job_store, "job_for_user", job_for_user)
     monkeypatch.setattr(answers, "search", search)
     app.state.db = object()  # any value gets past the "not configured" check
@@ -477,17 +510,39 @@ def test_answers_endpoint_returns_checked_answers(
     assert response.json()["model"] == "fake"
 
 
-def test_answers_are_admins_only_while_the_flag_is_on(
+def test_answers_wait_when_todays_budget_is_used_up(
     client: TestClient, stubbed: dict[str, Any]
 ) -> None:
-    stubbed["staff"] = False
+    stubbed["left"] = (0, 800)
     response = client.post("/v1/answers", json=BODY, headers=service_headers())
-    assert response.status_code == 403 and response.json()["detail"] == (
-        "Application answers are open to test accounts only for now."
-    )
-    stubbed["staff"] = None  # not in the user's inbox
+    assert response.status_code == 429
+    assert response.json()["detail"].startswith("Today's free runs are used up.")
+    stubbed["account"] = None  # not in the user's inbox
     assert client.post("/v1/answers", json=BODY, headers=service_headers()).status_code == 404
     assert stubbed["llm"].calls == []
+
+
+def test_answers_use_the_users_own_key_whatever_the_budget(
+    client: TestClient, stubbed: dict[str, Any]
+) -> None:
+    stubbed["account"], stubbed["left"] = account("ok"), (0, 0)
+    stubbed["llm"].add("answer_questions", {"answers": [{"id": "q1", "answer": None}]})
+    response = client.post("/v1/answers", json=BODY, headers=service_headers())
+    assert response.status_code == 200, response.text  # fake mode: the fake stands in
+
+
+def test_a_key_google_refuses_is_marked_and_asked_for_again(
+    client: TestClient, stubbed: dict[str, Any]
+) -> None:
+    stubbed["account"] = account("ok")
+    stubbed["llm"].add("answer_questions", LLMKeyInvalid())
+    response = client.post("/v1/answers", json=BODY, headers=service_headers())
+    assert response.status_code == 403 and response.json()["detail"] == quota.KEY_INVALID
+    assert stubbed["marked"] == ["invalid"]
+
+    stubbed["account"] = account("invalid")  # the next ask stops before the model
+    response = client.post("/v1/answers", json=BODY, headers=service_headers())
+    assert response.status_code == 403 and response.json()["detail"] == quota.KEY_INVALID
 
 
 @pytest.mark.parametrize(

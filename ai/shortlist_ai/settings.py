@@ -40,9 +40,12 @@ class Settings(BaseSettings):
     run_segment_timeout_s: int = 150
     llm_call_timeout_s: int = 45
 
-    # Until trials and the daily budget exist (Block 9), only accounts in web's
-    # ADMIN_EMAILS (billing "owner") get past the fit check to a tailored resume.
-    tailoring_admins_only: bool = True
+    # Trials and Shortlist's daily budget on its own Gemini key (spec 3.12). Same values
+    # as web's, which shows the same answer before the click.
+    trial_runs_per_user: int = 2
+    app_daily_llm_budget: int = 400
+    app_daily_embed_budget: int = 800
+    app_max_concurrent_runs: int = 2
 
     # Supabase Storage through its S3 API (private bucket). Unset: rendering a PDF fails
     # with a plain message.

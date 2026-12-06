@@ -1,8 +1,13 @@
-"""Profile extraction (spec 3.4). Called by the web service only (service token)."""
+"""Profile extraction (spec 3.4). Called by the web service only (service token).
 
-from fastapi import APIRouter, HTTPException, status
+It runs on Shortlist's key and is counted in today's usage, but it isn't blocked by the
+budget: a new user can't add a key before they have a profile.
+"""
+
+from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
+from .. import quota
 from ..auth import ServicePrincipal
 from ..deps import LLM
 from ..llm import LLMError, LLMRateLimited
@@ -24,9 +29,12 @@ class ExtractResponse(BaseModel):
 
 
 @router.post("/v1/profile/extract")
-async def extract(body: ExtractRequest, _: ServicePrincipal, llm: LLM) -> ExtractResponse:
+async def extract(
+    body: ExtractRequest, _: ServicePrincipal, llm: LLM, request: Request
+) -> ExtractResponse:
+    metered = quota.MeteredLLM(llm, request.app.state.db, quota.APP)
     try:
-        result = await extract_profile(llm, body.text)
+        result = await extract_profile(metered, body.text)
     except LLMRateLimited as exc:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, exc.message) from exc
     except LLMError as exc:

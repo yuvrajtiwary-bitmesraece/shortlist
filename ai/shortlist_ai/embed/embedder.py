@@ -13,7 +13,7 @@ import math
 import re
 from typing import Any, Literal, Protocol
 
-from ..llm import LLMKeyInvalid, LLMRateLimited, retry_delay_seconds
+from ..llm import LLMKeyInvalid, LLMRateLimited, key_rejected, retry_delay_seconds
 from ..settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -78,7 +78,7 @@ class GeminiEmbedder:
             if exc.code == 429:
                 logger.info("embed rate limited retry_after=%s", retry_delay_seconds(exc))
                 raise LLMRateLimited() from exc
-            if exc.code in (401, 403):
+            if exc.code in (401, 403) or (exc.code == 400 and key_rejected(exc)):
                 raise LLMKeyInvalid() from exc
             raise
         vectors = [list(e.values or []) for e in response.embeddings or []]

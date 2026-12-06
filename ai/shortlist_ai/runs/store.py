@@ -1,7 +1,14 @@
-"""Runs, run events and fit reports: reads and writes (statements in sql.py)."""
+"""Runs, run events and fit reports: reads and writes (statements in sql.py).
+
+Trials (spec 3.12): a trial run reserves one when it starts (in the same transaction as
+the insert, so a refused insert gives it back). The reservation is consumed when the
+resume reaches the review screen (or the run completes) and refunded when the run fails
+or is stopped. Every app-key start or restart takes one advisory lock and counts the
+app-key runs going, so at most APP_MAX_CONCURRENT_RUNS run at once.
+"""
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from psycopg import errors
@@ -13,6 +20,12 @@ from ..db import Database
 
 class ActiveRunExists(Exception):
     """The database's one-active-run-per-user index refused a second run."""
+
+
+# What a start or restart came to.
+Outcome = Literal["ok", "busy", "no_trial", "moved"]
+# What happens to a reserved trial when a segment ends.
+Settle = Literal["keep", "consume", "refund"]
 
 
 @dataclass(frozen=True)
@@ -38,16 +51,58 @@ async def start_check(db: Database, user_id: UUID, job_id: UUID) -> bool | None:
     return None if row is None else bool(row["is_staff"])
 
 
-async def expire_stale(db: Database, user_id: UUID, stale_s: int, message: str) -> None:
+async def expire_stale(
+    db: Database,
+    user_id: UUID,
+    stale_s: int,
+    message: str,
+    *,
+    waiting_s: int,
+    waited_message: str,
+) -> None:
     async with db.connection() as conn:
         await conn.execute(
-            sql.EXPIRE_STALE_RUNS, {"user_id": user_id, "stale_s": stale_s, "message": message}
+            sql.EXPIRE_STALE_RUNS,
+            {
+                "user_id": user_id,
+                "stale_s": stale_s,
+                "message": message,
+                "waiting_s": waiting_s,
+                "waited_message": waited_message,
+            },
         )
 
 
-async def insert_run(db: Database, run_id: UUID, user_id: UUID, job_id: UUID, billing: str) -> None:
+async def _room(conn: Any, cap: int, stale_s: int) -> bool:
+    """Under the lock: is there room for one more app-key run?"""
+    await conn.execute(sql.APP_RUN_LOCK)
+    row = await (await conn.execute(sql.ACTIVE_APP_RUNS, {"stale_s": stale_s})).fetchone()
+    return int(row["n"]) < cap
+
+
+async def _reserve(conn: Any, user_id: UUID) -> bool:
+    row = await (await conn.execute(sql.RESERVE_TRIAL, {"user_id": user_id})).fetchone()
+    return row is not None
+
+
+async def insert_run(
+    db: Database,
+    run_id: UUID,
+    user_id: UUID,
+    job_id: UUID,
+    billing: str,
+    *,
+    cap: int,
+    stale_s: int,
+) -> Outcome:
+    """One transaction: the cap (app-key runs), the trial (trial runs), the insert."""
     try:
-        async with db.connection() as conn:
+        async with db.connection() as conn, conn.transaction():
+            if billing != "own_key" and not await _room(conn, cap, stale_s):
+                return "busy"
+            reserved = billing == "trial"
+            if reserved and not await _reserve(conn, user_id):
+                return "no_trial"
             await conn.execute(
                 sql.INSERT_RUN,
                 {
@@ -56,10 +111,12 @@ async def insert_run(db: Database, run_id: UUID, user_id: UUID, job_id: UUID, bi
                     "job_id": job_id,
                     "billing": billing,
                     "thread_id": str(run_id),
+                    "trial_reserved": reserved,
                 },
             )
     except errors.UniqueViolation as exc:
         raise ActiveRunExists() from exc
+    return "ok"
 
 
 async def pending_interrupt(db: Database, run_id: UUID) -> str | None:
@@ -78,18 +135,45 @@ async def run_for_user(db: Database, run_id: UUID, user_id: UUID) -> RunRow | No
     return RunRow(id=row["id"], job_id=row["job_id"], status=row["status"], billing=row["billing"])
 
 
-async def restart(db: Database, run_id: UUID, user_id: UUID, from_status: str) -> bool:
-    """Back to running if the run is still `from_status`. False if it moved on."""
+class _Moved(Exception):
+    """The run left `from_status` first: roll the restart back."""
+
+
+async def restart(
+    db: Database,
+    run_id: UUID,
+    user_id: UUID,
+    from_status: str,
+    *,
+    billing: str,
+    cap: int,
+    stale_s: int,
+) -> Outcome:
+    """Back to running if the run is still `from_status` ("moved" if it isn't). A
+    retried trial run reserves a trial again; app-key runs wait for room."""
     try:
-        async with db.connection() as conn:
+        async with db.connection() as conn, conn.transaction():
+            if billing != "own_key" and not await _room(conn, cap, stale_s):
+                return "busy"
+            reserve = billing == "trial" and from_status == "failed"
+            if reserve and not await _reserve(conn, user_id):
+                return "no_trial"
             cursor = await conn.execute(
                 sql.RESTART_RUN,
-                {"run_id": run_id, "user_id": user_id, "from_status": from_status},
+                {
+                    "run_id": run_id,
+                    "user_id": user_id,
+                    "from_status": from_status,
+                    "reserve": reserve,
+                },
             )
-            row = await cursor.fetchone()
+            if await cursor.fetchone() is None:
+                raise _Moved()
+    except _Moved:
+        return "moved"  # the transaction rolled back, with any trial it reserved
     except errors.UniqueViolation as exc:
         raise ActiveRunExists() from exc
-    return row is not None
+    return "ok"
 
 
 async def finish_segment(
@@ -98,11 +182,17 @@ async def finish_segment(
     status: str,
     usage: Usage,
     *,
+    settle: Settle = "keep",
     error_code: str = "",
     error_message: str = "",
 ) -> None:
     final = status in ("completed", "failed", "cancelled")
-    async with db.connection() as conn:
+    async with db.connection() as conn, conn.transaction():
+        if settle != "keep":
+            cursor = await conn.execute(sql.SETTLE_TRIAL, {"run_id": run_id})
+            row = await cursor.fetchone()
+            if row is not None and settle == "refund":
+                await conn.execute(sql.REFUND_TRIAL, {"user_id": row["user_id"]})
         await conn.execute(
             sql.FINISH_SEGMENT,
             {

@@ -1,7 +1,7 @@
 """Application answers (spec 3.8). Called by the web service only (service token).
 
-Web saves what comes back. Until trials and the daily budget exist (Block 9), answers
-are open only to accounts in web's ADMIN_EMAILS, like tailored resumes.
+Web saves what comes back. Answers don't use a trial run: they use the user's own
+Gemini key if they saved one, otherwise Shortlist's key inside today's budget.
 """
 
 from typing import Annotated, Any
@@ -10,17 +10,16 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 
+from .. import quota
 from ..auth import ServicePrincipal
 from ..deps import DB, LLM, EmbedderDep
 from ..jobs import store as job_store
-from ..llm import LLMError, LLMRateLimited
+from ..llm import LLMError
 from ..outreach import answers
-from ..runs import store as run_store
 from ..settings import Settings, get_settings
+from .errors import ai_failure
 
 router = APIRouter()
-
-NOT_YET = "Application answers are open to test accounts only for now."
 
 
 class AnswersRequest(BaseModel):
@@ -49,27 +48,26 @@ async def answer_questions(
     embedder: EmbedderDep,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> dict[str, Any]:
-    is_staff = await run_store.start_check(db, body.user_id, body.job_id)
-    if is_staff is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "We couldn't find that job.")
-    if settings.tailoring_admins_only and not is_staff:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, NOT_YET)
+    try:
+        payer = await quota.for_request(
+            db, settings, body.user_id, body.job_id, llm, embedder, calls=1, embeds=1
+        )
+    except quota.Refused as exc:
+        raise HTTPException(exc.status_code, exc.message) from exc
     job = await job_store.job_for_user(db, body.job_id, body.user_id)
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "We couldn't find that job.")
     try:
         found, generation = await answers.answer(
             db,
-            llm,
-            embedder,
+            payer.llm,
+            payer.embedder,
             body.user_id,
             {"title": job.title, "company": job.company},
             body.questions,
         )
-    except LLMRateLimited as exc:
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, exc.message) from exc
     except LLMError as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, exc.message) from exc
+        raise await ai_failure(db, body.user_id, payer.billing, exc) from exc
     return {
         "answers": [a.to_dict() for a in found],
         "model": generation.model if generation else "",

@@ -18,11 +18,7 @@ class Deps:
     llm: LLMClient
     embedder: Embedder
     storage: Storage = field(default_factory=MissingStorage)
-    settings: Settings | None = None  # None (tests): tailoring is admins-only, no phone
-
-    @property
-    def tailoring_admins_only(self) -> bool:
-        return True if self.settings is None else self.settings.tailoring_admins_only
+    settings: Settings | None = None  # None (tests): no phone on the PDF
 
     @property
     def web_origin(self) -> str:
