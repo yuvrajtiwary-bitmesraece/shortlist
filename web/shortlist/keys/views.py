@@ -4,6 +4,8 @@ The paste box is a password field: the key is never shown back, never logged and
 sent to the browser again; the page only ever shows its last 4 characters.
 """
 
+from collections.abc import Callable
+from datetime import datetime
 from typing import Any, cast
 
 from django import forms
@@ -18,14 +20,19 @@ from django.views.decorators.http import require_http_methods
 
 from shortlist.accounts.models import User
 from shortlist.common import ratelimit
+from shortlist.emails import services as emails
 from shortlist.profiles.forms import INPUT
-from shortlist.referrers.services import MONTHLY_CREDITS
+from shortlist.referrers import services as referrers
 
 from . import guides, services, validators
 from .models import ApiCredential
 
 TOO_MANY_CHECKS = "That's 10 key checks in an hour. Try again in a while."
-MONTHLY: dict[str, int] = {ApiCredential.Provider.PDL: MONTHLY_CREDITS}
+# How each provider's credits left are worked out (Hunter counts half-credit checks).
+CREDITS_LEFT: dict[str, Callable[[ApiCredential, datetime], int]] = {
+    ApiCredential.Provider.PDL: referrers.credits_left,
+    ApiCredential.Provider.HUNTER: emails.credits_left,
+}
 
 
 class KeyForm(forms.Form):
@@ -101,10 +108,8 @@ def key_page(request: HttpRequest, provider: str) -> HttpResponse:
     context: dict[str, Any] = {
         "guide": guide,
         "credential": credential,
-        "credits_left": services.credits_left(
-            credential, monthly=MONTHLY.get(provider, 0), now=timezone.now()
-        )
-        if credential is not None and provider in MONTHLY
+        "credits_left": CREDITS_LEFT[provider](credential, timezone.now())
+        if credential is not None and provider in CREDITS_LEFT
         else None,
         "form": form,
         "next": next_url,

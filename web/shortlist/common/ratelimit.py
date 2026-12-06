@@ -25,6 +25,8 @@ APPLICATION_ANSWERS = Limit("answers", 10, timedelta(days=1))  # app key, ≤ 5 
 KEY_VALIDATIONS = Limit("key_validation", 10, timedelta(hours=1))  # spec 7
 # An "expensive endpoint" (spec 7). Credits are capped separately: ≤ 5 per search.
 REFERRER_SEARCHES = Limit("referrer_search", 30, timedelta(minutes=1))
+# Hunter lookups and checks: also "expensive" (spec 7); credits are shown before each.
+EMAIL_LOOKUPS = Limit("email_lookup", 30, timedelta(minutes=1))
 
 _UPSERT = """
 INSERT INTO rate_counters (user_id, bucket, window_start, count)

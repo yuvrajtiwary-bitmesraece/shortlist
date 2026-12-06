@@ -5,6 +5,7 @@ a key or puts one in an exception message.
 """
 
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -92,10 +93,13 @@ def mark(credential: ApiCredential, status: str) -> None:
 
 
 def record_use(credential: ApiCredential, *, credits_left: int | None, now: datetime) -> None:
-    """After a call: when it was used and, if the provider said, how many credits are left."""
+    """After a call: when it was used and, if the provider said, how many credits are left.
+    Credits again (a new month) undo "used up"."""
     fields: dict[str, Any] = {"last_used_at": now}
     if credits_left is not None:
         fields.update(credits_left=credits_left, credits_checked_at=now)
+        if credits_left > 0 and credential.status == ApiCredential.Status.QUOTA_EXHAUSTED:
+            fields["status"] = ApiCredential.Status.OK
     ApiCredential.objects.filter(pk=credential.pk).update(**fields)
     for name, value in fields.items():
         setattr(credential, name, value)
@@ -132,10 +136,17 @@ def used(user_id: Any, provider: str, now: datetime, unit: str = CREDITS) -> int
     return int(row or 0)
 
 
-def credits_left(credential: ApiCredential, *, monthly: int, now: datetime) -> int:
+def credits_left(
+    credential: ApiCredential,
+    *,
+    monthly: int,
+    now: datetime,
+    spent: Callable[[], int] | None = None,
+) -> int:
     """What the provider last reported this month, or else the monthly allowance minus
-    what we've spent this month."""
+    what we've spent this month (counted by `spent`, when a provider counts its own way)."""
     checked = credential.credits_checked_at
     if credential.credits_left is not None and checked and period(checked) == period(now):
         return max(0, credential.credits_left)
-    return max(0, monthly - used(credential.user_id, credential.provider, now))
+    count = spent() if spent else used(credential.user_id, credential.provider, now)
+    return max(0, monthly - count)
