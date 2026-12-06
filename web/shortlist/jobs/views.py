@@ -21,6 +21,7 @@ from shortlist.outreach import brief
 from shortlist.outreach.views import messages_context
 from shortlist.profiles.models import EvidenceItem
 from shortlist.profiles.services import get_profile
+from shortlist.referrers.views import card_context as referrers_card_context
 from shortlist.resumes.views import card_context as resume_card_context
 from shortlist.resumes.views import latest_approved
 from shortlist.runs.models import FitReport, Run
@@ -121,6 +122,7 @@ def detail(request: HttpRequest, job_id: UUID) -> HttpResponse:
         "ai_url": settings.AI_BASE_URL,
         **resume_card_context(request, latest_approved(user, job_id)),
         **messages_context(user, job_id),
+        **referrers_card_context(user, user_job.job),
     }
     # The messages a run writes need a brief: fill in the default if it's still empty.
     brief.ensure(user, get_profile(user))

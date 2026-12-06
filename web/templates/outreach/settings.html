@@ -5,6 +5,23 @@
 {% block content %}
 <h1 class="text-2xl font-semibold">Settings</h1>
 
+<section class="card mt-6" aria-labelledby="keys-heading">
+  <h2 id="keys-heading" class="text-lg font-semibold">Your keys</h2>
+  <p class="mt-1 text-sm text-slate-600">Free keys for the services Shortlist uses for you. They're stored encrypted, and we only ever show their last 4 characters.</p>
+  <ul class="mt-3 divide-y divide-slate-100">
+    {% for item in keys %}
+      <li class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+        <span><span class="font-medium">{{ item.guide.name }}</span>:
+          {% if not item.credential %}not added
+          {% elif item.credential.status == "ok" %}✓ connected, key ending <span class="font-mono">{{ item.credential.last4 }}</span>
+          {% elif item.credential.status == "invalid" %}stopped working, add it again
+          {% else %}credits used up this month{% endif %}</span>
+        <a href="{% url 'key_page' item.guide.provider %}" class="link">{% if item.credential %}Manage{% else %}Add your free key{% endif %}</a>
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+
 <section class="card mt-6" aria-labelledby="messages-heading">
   <h2 id="messages-heading" class="text-lg font-semibold">Your messages</h2>
   <p class="mt-1 text-sm text-slate-600">Shortlist fills these in for each job you approve a resume for. You can use:

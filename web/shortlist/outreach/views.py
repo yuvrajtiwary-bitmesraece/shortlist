@@ -19,6 +19,8 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from shortlist.accounts.models import User
 from shortlist.common import ratelimit
 from shortlist.jobs.models import UserJob
+from shortlist.keys import services as key_services
+from shortlist.keys.guides import GUIDES
 from shortlist.profiles.models import Profile
 from shortlist.profiles.services import get_profile
 from shortlist.resumes.views import latest_approved
@@ -90,6 +92,10 @@ def settings_page(request: HttpRequest) -> HttpResponse:
         form = MessageSettingsForm(initial=_initial(profile))
     context = {
         "form": form,
+        "keys": [
+            {"guide": guide, "credential": key_services.get(user, provider)}
+            for provider, guide in GUIDES.items()
+        ],
         "placeholders": templates.COMMON,
         "email_only": templates.ALLOWED["cold_email_body"][len(templates.COMMON) :],
     }
