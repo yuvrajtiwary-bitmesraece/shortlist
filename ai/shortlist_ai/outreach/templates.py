@@ -204,9 +204,10 @@ def values(
     linkedin: str = "",
     github: str = "",
     why_me_line: str = "",
+    first_name: str = GREETING_NAME,
 ) -> dict[str, str]:
     raw = {
-        "first_name": GREETING_NAME,
+        "first_name": first_name or GREETING_NAME,
         "company": company,
         "role": role,
         "location": location,

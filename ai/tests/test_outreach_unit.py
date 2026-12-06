@@ -1,8 +1,11 @@
-"""Outreach (spec 3.8): template filling and trimming, the "why me" line, application
-answers and their endpoint. No database: data access is stubbed."""
+"""Outreach (spec 3.8, 3.9): template filling and trimming, the "why me" line,
+application answers, notes for named people, and their endpoints. No database: data
+access is stubbed."""
 
 import json
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from importlib.resources import files
 from typing import Any
 
@@ -13,7 +16,7 @@ from fastapi.testclient import TestClient
 from shortlist_ai.embed.search import Hit
 from shortlist_ai.jobs import store as job_store
 from shortlist_ai.llm import FakeLLM, LLMBadOutput, LLMRateLimited
-from shortlist_ai.outreach import answers, drafts, templates, why_me
+from shortlist_ai.outreach import answers, drafts, people, templates, why_me
 from shortlist_ai.runs import store as run_store
 
 from .conftest import bearer, make_token, service_headers
@@ -503,3 +506,169 @@ def test_a_busy_model_is_a_429(client: TestClient, stubbed: dict[str, Any]) -> N
     response = client.post("/v1/answers", json=BODY, headers=service_headers())
     assert response.status_code == 429
     assert response.json()["detail"] == LLMRateLimited.message
+
+
+# --- Notes for named people (spec 3.9): POST /v1/outreach/people ---
+
+
+@pytest.mark.parametrize(
+    ("raw", "name"),
+    [
+        ("Meera", "Meera"),
+        ("  Meera ", "Meera"),
+        ("O'Brien", "O'Brien"),
+        ("Jean-Luc", "Jean-Luc"),
+        ("Zoë", "Zoë"),
+        ("A", "there"),
+        ("", "there"),
+        ("Meera Iyer", "there"),  # web sends one word
+        ("R2D2", "there"),
+        ("<b>Meera</b>", "there"),
+        ("x" * 41, "there"),
+    ],
+)
+def test_only_plain_first_names_go_into_messages(raw: str, name: str) -> None:
+    assert people.safe_first_name(raw) == name
+
+
+JOB = job_store.JobRow(
+    uuid.UUID("0193a0b4-7a51-7cc0-8000-000000000004"),
+    "Backend Engineer",
+    "Acme",
+    "Pune",
+    "A job.",
+    {"job_id": "R-1234"},
+    "",
+)
+SENDER = drafts.Sender(name="Asha Verma", brief=BRIEF, job_url="https://jobs.example.com/42")
+
+
+def test_each_person_gets_their_own_name_in_both_messages() -> None:
+    meera, unnamed = uuid.uuid4(), uuid.uuid4()
+    first, second = people.write(
+        SENDER, JOB, LINK, [people.Person(meera, "Meera"), people.Person(unnamed, "")]
+    )
+    assert first["id"] == str(meera) and second["id"] == str(unnamed)
+    note = first["connection_note"]
+    assert note["body"].startswith("Hi Meera,") and note["char_limit"] == 200
+    assert note["char_count"] == len(note["body"]) <= 200
+    assert first["referral_request"]["body"].startswith("Hi Meera,")
+    assert second["connection_note"]["body"].startswith("Hi there,")
+    # Same rules as the job's own messages: only the name differs.
+    job_note = templates.connection_note(
+        templates.defaults()["connection_note"],
+        drafts.given(SENDER, {"company": "Acme", "title": "Backend Engineer", "location": "Pune"},
+                     {"job_id": "R-1234"}, LINK),
+        premium=False,
+    )  # fmt: skip
+    assert second["connection_note"]["body"] == job_note.body
+
+
+def test_a_long_name_still_fits_the_note() -> None:
+    long_brief = drafts.Sender(name="Asha Verma", brief="Built things " * 30)
+    (out,) = people.write(long_brief, JOB, LINK, [people.Person(uuid.uuid4(), "Bartholomew")])
+    note = out["connection_note"]
+    assert note["body"].startswith("Hi Bartholomew,") and len(note["body"]) <= 200
+    assert note["shortened"]
+
+
+class _Rows:
+    def __init__(self, row: dict[str, Any] | None) -> None:
+        self.row = row
+
+    async def execute(self, *_args: Any) -> "_Rows":
+        return self
+
+    async def fetchone(self) -> dict[str, Any] | None:
+        return self.row
+
+
+class _DB:
+    def __init__(self, row: dict[str, Any] | None) -> None:
+        self.row = row
+
+    @asynccontextmanager
+    async def connection(self) -> AsyncIterator[_Rows]:
+        yield _Rows(self.row)
+
+
+@pytest.mark.parametrize(
+    ("row", "link"),
+    [
+        ({"share_token": "abcdefghijklmnopqrstuv", "share_enabled": True},
+         "https://shortlist.example/r/abcdefghijklmnopqrstuv"),
+        ({"share_token": "abcdefghijklmnopqrstuv", "share_enabled": False}, ""),
+        (None, ""),
+    ],
+)  # fmt: skip
+async def test_the_resume_link_is_left_out_when_sharing_is_off(
+    row: dict[str, Any] | None, link: str
+) -> None:
+    db: Any = _DB(row)
+    assert (
+        await people.share_link(db, uuid.uuid4(), uuid.uuid4(), "https://shortlist.example/")
+        == link
+    )
+
+
+@pytest.fixture
+def notes_stubbed(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    world: dict[str, Any] = {"job": JOB}
+
+    async def job_for_user(_db: Any, _job: uuid.UUID, _user: uuid.UUID) -> Any:
+        return world["job"]
+
+    async def sender(_db: Any, _user: uuid.UUID, _job: uuid.UUID) -> drafts.Sender:
+        return SENDER
+
+    async def share_link(*_args: Any) -> str:
+        return LINK
+
+    monkeypatch.setattr(job_store, "job_for_user", job_for_user)
+    monkeypatch.setattr(drafts, "sender", sender)
+    monkeypatch.setattr(people, "share_link", share_link)
+    app.state.db = object()
+    world["llm"] = app.state.llm = FakeLLM()
+    return world
+
+
+PEOPLE_BODY = {
+    "user_id": "0193a0b4-7a51-7cc0-8000-000000000003",
+    "job_id": "0193a0b4-7a51-7cc0-8000-000000000004",
+    "people": [{"id": "0193a0b4-7a51-7cc0-8000-0000000000a1", "first_name": "Meera"}],
+}
+
+
+def test_people_notes_are_for_the_web_service_only(client: TestClient) -> None:
+    url = "/v1/outreach/people"
+    assert client.post(url, json=PEOPLE_BODY, headers=bearer(make_token())).status_code == 403
+    assert client.post(url, json=PEOPLE_BODY).status_code == 401
+    assert client.post(url, json=PEOPLE_BODY, headers=service_headers()).status_code == 503
+
+
+def test_people_notes_endpoint(client: TestClient, notes_stubbed: dict[str, Any]) -> None:
+    response = client.post("/v1/outreach/people", json=PEOPLE_BODY, headers=service_headers())
+    assert response.status_code == 200
+    ((note),) = response.json()["notes"]
+    assert note["id"] == "0193a0b4-7a51-7cc0-8000-0000000000a1"
+    assert note["connection_note"]["body"].startswith("Hi Meera,")
+    assert LINK in note["referral_request"]["body"]
+    assert notes_stubbed["llm"].calls == []  # templates only, no model
+
+
+def test_people_notes_need_the_users_own_job(
+    client: TestClient, notes_stubbed: dict[str, Any]
+) -> None:
+    notes_stubbed["job"] = None
+    response = client.post("/v1/outreach/people", json=PEOPLE_BODY, headers=service_headers())
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize("count", [0, 11])
+def test_people_notes_take_one_to_ten_people(
+    client: TestClient, notes_stubbed: dict[str, Any], count: int
+) -> None:
+    body = {**PEOPLE_BODY, "people": [{"id": str(uuid.uuid4())} for _ in range(count)]}
+    assert (
+        client.post("/v1/outreach/people", json=body, headers=service_headers()).status_code == 422
+    )

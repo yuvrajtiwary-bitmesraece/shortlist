@@ -118,6 +118,7 @@ SAMPLE_PARAMS = {
         "char_count": 8,
         "meta": Jsonb({}),
     },
+    "LATEST_SHARE_LINK": {"user_id": uuid.uuid4(), "job_id": uuid.uuid4()},
 }
 
 

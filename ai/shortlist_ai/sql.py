@@ -244,6 +244,16 @@ DELETE FROM outreach_drafts
 WHERE run_id = %(run_id)s AND kind IN ('connection_note', 'referral_request', 'cold_email')
 """
 
+# The share link of the latest approved resume for a job, for per-person notes. No
+# link when it was turned off.
+LATEST_SHARE_LINK = """
+SELECT share_token, share_enabled
+FROM resume_versions
+WHERE user_id = %(user_id)s AND job_id = %(job_id)s AND status = 'approved'
+ORDER BY approved_at DESC NULLS LAST, created_at DESC
+LIMIT 1
+"""
+
 INSERT_OUTREACH_DRAFT = """
 INSERT INTO outreach_drafts (id, user_id, job_id, run_id, kind, candidate_id, subject, body,
                              char_count, meta, created_at, updated_at)
@@ -280,4 +290,5 @@ ALL_STATEMENTS = {
     "OUTREACH_SENDER": OUTREACH_SENDER,
     "DELETE_RUN_DRAFTS": DELETE_RUN_DRAFTS,
     "INSERT_OUTREACH_DRAFT": INSERT_OUTREACH_DRAFT,
+    "LATEST_SHARE_LINK": LATEST_SHARE_LINK,
 }
