@@ -57,6 +57,7 @@ def _run_settings(
 PROD_ENV = {
     "DJANGO_SECRET_KEY": "k" * 60,
     "AI_JWT_SECRET": "s" * 40,
+    "FIELD_ENCRYPTION_KEYS": "dGVzdC1vbmx5LWZlcm5ldC1rZXktMDAwMDAwMDAwMDA=",
     "DATABASE_URL": "postgres://u:p@pooler.example.com:6543/postgres",
     "DATABASE_URL_MIGRATIONS": "postgres://u:p@pooler.example.com:5432/postgres",
     "GOOGLE_OAUTH_CLIENT_ID": "id",
@@ -69,6 +70,7 @@ def test_prod_refuses_to_start_without_required_values() -> None:
     assert result.returncode != 0
     assert "Missing environment variables" in result.stderr
     assert "DJANGO_SECRET_KEY" in result.stderr
+    assert "FIELD_ENCRYPTION_KEYS" in result.stderr
 
 
 def test_prod_rejects_a_short_jwt_secret() -> None:

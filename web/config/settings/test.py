@@ -9,6 +9,12 @@ from .base import DATABASES, env
 SECRET_KEY = "test-secret-key-" + "x" * 50
 AI_JWT_SECRET = "test-jwt-secret-at-least-32-bytes-long!!"  # noqa: S105 (test only)
 ADMIN_EMAILS = frozenset({"admin@example.com"})
+# Two fixed test-only Fernet keys (the first encrypts), so rotation can be tested.
+FIELD_ENCRYPTION_KEYS = (
+    "dGVzdC1vbmx5LWZlcm5ldC1rZXktMDAwMDAwMDAwMDA=,dGVzdC1vbmx5LWZlcm5ldC1rZXktMTExMTExMTExMTE="
+)
+AI_BASE_URL = "http://ai.test"
+GITHUB_TOKEN = "test-github-token"  # noqa: S105 (test only; respx mocks GitHub)
 
 DATABASES["default"] = env.db_url(
     "TEST_DATABASE_URL", default="postgres://postgres:postgres@localhost:5432/shortlist"

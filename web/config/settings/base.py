@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "shortlist.accounts",
     "shortlist.ops",
     "shortlist.runs",
+    "shortlist.profiles",
 ]
 
 MIDDLEWARE = [
@@ -117,7 +118,7 @@ AUTHENTICATION_BACKENDS = [
     "allauth.account.auth_backends.AuthenticationBackend",
 ]
 LOGIN_URL = "account_login"
-LOGIN_REDIRECT_URL = "home"
+LOGIN_REDIRECT_URL = "onboarding"  # sends finished users on to their home page
 ACCOUNT_LOGOUT_REDIRECT_URL = "home"
 
 SOCIALACCOUNT_ADAPTER = "shortlist.accounts.adapters.SocialAccountAdapter"
@@ -185,6 +186,16 @@ SECURE_CSP: dict[str, list[str]] = {
 
 # --- Shared with the AI service ---
 AI_JWT_SECRET = env.str("AI_JWT_SECRET", default="")
+# Fernet keys, comma-separated; the first one encrypts (phone numbers, users' API keys).
+FIELD_ENCRYPTION_KEYS = env.str("FIELD_ENCRYPTION_KEYS", default="")
+
+# --- Profiles ---
+GITHUB_TOKEN = env.str("GITHUB_TOKEN", default="")  # fine-grained, public repos, read-only
+TRIAL_RUNS_PER_USER = env.int("TRIAL_RUNS_PER_USER", default=2)
+# Resume PDFs are at most 3 MB; keep uploads in memory (never written to disk).
+FILE_UPLOAD_MAX_MEMORY_SIZE = 4 * 1024 * 1024
+DATA_UPLOAD_MAX_MEMORY_SIZE = 4 * 1024 * 1024
+FILE_UPLOAD_HANDLERS = ["django.core.files.uploadhandler.MemoryFileUploadHandler"]
 
 # --- Internationalization: stored in UTC, shown in IST ---
 LANGUAGE_CODE = "en-in"
