@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from django.core.management import call_command
 from django.db import connection
 
 from shortlist.accounts.models import User
@@ -55,3 +56,8 @@ def test_rate_limit_counts_per_user_and_window() -> None:
     assert ratelimit.hit(bob.pk, ratelimit.RESUME_UPLOADS, now)  # counted separately
     tomorrow = now + timedelta(days=1)
     assert ratelimit.hit(alice.pk, ratelimit.RESUME_UPLOADS, tomorrow)  # a new window
+
+
+def test_system_checks_pass() -> None:
+    """Some checks (GeneratedField, contrib.postgres fields) need the database."""
+    call_command("check", "--fail-level", "ERROR")

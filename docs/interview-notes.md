@@ -97,3 +97,71 @@ One entry per build block: what was built, why, the alternatives, what breaks fi
    - The sign-in form needed Google in `form-action`, because browsers apply that directive to the redirect after a form POST.
 
    A unit test fails if any page gets an inline `<script>`.
+
+## Block 2: resume → evidence → hybrid search (2026-12-06)
+
+### What was built
+
+- **Upload (web):** a PDF of up to 3 MB and 5 pages, read with pypdf in a worker thread with a 15 s limit. The name, emails, phone numbers and links are swapped for `[NAME]`, `[EMAIL]`, `[PHONE]` and `[URL_n]` before anything leaves the web service. The phone number is stored encrypted (Fernet). The PDF and its raw text are dropped. The same file again skips the AI call, and there are at most 10 uploads a day.
+- **Extraction (ai):** `POST /v1/profile/extract` calls Gemini Flash-Lite with a JSON schema at minimal thinking. A deterministic check flags any bullet that isn't word for word in the masked text.
+- **Confirm screen (web):** one form plus three formsets, each with a spare blank entry, so it works without JavaScript. Hidden values are shown back to the owner. Saving archives the previous resume evidence and creates entries plus one evidence item per bullet, skills line, achievement and education entry.
+- **Embeddings and search (ai):**
+  - `POST /v1/embed` uses gemini-embedding-2 at 768 dimensions, in batches, writing each batch with one `UPDATE … FROM unnest(…)`.
+  - `POST /v1/evidence/search` takes the vector top 20 and the full-text top 20 in one SQL query, fuses them with reciprocal rank fusion (k = 60) in Python, and runs all queries concurrently.
+- **GitHub import (web):** one GraphQL request returns merged PRs (ranked by repo stars) and owned repos (with their languages). Re-importing archives what changed.
+- **Hardening:**
+  - a migration revokes Supabase's `anon` and `authenticated` roles from every table, now and in future (default privileges);
+  - database rate-limit counters (one atomic UPSERT);
+  - a CI contract test runs every AI-service SQL statement against web's migrated schema.
+
+### Why this design
+
+- **Mask before the AI, unmask only for the owner.** The model sees `[URL_2]`, never the link. The web service keeps the token → URL map, so the confirm screen and, later, the PDF can put real values back. Text typed on the confirm screen is masked again before it's stored, because evidence snippets go to the model in later steps.
+- **Verbatim is checked, not trusted.** The prompt says "copy bullets verbatim", and a plain string comparison (ignoring case, spacing, line wraps and quote styles) checks it. Lines that fail are shown to the user as "not word for word". This is the first guard of "nothing invented".
+- **Saving never waits on the AI.** Embedding happens when the done page loads, with a retry button. Evidence without a vector is still found by full-text search. Lines that didn't change copy their old vector (one `UPDATE … = (subquery)`), which matters with a free embedding quota of about 1,000 requests a day.
+- **Fusion by rank, not score.** Cosine distance and `ts_rank_cd` aren't on the same scale, so adding them is meaningless. RRF only uses positions: an item ranked high in both lists wins, and an item found by only one list still counts.
+- **The SQL lives in one module.** Django owns the schema. The AI service touches four statements, and CI runs every one of them against a freshly migrated database, so a column rename fails CI, not production.
+
+### Alternatives considered
+
+- **Sending the raw resume to the model and asking it to ignore personal data:** rejected. A rule enforced by code beats one enforced by a prompt.
+- **A dedicated vector database (Pinecone, Qdrant):** an extra service, extra keys, and a second place to scope by user. pgvector keeps the evidence, its vector and its tsvector in one row and one transaction.
+- **Python-side cosine over all of a user's evidence:** fine at 100 items, but it pulls every vector over the network on every search, and it wouldn't use the HNSW index.
+- **The REST API for GitHub:** about 12 requests per import (a search call, then a languages call per repo). GraphQL needs one.
+- **Django formsets with JavaScript "add row" buttons:** more moving parts. One spare blank form per section covers the common case.
+
+### What breaks first
+
+- **10× users:**
+  - The Gemini free tier, not the database. Each upload is one extraction call and each confirm about one embedding call. That's fine at 10× (the daily caps reset at midnight Pacific), but a busy hour can hit the per-minute limit. The retry-then-fallback policy absorbs short bursts.
+  - The 10 uploads/day limit protects the quota from one user.
+- **100× users:**
+  - **Daily embedding quota:** about 1,000 requests a day. App-wide budget accounting (`llm_usage_daily`, Block 9) and copying vectors for unchanged lines are the levers.
+  - **Filtered HNSW:** with many users, an HNSW scan filtered by user returns too few rows. Iterative scans (pgvector 0.8) handle it. Beyond that: partial indexes, or partition by user.
+  - **Synchronous upload:** it holds a web function for up to about 20 s, so a queue would be next.
+
+### Likely interview questions
+
+1. **How do you stop the model from inventing things at the very first step?**
+   Three layers:
+   - The prompt asks for verbatim bullets, dates exactly as written, and null for anything unknown.
+   - The schema leaves no room for prose: lists of strings, nullable fields.
+   - Code checks the output: every extracted bullet must appear word for word in the masked resume text, ignoring case, spacing, line wraps and curly quotes. Anything that fails is flagged on the confirm screen, and the user's edited lines become the evidence, not the model's.
+
+   The model never sees contact details: they're replaced with tokens before the call. Later steps can only cite evidence ids.
+
+2. **Walk me through your hybrid search query.**
+   One SQL statement with two CTEs:
+   - **Vector CTE:** the user's 20 nearest active items by cosine distance (`<=>`, HNSW index), numbered by distance.
+   - **Full-text CTE:** the 20 best `ts_rank_cd` matches for `websearch_to_tsquery('english', …)`, using the GIN index on a generated `tsvector`.
+
+   I union the ids and join back for the text, with both ranks. Python then applies reciprocal rank fusion: score = 1/(60 + vector rank) + 1/(60 + text rank), and returns the top 3.
+
+   Two details I found by testing:
+   - `websearch_to_tsquery` ANDs every word, so I rewrite a requirement into `word or word …` first.
+   - A user filter on an HNSW scan can return fewer than 20 rows, so each search turns on pgvector's iterative scan.
+
+3. **The embedding API takes a list. Why do you wrap each text separately?**
+   With gemini-embedding-2, a list of plain strings is treated as one multi-part input and comes back as **one** aggregated vector. Every bullet would get the same embedding, and search would silently return garbage. Each text therefore goes in its own `Content`. The embedder also refuses any reply whose vector count doesn't match the input count, and a unit test pins the request shape. The same verification turned up two other surprises:
+   - the model has no `task_type`; it uses query/document text prefixes instead;
+   - the SDK's retries ignore the server's retry delay.
