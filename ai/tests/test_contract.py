@@ -81,6 +81,30 @@ SAMPLE_PARAMS = {
         "recommendation": "apply",
         "summary": "",
     },
+    "PENDING_INTERRUPT": {"run_id": uuid.uuid4()},
+    "RESUME_ENTRIES": {"user_id": uuid.uuid4()},
+    "RESUME_EVIDENCE": {"user_id": uuid.uuid4()},
+    "RESUME_SKILLS": {"user_id": uuid.uuid4()},
+    "RESUME_HEADER": {"user_id": uuid.uuid4()},
+    "UPSERT_RESUME_DRAFT": {
+        "id": uuid.uuid4(),
+        "user_id": uuid.uuid4(),
+        "job_id": uuid.uuid4(),
+        "run_id": uuid.uuid4(),
+        "content": Jsonb({}),
+        "verification": Jsonb({}),
+        "critic": Jsonb({}),
+    },
+    "RESUME_VERSION_FOR_RUN": {"run_id": uuid.uuid4()},
+    "APPROVE_RESUME_VERSION": {
+        "run_id": uuid.uuid4(),
+        "content": Jsonb({}),
+        "pdf_path": "u/v/Name.pdf",
+        "pdf_sha256": "0" * 64,
+        "pages": 1,
+        "share_token": "x" * 22,
+    },
+    "MARK_JOB_PREPARED": {"user_id": uuid.uuid4(), "job_id": uuid.uuid4()},
 }
 
 
