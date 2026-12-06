@@ -1,0 +1,95 @@
+"""From a job's role category (EarlyBird's list, spec 3.5) to PDL's canonical job-title
+role and sub-roles (spec 3.9).
+
+PDL's lists below are copied from its docs (December 2026):
+https://docs.peopledatalabs.com/docs/job-title-roles,
+https://docs.peopledatalabs.com/docs/title-subroles-to-roles and
+https://docs.peopledatalabs.com/docs/job-title-levels. A test checks every mapped
+value is on them.
+"""
+
+from dataclasses import dataclass
+
+PDL_ROLES = frozenset(
+    {
+        "advisory", "analyst", "creative", "education", "engineering", "finance",
+        "fulfillment", "health", "hospitality", "human_resources", "legal", "manufacturing",
+        "marketing", "operations", "partnerships", "product", "professional_service",
+        "public_service", "research", "sales", "sales_engineering", "support", "trade",
+        "unemployed",
+    }
+)  # fmt: skip
+
+# Sub-roles by parent role, for the roles we map to.
+PDL_SUB_ROLES = {
+    "engineering": frozenset(
+        {
+            "chemical", "data_engineering", "data_science", "devops", "electrical", "hardware",
+            "industrial", "information_technology", "mechanical", "network", "qa_engineering",
+            "security", "software", "web",
+        }
+    ),
+    "human_resources": frozenset({"human_resources", "recruiting", "talent_analytics", "training"}),
+    "analyst": frozenset({"business_analyst", "data_analyst", "revenue_operations"}),
+    "product": frozenset({"product_design", "product_management"}),
+}  # fmt: skip
+
+PDL_LEVELS = frozenset(
+    {"cxo", "director", "entry", "manager", "owner", "partner", "senior", "training",
+     "unpaid", "vp"}
+)  # fmt: skip
+
+HR_ROLE = "human_resources"
+RECRUITING = "recruiting"  # "HR means PDL's HR role, preferring the recruiting sub-role"
+ENGINEERING = "engineering"
+SENIOR_LEVELS = ("manager", "director", "senior", "vp")  # preferred in "same role"
+
+# Shown as a reason tag, most senior first.
+LEVEL_TAGS = (
+    ("cxo", "Executive"),
+    ("vp", "VP"),
+    ("director", "Director"),
+    ("manager", "Manager"),
+    ("senior", "Senior"),
+)
+
+
+@dataclass(frozen=True)
+class RoleTarget:
+    role: str
+    sub_roles: tuple[str, ...]
+    words: str  # for the free LinkedIn search link, "backend engineer"
+    people: str  # its label, "engineers"
+
+
+ROLE_MAP: dict[str, RoleTarget] = {
+    "backend": RoleTarget(ENGINEERING, ("software", "web"), "backend engineer", "engineers"),
+    "frontend": RoleTarget(ENGINEERING, ("software", "web"), "frontend engineer", "engineers"),
+    "fullstack": RoleTarget(ENGINEERING, ("software", "web"), "full stack engineer", "engineers"),
+    "mobile": RoleTarget(ENGINEERING, ("software",), "mobile engineer", "engineers"),
+    "data_engineering": RoleTarget(
+        ENGINEERING, ("data_engineering",), "data engineer", "data engineers"
+    ),
+    "data_science_ml": RoleTarget(
+        ENGINEERING, ("data_science",), "data scientist", "data scientists"
+    ),
+    "devops_sre_cloud": RoleTarget(ENGINEERING, ("devops",), "devops engineer", "engineers"),
+    "qa_test": RoleTarget(ENGINEERING, ("qa_engineering",), "qa engineer", "QA engineers"),
+    "security": RoleTarget(ENGINEERING, ("security",), "security engineer", "security engineers"),
+    "embedded": RoleTarget(
+        ENGINEERING, ("hardware", "electrical", "software"), "embedded engineer", "engineers"
+    ),
+    "product_management": RoleTarget(
+        "product", ("product_management",), "product manager", "product managers"
+    ),
+    "data_analysis": RoleTarget("analyst", ("data_analyst",), "data analyst", "data analysts"),
+    # Any engineering sub-role: managers come from every team.
+    "engineering_management": RoleTarget(
+        ENGINEERING, (), "engineering manager", "engineering managers"
+    ),
+}
+
+
+def for_category(category: str | None) -> RoleTarget | None:
+    """None for "other" or an unknown category: the role steps are skipped."""
+    return ROLE_MAP.get((category or "").strip().lower())

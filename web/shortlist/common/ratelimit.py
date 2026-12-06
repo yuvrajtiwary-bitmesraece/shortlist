@@ -22,6 +22,9 @@ RESUME_UPLOADS = Limit("resume_upload", 10, timedelta(days=1))
 JOB_ADDS = Limit("job_add", 30, timedelta(minutes=1))  # "expensive endpoints": URL fetches
 JOB_PARSES = Limit("job_parse", 10, timedelta(days=1))  # parses on the app key (spec 3.5)
 APPLICATION_ANSWERS = Limit("answers", 10, timedelta(days=1))  # app key, ≤ 5 questions each
+KEY_VALIDATIONS = Limit("key_validation", 10, timedelta(hours=1))  # spec 7
+# An "expensive endpoint" (spec 7). Credits are capped separately: ≤ 5 per search.
+REFERRER_SEARCHES = Limit("referrer_search", 30, timedelta(minutes=1))
 
 _UPSERT = """
 INSERT INTO rate_counters (user_id, bucket, window_start, count)
