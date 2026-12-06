@@ -38,11 +38,10 @@
                   <label class="inline-flex items-center gap-1.5"><input type="radio" name="decision-{{ b.id }}" value="edit" {% if b.action == "edit" %}checked{% endif %}> Edit</label>
                   <label class="inline-flex items-center gap-1.5"><input type="radio" name="decision-{{ b.id }}" value="remove" {% if b.action == "remove" %}checked{% endif %}> Remove</label>
                 </div>
-                <label class="review-edit mt-2 block">
-                  <span class="text-xs text-slate-600">Your wording (at most 300 characters)</span>
-                  <textarea name="text-{{ b.id }}" maxlength="300" rows="2" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">{{ b.edit_text }}</textarea>
-                </label>
-                {% if b.changed %}<p class="mt-1 text-xs text-slate-500">Your original: {{ b.original_text }}</p>{% endif %}
+                <div class="review-edit mt-2">
+                  <label for="review-text-{{ b.id }}" class="text-xs text-slate-600">Your wording (at most 300 characters)</label>
+                  <textarea id="review-text-{{ b.id }}" name="text-{{ b.id }}" maxlength="300" rows="2" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">{{ b.edit_text }}</textarea>
+                </div>
               </fieldset>
             </li>
           {% endfor %}
