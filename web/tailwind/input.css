@@ -118,6 +118,10 @@
   .counter-over {
     @apply font-medium text-red-700;
   }
+  /* Referrers (job page). */
+  .person {
+    @apply rounded-lg border border-slate-200 p-4;
+  }
   .toast-float {
     @apply fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-slate-900 px-4 py-2 text-sm text-white shadow-lg;
   }

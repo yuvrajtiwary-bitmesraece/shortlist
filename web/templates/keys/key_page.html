@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% load static %}
+{% block head_title %}Your {{ guide.name }} key · Shortlist{% endblock head_title %}
+{% block content %}
+<a href="{% if next %}{{ next }}{% else %}{% url 'settings' %}{% endif %}" class="link text-sm">← Back</a>
+<h1 class="mt-2 text-2xl font-semibold">Your {{ guide.name }} key</h1>
+<p class="mt-1 text-slate-600">{{ guide.used_for }}</p>
+
+{% if credential %}
+  <section class="card mt-6" aria-labelledby="key-status-heading">
+    <h2 id="key-status-heading" class="text-lg font-semibold">
+      {% if credential.status == "ok" %}✓ Connected{% elif credential.status == "invalid" %}Your key stopped working{% else %}Your credits are used up{% endif %}
+    </h2>
+    <p class="mt-1 text-sm text-slate-600">Key ending <span class="font-mono">{{ credential.last4 }}</span>{% if credential.validated_at %}, checked {{ credential.validated_at|date:"j M Y" }}{% endif %}.
+      {% if credits_left is not None %}{{ credits_left }} credits left this month.{% endif %}</p>
+    {% if credential.status == "invalid" %}<p class="alert-warning mt-3">{{ guide.site_label }} didn't accept this key last time we used it. Paste the current one below.</p>{% endif %}
+    <form method="post" class="mt-4">
+      {% csrf_token %}
+      <button type="submit" name="action" value="delete" class="btn btn-secondary"
+              data-confirm="Delete your {{ guide.name }} key from Shortlist? You can add it again anytime.">Delete this key</button>
+    </form>
+  </section>
+{% endif %}
+
+<section class="card mt-6" aria-labelledby="steps-heading">
+  <h2 id="steps-heading" class="text-lg font-semibold">{% if credential %}Replace your key{% else %}Add your key in 4 steps{% endif %}</h2>
+  <ol class="mt-4 space-y-6">
+    <li>
+      <h3 class="font-medium">1. Open {{ guide.site_label }}</h3>
+      <div class="mt-2 flex flex-wrap gap-2">
+        <a href="{{ guide.site_url }}" class="btn btn-primary" target="_blank" rel="noopener noreferrer">Open {{ guide.site_label }} ↗</a>
+        <a href="{{ guide.key_page_url }}" class="btn btn-secondary" target="_blank" rel="noopener noreferrer">I have an account: open my keys ↗</a>
+      </div>
+    </li>
+    <li>
+      <h3 class="font-medium">2. Find your key</h3>
+      <div class="mt-2 grid gap-4 sm:grid-cols-2">
+        {% for shot in guide.shots %}
+          <figure>
+            <img src="{% static shot.path %}" alt="{{ shot.alt }}" class="w-full rounded-lg border border-slate-200" width="640" height="400" loading="lazy">
+            <figcaption class="mt-1 text-sm text-slate-600">{{ shot.caption }}</figcaption>
+          </figure>
+        {% endfor %}
+      </div>
+    </li>
+    <li>
+      <h3 class="font-medium">3. Paste it here</h3>
+      <form method="post" class="mt-2" novalidate>
+        {% csrf_token %}
+        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+        <label for="{{ form.key.id_for_label }}" class="text-sm font-medium">{{ form.key.label }}</label>
+        {{ form.key }}
+        {% if form.key.errors %}<ul class="errorlist" role="alert">{% for e in form.key.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+        <h3 class="mt-6 font-medium">4. We test it</h3>
+        <p class="mt-1 text-sm text-slate-600">We check the key with {{ guide.site_label }} straight away. It uses no credits. If it works, you'll see “✓ Connected”.</p>
+        <button type="submit" class="btn btn-primary mt-3">Test and save</button>
+      </form>
+    </li>
+  </ol>
+</section>
+
+<section class="card mt-6" aria-labelledby="notes-heading">
+  <h2 id="notes-heading" class="text-lg font-semibold">Good to know</h2>
+  <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+    {% for note in guide.notes %}<li>{{ note }}</li>{% endfor %}
+  </ul>
+</section>
+
+<section class="card mt-6" aria-labelledby="faq-heading">
+  <h2 id="faq-heading" class="text-lg font-semibold">Stuck?</h2>
+  <div class="mt-2 space-y-2">
+    {% for question, answer in guide.faq %}
+      <details class="rounded-lg border border-slate-200 p-3">
+        <summary class="cursor-pointer text-sm font-medium">{{ question }}</summary>
+        <p class="mt-2 text-sm text-slate-700">{{ answer }}</p>
+      </details>
+    {% endfor %}
+  </div>
+  {# Placeholder: Yuvraj records a short walkthrough video later (spec 3.12). #}
+  <p class="mt-4 text-sm text-slate-600">A short video walkthrough is coming soon.</p>
+</section>
+{% endblock content %}

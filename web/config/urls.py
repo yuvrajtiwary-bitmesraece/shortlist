@@ -3,8 +3,10 @@ from django.contrib import admin
 from django.urls import include, path
 
 from shortlist.common.views import home
+from shortlist.keys import views as keys
 from shortlist.ops.views import healthz
 from shortlist.outreach import views as outreach
+from shortlist.referrers import views as referrers
 from shortlist.resumes import views as resumes
 from shortlist.runs.views import ai_token, run_events
 
@@ -23,7 +25,21 @@ urlpatterns = [
     path("jobs/<uuid:job_id>/resume", resumes.card, name="job_resume"),
     path("jobs/<uuid:job_id>/messages", outreach.messages_card, name="job_messages"),
     path("jobs/<uuid:job_id>/answers", outreach.answers, name="job_answers"),
+    path("jobs/<uuid:job_id>/referrers", referrers.card, name="job_referrers"),
+    path("jobs/<uuid:job_id>/referrers/find", referrers.find, name="referrers_find"),
+    path("jobs/<uuid:job_id>/referrers/notes", referrers.write_notes, name="referrers_notes"),
+    path(
+        "jobs/<uuid:job_id>/referrers/<uuid:candidate_id>/status",
+        referrers.status,
+        name="referrer_status",
+    ),
+    path(
+        "jobs/<uuid:job_id>/referrers/<uuid:candidate_id>/replace",
+        referrers.replace,
+        name="referrer_replace",
+    ),
     path("settings", outreach.settings_page, name="settings"),
+    path("keys/<slug:provider>", keys.key_page, name="key_page"),
     path("runs/<uuid:run_id>/events", run_events, name="run_events"),
     path("runs/<uuid:run_id>/review", resumes.review, name="run_review"),
     path("resumes/<uuid:version_id>/pdf", resumes.download, name="resume_pdf"),
