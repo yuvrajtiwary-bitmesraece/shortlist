@@ -1,0 +1,122 @@
+"""Agent runs, their event timeline and fit reports (spec 3.3, 3.6).
+
+Django owns these tables; the AI service writes the rows (sql.py there), and web reads
+them to render the job page, the polling fallback and the fit report.
+"""
+
+from django.conf import settings
+from django.db import models
+from django.db.models import Q
+
+from shortlist.common.ids import uuid7
+from shortlist.jobs.models import Job
+
+
+class Run(models.Model):
+    class Kind(models.TextChoices):
+        APPLICATION = "application"
+        FOLLOWUP = "followup"
+
+    class Billing(models.TextChoices):
+        TRIAL = "trial"
+        OWN_KEY = "own_key"
+        OWNER = "owner"
+
+    class Status(models.TextChoices):
+        QUEUED = "queued"
+        RUNNING = "running"
+        AWAITING_INPUT = "awaiting_input"
+        COMPLETED = "completed"
+        FAILED = "failed"
+        CANCELLED = "cancelled"
+
+    ACTIVE = (Status.QUEUED, Status.RUNNING)
+    FINISHED = (Status.COMPLETED, Status.FAILED, Status.CANCELLED)
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="runs"
+    )
+    job = models.ForeignKey(Job, on_delete=models.CASCADE, related_name="runs")
+    kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.APPLICATION)
+    billing = models.CharField(max_length=20, choices=Billing.choices)
+    status = models.CharField(max_length=20, choices=Status.choices)
+    thread_id = models.CharField(max_length=100)  # LangGraph checkpoint thread (= run id)
+    trial_reserved = models.BooleanField(default=False)
+    llm_calls = models.PositiveIntegerField(default=0)
+    input_tokens = models.PositiveIntegerField(default=0)
+    output_tokens = models.PositiveIntegerField(default=0)
+    error_code = models.CharField(max_length=40, blank=True)
+    error_message = models.CharField(max_length=300, blank=True)  # shown to the user
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "runs"
+        constraints = [
+            # One queued or running run per user; the database enforces it under races.
+            models.UniqueConstraint(
+                fields=["user"],
+                condition=Q(status__in=["queued", "running"]),
+                name="runs_one_active_per_user",
+            )
+        ]
+        indexes = [models.Index(fields=["user", "job", "-created_at"], name="runs_user_job_recent")]
+
+    def __str__(self) -> str:
+        return f"run {self.id} ({self.status})"
+
+    @property
+    def is_finished(self) -> bool:
+        return self.status in self.FINISHED
+
+
+class RunEvent(models.Model):
+    class Type(models.TextChoices):
+        STEP_STARTED = "step_started"
+        STEP_FINISHED = "step_finished"
+        PROGRESS = "progress"
+        WARNING = "warning"
+        ERROR = "error"
+        AWAITING_INPUT = "awaiting_input"
+        COMPLETED = "completed"
+
+    id = models.BigAutoField(primary_key=True)
+    run = models.ForeignKey(Run, on_delete=models.CASCADE, related_name="events")
+    seq = models.PositiveIntegerField()
+    type = models.CharField(max_length=20, choices=Type.choices)
+    step = models.CharField(max_length=40, blank=True)
+    message = models.CharField(max_length=300, blank=True)  # short and user-facing
+    data = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "run_events"
+        constraints = [models.UniqueConstraint(fields=["run", "seq"], name="run_events_run_seq")]
+
+    def __str__(self) -> str:
+        return f"{self.run_id} #{self.seq} {self.type}"
+
+
+class FitReport(models.Model):
+    class Recommendation(models.TextChoices):
+        APPLY = "apply"
+        STRETCH = "stretch"
+        SKIP = "skip"
+
+    run = models.OneToOneField(
+        Run, primary_key=True, on_delete=models.CASCADE, related_name="fit_report"
+    )
+    score = models.PositiveSmallIntegerField()  # 0–100, computed in code
+    # [{id, text, kind: must|nice, status: proven|partial|missing, evidence_ids, note}]
+    requirements = models.JSONField(default=list)
+    knockouts = models.JSONField(default=list)  # [{type, detail, severity}]
+    recommendation = models.CharField(max_length=20, choices=Recommendation.choices)
+    summary = models.TextField(blank=True)
+
+    class Meta:
+        db_table = "fit_reports"
+
+    def __str__(self) -> str:
+        return f"fit {self.score} for {self.run_id}"
