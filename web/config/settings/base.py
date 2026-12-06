@@ -192,6 +192,14 @@ AI_JWT_SECRET = env.str("AI_JWT_SECRET", default="")
 # Fernet keys, comma-separated; the first one encrypts (phone numbers, users' API keys).
 FIELD_ENCRYPTION_KEYS = env.str("FIELD_ENCRYPTION_KEYS", default="")
 
+# --- PDF storage: Supabase Storage through its S3 API (private bucket) ---
+# Server-side only: these keys bypass row-level security. Unset, downloads say so.
+STORAGE_S3_ENDPOINT = env.str("STORAGE_S3_ENDPOINT", default="")
+STORAGE_S3_REGION = env.str("STORAGE_S3_REGION", default="")
+STORAGE_S3_ACCESS_KEY_ID = env.str("STORAGE_S3_ACCESS_KEY_ID", default="")
+STORAGE_S3_SECRET_ACCESS_KEY = env.str("STORAGE_S3_SECRET_ACCESS_KEY", default="")
+STORAGE_BUCKET = env.str("STORAGE_BUCKET", default="pdfs")
+
 # --- Profiles ---
 GITHUB_TOKEN = env.str("GITHUB_TOKEN", default="")  # fine-grained, public repos, read-only
 TRIAL_RUNS_PER_USER = env.int("TRIAL_RUNS_PER_USER", default=2)
