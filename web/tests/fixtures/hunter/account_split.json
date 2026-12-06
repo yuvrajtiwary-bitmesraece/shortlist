@@ -1,0 +1,15 @@
+{
+  "data": {
+    "first_name": "Asha",
+    "last_name": "Fixture",
+    "email": "asha.fixture@example.com",
+    "plan_name": "Free",
+    "plan_level": 0,
+    "reset_date": "2027-01-05",
+    "team_id": 1,
+    "requests": {
+      "searches": {"used": 8, "available": 25, "remaining": 17},
+      "verifications": {"used": 2, "available": 50, "remaining": 48}
+    }
+  }
+}

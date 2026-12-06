@@ -1,0 +1,74 @@
+{
+  "data": {
+    "domain": "northwind.example",
+    "disposable": false,
+    "webmail": false,
+    "accept_all": false,
+    "pattern": "{first}.{last}",
+    "organization": "Northwind Labs",
+    "linked_domains": [],
+    "emails": [
+      {
+        "value": "karan.shah@northwind.example",
+        "type": "personal",
+        "provenance": "found",
+        "confidence": 84,
+        "sources": [],
+        "first_name": "Karan",
+        "last_name": "Shah",
+        "position": "Talent Acquisition Partner",
+        "position_raw": "Talent Acquisition Partner",
+        "seniority": "senior",
+        "department": "hr",
+        "decision_maker": false,
+        "linkedin": null,
+        "twitter": null,
+        "phone_number": null,
+        "verification": {"date": "2026-10-01", "status": "accept_all"}
+      },
+      {
+        "value": "priya.nair@northwind.example",
+        "type": "personal",
+        "provenance": "found",
+        "confidence": 96,
+        "sources": [],
+        "first_name": "Priya",
+        "last_name": "Nair",
+        "position": "HR Manager",
+        "position_raw": "HR Manager",
+        "seniority": "senior",
+        "department": "hr",
+        "decision_maker": true,
+        "linkedin": null,
+        "twitter": null,
+        "phone_number": null,
+        "verification": {"date": "2026-11-12", "status": "valid"}
+      },
+      {
+        "value": "neha.gupta@northwind.example",
+        "type": "personal",
+        "provenance": "found",
+        "confidence": 72,
+        "sources": [],
+        "first_name": "Neha",
+        "last_name": "Gupta",
+        "position": "Recruiter",
+        "position_raw": "Recruiter",
+        "seniority": "junior",
+        "department": "hr",
+        "decision_maker": false,
+        "linkedin": null,
+        "twitter": null,
+        "phone_number": null,
+        "verification": {"date": null, "status": null}
+      }
+    ]
+  },
+  "meta": {
+    "results": 3,
+    "results_approximate": false,
+    "limit": 3,
+    "offset": 0,
+    "params": {"domain": "northwind.example", "company": null, "type": "personal", "seniority": null, "department": "hr", "decision_maker": null}
+  }
+}

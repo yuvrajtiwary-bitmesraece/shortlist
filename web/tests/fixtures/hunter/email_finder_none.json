@@ -1,0 +1,21 @@
+{
+  "data": {
+    "first_name": "Rohan",
+    "last_name": "Das",
+    "email": null,
+    "score": null,
+    "domain": "northwind.example",
+    "accept_all": false,
+    "position": null,
+    "twitter": null,
+    "linkedin_url": null,
+    "phone_number": null,
+    "company": "Northwind Labs",
+    "provenance": null,
+    "sources": [],
+    "verification": {"date": null, "status": null}
+  },
+  "meta": {
+    "params": {"first_name": "Rohan", "last_name": "Das", "full_name": null, "domain": "northwind.example", "company": null, "max_duration": null}
+  }
+}
