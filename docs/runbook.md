@@ -377,7 +377,67 @@ With `LLM_MODE=fake`, the one reworded line in the fixed reply is about a fictio
 
 ---
 
-## 6. Backups
+## 6. Messages (Block 5)
+
+After you approve a resume, Shortlist writes a LinkedIn connection note, a referral request and a cold email for that job. It never sends anything. Like tailored resumes, this is for `ADMIN_EMAILS` accounts only until trials arrive (Block 9), and so are application answers.
+
+### A. Locally
+
+1. Pull `main`, then run `uv sync` in both `web/` and `ai/`. No new packages this time.
+2. In `web/`, run `uv run python manage.py migrate`. This creates `outreach_drafts` and removes Supabase's `anon`/`authenticated` access to it.
+3. No new environment values.
+4. Start both services as in section 4A step 5.
+5. Click **Settings** in the top bar.
+   - **Your one-line brief** is filled in from your profile, for example "Ex-SDE Intern @UKG | Open-source contributor @apple". Check that every part is true. Leave it empty and click **Save** to have it written again.
+   - Tick **I have LinkedIn Premium** only if you have it: it raises the note limit from 200 to 300 characters.
+   - The five templates show the defaults. To test the check, type `{compnay}` in **LinkedIn connection note** → **Save**. A red message names `{compnay}` and lists what you can use. Click **Reset templates to the defaults** → **OK**.
+6. Open a job → **Check again** → review → **Approve and make the PDF**. After "Your one-page PDF is ready." two new steps appear:
+   - "Writing your messages…";
+   - "Your connection note, referral request and cold email are ready."
+7. A **Your messages** card appears under your resume:
+   - **LinkedIn connection note**: starts "Hi there", with a counter (at most 200, or 300 with Premium). If it had to be shortened, a line says what was left out. The yellow box is LinkedIn's 5-notes-a-month warning.
+   - **Referral request**: with the job link and your resume's share link. With no job ID in the post, there's no "(Job ID: …)".
+   - **Cold email**: a subject, then the email with a word counter (at most 120). The second sentence is the "why me" line. If there isn't one, a grey line says why.
+   - Click **Copy note**: a "Copied." toast appears at the bottom.
+   - Click **Open in Gmail**: Gmail opens a new email with the subject and text filled in, and no recipient. **Don't send it.** Close the draft or delete it.
+8. Make the window narrow (or open the page on your phone): **Copy subject and email** and **Open in mail app** appear.
+9. Under **Application answers**, paste two questions, one per line:
+   - one your resume covers, for example "Describe a backend API you built.";
+   - one it doesn't, for example "What's your notice period?".
+
+   Click **Draft answers**. The first gets an answer of at most 80 words, with a **Copy answer** button. The second says "You haven't shown this anywhere — answer yourself or add a note to your profile."
+
+With `LLM_MODE=fake`, the "why me" line is a fixed sentence, and only the first question gets an answer.
+
+### B. Dev site (Vercel)
+
+1. No new environment variables.
+2. Redeploy `shortlist-<x>` first (its build runs `migrate`), then `shortlist-ai-<x>`.
+3. On the dev site, with `LLM_MODE=real`, repeat steps A5–A9 on a real job.
+
+### C. Check the hardening
+
+In Supabase, open **SQL Editor** → **New query** and run:
+
+```sql
+select has_table_privilege('anon', 'public.outreach_drafts', 'select') as outreach_drafts;
+```
+
+It must be `false`.
+
+### D. Send me
+
+- whether steps A5–A9 worked;
+- the brief Shortlist wrote for you, and whether every part of it is true;
+- for one real job on the dev site:
+  - the connection note's length, and what was left out to fit;
+  - the "why me" line, and whether it says anything your resume doesn't. This matters most;
+  - whether **Open in Gmail** opened a filled-in draft;
+- the two answers: whether the first is accurate and the second was flagged.
+
+---
+
+## 7. Backups
 
 Supabase's free plan has **no daily backups**; they start at Pro. Take a manual dump before risky migrations, and on a regular schedule for prod:
 
@@ -387,7 +447,7 @@ supabase db dump --db-url "$DATABASE_URL_MIGRATIONS" -f backup.sql
 
 This is a placeholder; Block 14 completes this section.
 
-## 7. To be written (Block 14)
+## 8. To be written (Block 14)
 
 - Rotating each secret, including the Fernet keys.
 - Gemini budget exhaustion.
