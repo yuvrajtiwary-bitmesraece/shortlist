@@ -63,6 +63,12 @@ def embed_evidence(user_id: Any, evidence_ids: list[Any] | None = None) -> dict[
     return _post("/v1/embed", payload, timeout_s=55)
 
 
+def parse_job(job_id: Any, user_id: Any) -> dict[str, Any]:
+    """The job's parsed fields (parsed once, then cached on the job) and this user's
+    deal-breakers."""
+    return _post("/v1/jobs/parse", {"job_id": str(job_id), "user_id": str(user_id)}, timeout_s=55)
+
+
 def search_evidence(user_id: Any, queries: list[str], k: int = 3) -> dict[str, Any]:
     return _post(
         "/v1/evidence/search", {"user_id": str(user_id), "queries": queries, "k": k}, timeout_s=30

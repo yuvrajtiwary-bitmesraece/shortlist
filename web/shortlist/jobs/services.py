@@ -1,0 +1,117 @@
+"""Adding a job and reading its parsed details (spec 3.5).
+
+Saving a job never waits on the AI: the job page loads the parsed details afterwards.
+The AI service parses (once per job, cached on the row) and returns this user's
+deal-breakers with it; those rules live only in the AI service.
+"""
+
+import hashlib
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from django.db import transaction
+
+from shortlist.common import ratelimit
+from shortlist.runs import ai_client
+
+from . import ats, fetch
+from .models import Job, UserJob
+from .text import MIN_JOB_CHARS, NO_JOB_TEXT, clip, page_to_text, tidy
+
+# Sites whose terms don't allow reading their posts automatically (spec 1.2, 3.5).
+PASTE_ONLY_SITES = {"linkedin.com": "LinkedIn", "lnkd.in": "LinkedIn", "naukri.com": "Naukri"}
+PASTE_ONLY = "{site} doesn't let other sites read its job posts. Open the post, copy the job text and paste it here."  # noqa: E501
+TOO_MANY_ADDS = "That's a lot of jobs in a minute. Wait a moment and try again."
+TOO_MANY_PARSES = "You've reached today's limit of 10 new jobs. Try again tomorrow."
+_PAGE_TYPES = ("text/html", "application/xhtml+xml", "text/plain")
+
+
+class JobInputError(Exception):
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+@dataclass(frozen=True)
+class JobDetails:
+    parsed: dict[str, Any]
+    knockouts: list[dict[str, Any]]
+
+
+def paste_only_site(url: str) -> str | None:
+    host = (fetch.check_url(url).hostname or "").lower()
+    for domain, name in PASTE_ONLY_SITES.items():
+        if host == domain or host.endswith("." + domain):
+            return name
+    return None
+
+
+def read_url(url: str) -> ats.JobPost:
+    """A job link → its text. ATS links use their JSON APIs; anything else is fetched
+    through the SSRF-safe client and reduced to its main text."""
+    site = paste_only_site(url)
+    if site:
+        raise fetch.FetchError(PASTE_ONLY.format(site=site))
+    ref = ats.parse_ats_url(url)
+    if ref is not None:
+        return ats.read(ref, url)
+    page = fetch.fetch(url)
+    if not page.content_type.startswith(_PAGE_TYPES):
+        raise fetch.FetchError(NO_JOB_TEXT)
+    if page.content_type.startswith("text/plain"):
+        text = tidy(page.body.decode(page.encoding or "utf-8", errors="replace"))
+    else:
+        text = page_to_text(page.body, page.url)
+    if len(text) < MIN_JOB_CHARS:
+        raise fetch.FetchError(NO_JOB_TEXT)
+    return ats.JobPost(title="", company="", location="", url=page.url, text=clip(text))
+
+
+def add_job(user: Any, *, text: str = "", url: str = "") -> UserJob:
+    """Save a pasted or linked job for `user`. The same text twice is the same job."""
+    if not ratelimit.hit(user.pk, ratelimit.JOB_ADDS):
+        raise JobInputError(TOO_MANY_ADDS)
+    if text:
+        post = ats.JobPost(title="", company="", location="", url=url, text=clip(tidy(text)))
+        source = Job.Source.PASTE
+    else:
+        try:
+            post = read_url(url)
+        except fetch.FetchError as exc:
+            raise JobInputError(exc.message) from exc
+        source = Job.Source.URL
+    digest = hashlib.sha256(post.text.encode()).hexdigest()
+    with transaction.atomic():
+        job, _ = Job.objects.get_or_create(
+            owner=user,
+            description_sha256=digest,
+            defaults={
+                "source": source,
+                "title": post.title[:300],  # empty: the parser fills it in
+                "company": post.company[:200],
+                "location_raw": post.location[:300],
+                "url": post.url[:2000],
+                "description": post.text,
+            },
+        )
+        user_job, _ = UserJob.objects.get_or_create(
+            user=user, job=job, defaults={"origin": UserJob.Origin.PASTE}
+        )
+    return user_job
+
+
+def load_details(user: Any, job: Job) -> JobDetails:
+    """Parsed job + this user's deal-breakers. A new parse counts against 10 a day; one
+    that fails is given back, so "Try again" during an outage doesn't use up the day."""
+    counted = job.parsed is None
+    now = datetime.now(UTC)
+    if counted and not ratelimit.hit(user.pk, ratelimit.JOB_PARSES, now):
+        raise JobInputError(TOO_MANY_PARSES)
+    try:
+        data = ai_client.parse_job(job.pk, user.pk)
+    except ai_client.AIServiceError as exc:
+        if counted:
+            ratelimit.refund(user.pk, ratelimit.JOB_PARSES, now)
+        raise JobInputError(exc.message) from exc
+    return JobDetails(parsed=data.get("parsed") or {}, knockouts=data.get("knockouts") or [])

@@ -19,6 +19,8 @@ class Limit:
 
 
 RESUME_UPLOADS = Limit("resume_upload", 10, timedelta(days=1))
+JOB_ADDS = Limit("job_add", 30, timedelta(minutes=1))  # "expensive endpoints": URL fetches
+JOB_PARSES = Limit("job_parse", 10, timedelta(days=1))  # parses on the app key (spec 3.5)
 
 _UPSERT = """
 INSERT INTO rate_counters (user_id, bucket, window_start, count)
@@ -42,3 +44,16 @@ def hit(user_id: Any, limit: Limit, now: datetime | None = None) -> bool:
         cursor.execute(_UPSERT, [user_id, limit.bucket, window_start(limit, now)])
         (count,) = cursor.fetchone()
     return int(count) <= limit.max_hits
+
+
+_REFUND = """
+UPDATE rate_counters SET count = count - 1
+WHERE user_id = %s AND bucket = %s AND window_start = %s AND count > 0
+"""
+
+
+def refund(user_id: Any, limit: Limit, now: datetime | None = None) -> None:
+    """Give back an attempt that didn't happen (the call it was counted for failed).
+    Pass the same `now` as the hit so both land in the same window."""
+    with connection.cursor() as cursor:
+        cursor.execute(_REFUND, [user_id, limit.bucket, window_start(limit, now)])

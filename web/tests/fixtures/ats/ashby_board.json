@@ -1,0 +1,77 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "id": "8fb1615c-34bf-47c4-a1d1-b7b2f836bbd3",
+      "title": "Technical Program Manager, Compute Infrastructure",
+      "department": "Technical Program Management",
+      "team": "Technical Program Management",
+      "employmentType": "FullTime",
+      "location": "San Francisco",
+      "secondaryLocations": [],
+      "publishedAt": "2026-11-05T02:20:02.702+00:00",
+      "isListed": true,
+      "isRemote": true,
+      "workplaceType": "Hybrid",
+      "address": {
+        "postalAddress": {
+          "addressRegion": "California",
+          "addressCountry": "United States",
+          "addressLocality": "San Francisco"
+        }
+      },
+      "jobUrl": "https://jobs.ashbyhq.com/openai/8fb1615c-34bf-47c4-a1d1-b7b2f836bbd3",
+      "applyUrl": "https://jobs.ashbyhq.com/openai/8fb1615c-34bf-47c4-a1d1-b7b2f836bbd3/application",
+      "descriptionHtml": "<h3><strong>About the Team</strong></h3><p style=\"min-height:1.5em\">The Compute Infrastructure team runs the GPU fleet and large-scale compute clusters that serve the models backing ChatGPT and the API, while also supporting training workloads for our next generation of models. We provide a unified platform for OpenAI teams to run production Applied AI and Research training workloads.</p><p style=\"min-height:1.5em\">Our work spans cloud providers, bare metal infrastructure, data centers, and the foundational services that make compute usable. We partner across Engineering, Research, Product, Capacity Planning, Finance, and Data Center Infrastructure to bring new capacity online and support OpenAI’s growing compute needs.</p><p style=\"min-height:1.5em\">We seek to learn from deployment and distribute the benefits of AI, while ensuring that this powerful tool is used responsibly and safely. Safety is more important to us than unfettered growth.</p><p style=\"min-height:1.5em\"></p><h3><strong>About the Role</strong></h3><p style=\"min-height:1.5em\">As a Technical Program Manager for Compute Infrastructure, you will own the supply signal for all GPUs entering our fleet: a reliable view of what capacity is arriving, where and when it will arrive, and when it is expected to become usable. You will own the roadmap, requirements, delivery, and adoption of the tools, data, and platform behind that signal, partnering with Engineering to build systems that support planning and execution across OpenAI.</p>",
+      "descriptionPlain": "ABOUT THE TEAM\n\nThe Compute Infrastructure team runs the GPU fleet and large-scale compute clusters that serve the models backing ChatGPT and the API, while also supporting training workloads for our next generation of models. We provide a unified platform for OpenAI teams to run production Applied AI and Research training workloads.\n\nOur work spans cloud providers, bare metal infrastructure, data centers, and the foundational services that make compute usable. We partner across Engineering, Research, Product, Capacity Planning, Finance, and Data Center Infrastructure to bring new capacity online and support OpenAI’s growing compute needs.\n\n"
+    },
+    {
+      "id": "240d459b-696d-43eb-8497-fab3e56ecd9b",
+      "title": "Research Engineer",
+      "department": "Research",
+      "team": "Research",
+      "employmentType": "FullTime",
+      "location": "San Francisco",
+      "secondaryLocations": [],
+      "publishedAt": "2025-04-05T00:03:20.653+00:00",
+      "isListed": true,
+      "isRemote": null,
+      "workplaceType": null,
+      "address": {
+        "postalAddress": {
+          "addressRegion": "California",
+          "addressCountry": "United States",
+          "addressLocality": "San Francisco"
+        }
+      },
+      "jobUrl": "https://jobs.ashbyhq.com/openai/240d459b-696d-43eb-8497-fab3e56ecd9b",
+      "applyUrl": "https://jobs.ashbyhq.com/openai/240d459b-696d-43eb-8497-fab3e56ecd9b/application",
+      "descriptionHtml": "<p style=\"min-height:1.5em\">By applying to this role, you will be considered for Research Engineer roles across all teams at OpenAI.</p><p style=\"min-height:1.5em\"><strong>About the Role</strong></p><p style=\"min-height:1.5em\">As a Research Engineer here, you will be responsible for building AI systems that can perform previously impossible tasks or achieve unprecedented levels of performance. We're looking for people with solid engineering skills (for example designing, implementing, and improving a massive-scale distributed machine learning system), writing bug-free machine learning code, and building the science behind the algorithms employed. </p><p style=\"min-height:1.5em\">The most outstanding deep learning results are increasingly attained at a massive scale, and these results require engineers who are comfortable working in large distributed systems. We expect engineering to play a key role in most major advances in AI of the future.</p><p style=\"min-height:1.5em\"><strong>We expect you to:</strong></p>",
+      "descriptionPlain": "By applying to this role, you will be considered for Research Engineer roles across all teams at OpenAI.\n\nAbout the Role\n\nAs a Research Engineer here, you will be responsible for building AI systems that can perform previously impossible tasks or achieve unprecedented levels of performance. We're looking for people with solid engineering skills (for example designing, implementing, and improving a massive-scale distributed machine learning system), writing bug-free machine learning code, and building the science behind the algorithms employed. \n\n"
+    },
+    {
+      "id": "2560ed50-5535-42b8-b069-9ebc28ce7493",
+      "title": "Researcher, Safety Training",
+      "department": "Research",
+      "team": "Safety Systems",
+      "employmentType": "FullTime",
+      "location": "San Francisco",
+      "secondaryLocations": [],
+      "publishedAt": "2023-05-25T04:06:29.356+00:00",
+      "isListed": true,
+      "isRemote": null,
+      "workplaceType": null,
+      "address": {
+        "postalAddress": {
+          "addressRegion": "California",
+          "addressCountry": "United States",
+          "addressLocality": "San Francisco"
+        }
+      },
+      "jobUrl": "https://jobs.ashbyhq.com/openai/2560ed50-5535-42b8-b069-9ebc28ce7493",
+      "applyUrl": "https://jobs.ashbyhq.com/openai/2560ed50-5535-42b8-b069-9ebc28ce7493/application",
+      "descriptionHtml": "<h2><strong>About the Team<br /></strong></h2><p style=\"min-height:1.5em\">Safety Research at OpenAI is responsible for ensuring our most capable models can be safely deployed in the real world. The Safety Training team develops the research and engineering methods that shape model behavior through post-training, reinforcement learning, evaluation, and deployment feedback.</p><p style=\"min-height:1.5em\">Our work focuses on making models helpful, reliable, and aligned with safety policies across model types, modalities, and product surfaces. We work across both longer-term safety research and the core post-training work needed to improve production models.</p><p style=\"min-height:1.5em\"></p><h2><strong>About the Role</strong></h2><p style=\"min-height:1.5em\"><br />We are seeking researchers to advance safety training for OpenAI’s models. You will develop methods that improve model behavior after pretraining, including RLHF, RLAIF, DPO, PPO, preference optimization, adversarial training, synthetic data generation, safety evaluations, and model behavior analysis.</p><p style=\"min-height:1.5em\">This role is highly cross-functional. You will work with core training teams, product teams, policy, legal, trust and safety, and domain experts to identify risks, design interventions, train models, evaluate outcomes, and launch safety improvements in OpenAI products.</p>",
+      "descriptionPlain": "ABOUT THE TEAM\n\n\nSafety Research at OpenAI is responsible for ensuring our most capable models can be safely deployed in the real world. The Safety Training team develops the research and engineering methods that shape model behavior through post-training, reinforcement learning, evaluation, and deployment feedback.\n\nOur work focuses on making models helpful, reliable, and aligned with safety policies across model types, modalities, and product surfaces. We work across both longer-term safety research and the core post-training work needed to improve production models.\n\n\n\n\nABOUT THE ROLE\n\n\n"
+    }
+  ]
+}
