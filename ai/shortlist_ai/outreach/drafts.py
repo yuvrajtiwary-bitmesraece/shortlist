@@ -117,6 +117,8 @@ def compose(
                 "word_count": email.word_count,
                 "shortened": list(email.shortened),
                 "why_me": bool(why_me.text),
+                # Kept so emails to named people reuse it (people.py).
+                "why_me_line": why_me.text,
                 "why_me_evidence_ids": list(why_me.evidence_ids),
                 "why_me_left_out": why_me.left_out,
             },
