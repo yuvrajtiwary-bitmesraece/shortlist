@@ -35,7 +35,7 @@ jobs:
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/shortlist
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           working-directory: web
       - name: Install dependencies (locked)
@@ -67,7 +67,7 @@ jobs:
         working-directory: ai
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           working-directory: ai
       - name: Install dependencies (locked)
