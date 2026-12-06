@@ -17,12 +17,12 @@
         <button type="button" class="btn btn-secondary" data-action="copy-link" data-target="share-link">Copy</button>
         <button type="button" class="btn btn-secondary"
                 hx-post="{% url 'resume_revoke' resume.id %}" hx-target="#resume" hx-swap="innerHTML"
-                hx-confirm="Turn this link off? Anyone who has it won't be able to open the PDF.">Turn off link</button>
+                hx-confirm="Revoke this link? Anyone who has it won't be able to open the PDF.">Revoke link</button>
       </div>
       <p class="mt-1 text-xs text-slate-500" data-copy-status role="status"></p>
     </div>
   {% else %}
-    <p class="mt-4 text-sm text-slate-600">The share link is off. Only you can open this PDF.</p>
+    <p class="mt-4 text-sm text-slate-600">The share link is revoked. Only you can open this PDF.</p>
   {% endif %}
 </section>
 {% endif %}

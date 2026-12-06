@@ -240,9 +240,7 @@ def test_a_draft_cant_be_downloaded(signed_in: Client, user: User, storage: Any)
     assert signed_in.get(reverse("resume_pdf", args=[version.id])).status_code == 404
 
 
-def test_a_share_link_works_until_it_is_turned_off(
-    client: Client, user: User, storage: Any
-) -> None:
+def test_a_share_link_works_until_it_is_revoked(client: Client, user: User, storage: Any) -> None:
     user_job, _, version = _resume(
         user, run_status=Run.Status.COMPLETED, status=ResumeVersion.Status.APPROVED
     )
@@ -256,7 +254,7 @@ def test_a_share_link_works_until_it_is_turned_off(
     assert client.get(reverse("resume_revoke", args=[version.id])).status_code == 405
     revoked = client.post(reverse("resume_revoke", args=[version.id]))
     assert revoked.status_code == 200
-    assert "The share link is off" in revoked.content.decode()
+    assert "The share link is revoked" in revoked.content.decode()
     version.refresh_from_db()
     assert version.share_enabled is False and version.share_token == TOKEN
     page = client.get(reverse("job_detail", args=[user_job.job_id])).content.decode()
