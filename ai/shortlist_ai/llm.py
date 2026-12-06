@@ -1,14 +1,28 @@
-"""Model routing and LLM clients (spec 3.6 and 3.17).
+"""Model routing and LLM clients (spec 3.6, 3.17, 8).
 
-All LLM calls in Shortlist go through here, so keys, quotas and model choice live
-in one place. This is the Block 1 stub: the routing table, plus the fake client that
-tests and CI use (LLM_MODE=fake). The real Gemini client arrives in Block 2, with
-the first AI feature.
+Every LLM call in Shortlist goes through `LLMClient.structured()`: it returns a
+validated pydantic object, never free text. Rate limits follow spec 8: wait out a
+short retry delay once, then switch to the fallback model, then fail with a plain
+message. (The Gemini SDK's own retries ignore the server's retry delay, so they're
+turned off and this module does the retrying.)
 """
 
-from typing import Literal, Protocol
+import asyncio
+import json
+import logging
+import re
+from dataclasses import dataclass
+from importlib.resources import files
+from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
+
+from pydantic import BaseModel
 
 from .settings import Settings
+
+if TYPE_CHECKING:
+    from langchain_core.language_models import BaseChatModel
+
+logger = logging.getLogger(__name__)
 
 Task = Literal[
     "extract_profile",
@@ -21,6 +35,9 @@ Task = Literal[
     "followup",
     "eval_judge",
 ]
+
+MAX_RETRY_WAIT_S = 10.0  # longer waits (daily quota) go straight to the fallback model
+TRANSIENT_WAIT_S = 1.0
 
 
 class ModelRouter:
@@ -42,30 +59,235 @@ class ModelRouter:
         return self._settings.gemini_model_fallback
 
 
+@dataclass(frozen=True)
+class Generation[M: BaseModel]:
+    value: M
+    model: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+class LLMError(Exception):
+    """The model couldn't produce an answer. `message` is safe to show to users."""
+
+    message = "Our AI couldn't finish this step. Please try again."
+
+    def __init__(self, detail: str = "") -> None:
+        super().__init__(detail or self.message)
+
+
+class LLMRateLimited(LLMError):
+    message = "Our AI is busy right now. Please try again in a few minutes."
+
+
+class LLMKeyInvalid(LLMError):
+    message = "The Gemini key was rejected. Check it on the keys page."
+
+
+class LLMBadOutput(LLMError):
+    message = "Our AI gave an answer we couldn't use. Please try again."
+
+
+class RateLimitHit(Exception):
+    def __init__(self, retry_after_s: float | None) -> None:
+        super().__init__(f"rate limited, retry after {retry_after_s}")
+        self.retry_after_s = retry_after_s
+
+
+class TransientError(Exception):
+    """A timeout or 5xx: worth one more try on the same model."""
+
+
 class LLMClient(Protocol):
-    async def generate(self, task: Task, prompt: str) -> str: ...
+    async def structured[M: BaseModel](
+        self, task: Task, schema: type[M], system: str, user: str, *, max_output_tokens: int
+    ) -> Generation[M]: ...
+
+
+_RETRY_DELAY_PATTERNS = (
+    re.compile(r"retryDelay['\"]?\s*:\s*['\"]?(\d+(?:\.\d+)?)s"),
+    re.compile(r"retry_delay\s*\{\s*seconds:\s*(\d+)"),
+    re.compile(r"retry in (\d+(?:\.\d+)?)\s*s", re.IGNORECASE),
+)
+
+
+def retry_delay_seconds(exc: BaseException) -> float | None:
+    """The server's suggested wait from a 429 (google.rpc.RetryInfo), if it sent one."""
+    chain: list[BaseException] = [exc]
+    if exc.__cause__ is not None:
+        chain.append(exc.__cause__)
+    for error in chain:
+        details = getattr(error, "details", None)
+        if isinstance(details, dict):
+            for item in details.get("error", {}).get("details", []) or []:
+                delay = item.get("retryDelay") if isinstance(item, dict) else None
+                if isinstance(delay, str) and delay.endswith("s"):
+                    try:
+                        return float(delay[:-1])
+                    except ValueError:
+                        pass
+    text = " ".join(str(e) for e in chain)
+    for pattern in _RETRY_DELAY_PATTERNS:
+        match = pattern.search(text)
+        if match:
+            return float(match.group(1))
+    return None
+
+
+class RetryingLLM:
+    """The retry and fallback policy, independent of any SDK. Subclasses implement
+    `_call_once` and translate their SDK's errors into RateLimitHit / TransientError."""
+
+    def __init__(self, router: ModelRouter) -> None:
+        self._router = router
+
+    async def _call_once[M: BaseModel](
+        self, model: str, schema: type[M], system: str, user: str, max_output_tokens: int
+    ) -> Generation[M]:
+        raise NotImplementedError
+
+    async def structured[M: BaseModel](
+        self, task: Task, schema: type[M], system: str, user: str, *, max_output_tokens: int
+    ) -> Generation[M]:
+        models = [self._router.model_for(task)]
+        fallback = self._router.fallback_for(task)
+        if fallback and fallback not in models:
+            models.append(fallback)
+        rate_limited = False
+        for model in models:
+            for attempt in range(2):
+                try:
+                    return await self._call_once(model, schema, system, user, max_output_tokens)
+                except RateLimitHit as hit:
+                    rate_limited = True
+                    wait = hit.retry_after_s
+                    logger.info(
+                        "llm rate limited task=%s model=%s retry_after=%s", task, model, wait
+                    )
+                    if attempt == 0 and wait is not None and wait <= MAX_RETRY_WAIT_S:
+                        await asyncio.sleep(wait)
+                        continue
+                    break  # long or unknown wait: try the fallback model
+                except TransientError as exc:
+                    logger.info("llm transient error task=%s model=%s: %s", task, model, exc)
+                    if attempt == 0:
+                        await asyncio.sleep(TRANSIENT_WAIT_S)
+                        continue
+                    break
+        if rate_limited:
+            raise LLMRateLimited()
+        raise LLMError()
+
+
+class GeminiLLM(RetryingLLM):
+    """Gemini through langchain-google-genai, with structured (JSON schema) output."""
+
+    def __init__(self, settings: Settings, api_key: str) -> None:
+        super().__init__(ModelRouter(settings))
+        self._api_key = api_key
+        self._timeout_s = settings.llm_call_timeout_s
+
+    def _chat(self, model: str, max_output_tokens: int) -> "BaseChatModel":
+        from langchain_google_genai import ChatGoogleGenerativeAI  # heavy: import lazily
+
+        kwargs: dict[str, Any] = {}
+        if model.startswith("gemini-"):
+            # Lowest level on Flash-Lite (docs, 2026-12-06): extraction needs no reasoning.
+            kwargs["thinking_level"] = "minimal"
+        return ChatGoogleGenerativeAI(
+            model=model,
+            api_key=self._api_key,
+            temperature=0,
+            max_output_tokens=max_output_tokens,
+            timeout=self._timeout_s,
+            max_retries=1,  # 1 = no SDK retries; RetryingLLM honours the retry delay
+            **kwargs,
+        )
+
+    async def _call_once[M: BaseModel](
+        self, model: str, schema: type[M], system: str, user: str, max_output_tokens: int
+    ) -> Generation[M]:
+        from langchain_google_genai.chat_models import (
+            GoogleAPIError,
+            GoogleAuthenticationError,
+            GooglePermissionDeniedError,
+            GoogleRateLimitError,
+        )
+
+        runnable = self._chat(model, max_output_tokens).with_structured_output(
+            schema, method="json_schema", include_raw=True
+        )
+        try:
+            out = await runnable.ainvoke([("system", system), ("human", user)])
+        except GoogleRateLimitError as exc:
+            raise RateLimitHit(retry_delay_seconds(exc)) from exc
+        except (GoogleAuthenticationError, GooglePermissionDeniedError) as exc:
+            raise LLMKeyInvalid() from exc
+        except (GoogleAPIError, TimeoutError) as exc:
+            raise TransientError(type(exc).__name__) from exc
+        parsed = out.get("parsed") if isinstance(out, dict) else None
+        if not isinstance(out, dict) or not isinstance(parsed, schema):
+            logger.warning("llm output failed validation model=%s", model)
+            raise LLMBadOutput()
+        usage = getattr(out.get("raw"), "usage_metadata", None) or {}
+        return Generation(
+            value=parsed,
+            model=model,
+            input_tokens=int(usage.get("input_tokens", 0)),
+            output_tokens=int(usage.get("output_tokens", 0)),
+        )
 
 
 class FakeLLM:
-    """Scripted replies, in order, per task. Asking for a reply that wasn't scripted is
-    an error, so a missing fixture can never quietly make a test pass."""
+    """Scripted replies, in order, per task (LLM_MODE=fake, tests and CI). Asking for a
+    reply that wasn't scripted is an error, so a missing fixture can never quietly make
+    a test pass. Replies are dicts (validated against the schema) or exceptions.
 
-    def __init__(self, script: dict[Task, list[str]] | None = None) -> None:
-        self._script: dict[Task, list[str]] = {k: list(v) for k, v in (script or {}).items()}
-        self.calls: list[tuple[Task, str]] = []
+    `defaults` answer a task whenever its script is empty. Only the app's own fake mode
+    (local development without a key, the CI smoke test) uses them; tests don't."""
 
-    def add(self, task: Task, *replies: str) -> None:
+    def __init__(
+        self,
+        script: dict[Task, list[Any]] | None = None,
+        defaults: dict[Task, Any] | None = None,
+    ) -> None:
+        self._script: dict[Task, list[Any]] = {k: list(v) for k, v in (script or {}).items()}
+        self._defaults: dict[Task, Any] = dict(defaults or {})
+        self.calls: list[tuple[Task, str, str]] = []
+
+    def add(self, task: Task, *replies: Any) -> None:
         self._script.setdefault(task, []).extend(replies)
 
-    async def generate(self, task: Task, prompt: str) -> str:
-        self.calls.append((task, prompt))
+    async def structured[M: BaseModel](
+        self, task: Task, schema: type[M], system: str, user: str, *, max_output_tokens: int
+    ) -> Generation[M]:
+        self.calls.append((task, system, user))
         queue = self._script.get(task)
-        if not queue:
+        if queue:
+            reply = queue.pop(0)
+        elif task in self._defaults:
+            reply = self._defaults[task]
+        else:
             raise LookupError(f"FakeLLM has no scripted reply for {task!r}.")
-        return queue.pop(0)
+        if isinstance(reply, BaseException):
+            raise reply
+        return Generation(value=schema.model_validate(reply), model="fake")
+
+
+def fake_defaults() -> dict[Task, Any]:
+    """Synthetic replies (a fictional person) for LLM_MODE=fake."""
+    folder = files("shortlist_ai") / "fake_replies"
+    return {
+        cast("Task", item.name.removesuffix(".json")): json.loads(item.read_text("utf-8"))
+        for item in folder.iterdir()
+        if item.name.endswith(".json")
+    }
 
 
 def get_llm(settings: Settings) -> LLMClient:
+    """The app's own client (trial and owner runs). Own-key clients arrive in Block 9."""
     if settings.llm_mode == "fake":
-        return FakeLLM()
-    raise NotImplementedError("LLM_MODE=real arrives in Block 2 with the Gemini client.")
+        return FakeLLM(defaults=fake_defaults())
+    if settings.gemini_api_key is None:
+        raise RuntimeError("LLM_MODE=real needs GEMINI_API_KEY.")
+    return GeminiLLM(settings, settings.gemini_api_key.get_secret_value())

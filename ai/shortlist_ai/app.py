@@ -1,10 +1,23 @@
 """FastAPI entrypoint. Vercel imports `app` (pyproject.toml → [tool.vercel] entrypoint)."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import system
+from .api import evidence, profile, system
+from .db import Database
+from .embed.embedder import get_embedder
+from .llm import get_llm
 from .settings import Settings, get_settings
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    yield
+    if app.state.db is not None:
+        await app.state.db.close()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -17,9 +30,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url="/docs" if local else None,
         redoc_url=None,
         openapi_url="/openapi.json" if local else None,
+        lifespan=_lifespan,
     )
     if settings is not None:
         app.dependency_overrides[get_settings] = lambda: settings
+
+    # Shared clients. Heavy SDKs load on first use, not here.
+    app.state.db = (
+        Database(resolved.database_url.get_secret_value(), sslmode=resolved.database_sslmode)
+        if resolved.database_url
+        else None
+    )
+    app.state.llm = get_llm(resolved)
+    app.state.embedder = get_embedder(resolved)
 
     # Only the web site may call this service from a browser. Auth is a bearer token,
     # not a cookie, so credentials mode stays off.
@@ -32,6 +55,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         max_age=600,
     )
     app.include_router(system.router)
+    app.include_router(profile.router)
+    app.include_router(evidence.router)
     return app
 
 
