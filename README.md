@@ -2,7 +2,7 @@
 
 Shortlist turns a job post into an honest, tailored application in minutes (fit check, one-page resume, people to ask for a referral, messages and an email ready to send), then tracks what happens so you learn what gets you callbacks.
 
-> **Status:** under construction. Done: Google sign-in, both service skeletons, CI (Block 1); resume upload, contact masking, evidence, embeddings and hybrid search, GitHub import (Block 2); adding jobs by text or link, job parsing, deal-breakers, and the agent's fit check with live steps, a pause to ask, and resume (Block 3); the tailored resume: drafted from your own lines, checked claim by claim, reviewed by you, then a one-page PDF with a private share link (Block 4); a LinkedIn note, referral request and cold email written from your templates, Open in Gmail, and application answers grounded in your evidence (Block 5). Blocks 4 and 5 are for `ADMIN_EMAILS` accounts until trials arrive. Next: people to ask for a referral (Block 6). See [docs/shortlist-spec.md](docs/shortlist-spec.md) for the full spec and [docs/interview-notes.md](docs/interview-notes.md) for build notes.
+> **Status:** under construction. Done: Google sign-in, both service skeletons, CI (Block 1); resume upload, contact masking, evidence, embeddings and hybrid search, GitHub import (Block 2); adding jobs by text or link, job parsing, deal-breakers, and the agent's fit check with live steps, a pause to ask, and resume (Block 3); the tailored resume: drafted from your own lines, checked claim by claim, reviewed by you, then a one-page PDF with a private share link (Block 4); a LinkedIn note, referral request and cold email written from your templates, Open in Gmail, and application answers grounded in your evidence (Block 5); your own encrypted People Data Labs key and up to 5 people at the company who could refer you, with reasons and a note each (Block 6). Blocks 4 and 5 are for `ADMIN_EMAILS` accounts until trials arrive. Next: finding an email address with Hunter (Block 7). See [docs/shortlist-spec.md](docs/shortlist-spec.md) for the full spec and [docs/interview-notes.md](docs/interview-notes.md) for build notes.
 
 ## Repository layout
 
@@ -25,6 +25,8 @@ flowchart LR
   W -->|60 s presigned link| B
   W -->|public data, read-only token| GH[GitHub GraphQL]
   B -.->|compose link; the user presses Send| GM[Gmail]
+  W -->|the user's own key| PDL[People Data Labs]
+  B -.->|the user opens profiles| LI[LinkedIn]
 ```
 
 **How a resume becomes evidence:** the PDF is read in the web service, and the name, emails, phones and links become `[NAME]`, `[EMAIL]`, `[PHONE]`, `[URL_n]`. Only that masked text goes to the AI service, which extracts structured data with Gemini and flags any bullet that isn't word for word. The user confirms on an editable screen, and each bullet, skills line, achievement and education entry becomes an evidence item. Each item has a generated `tsvector` and a 768-dimension embedding. Search combines the vector top 20 and the full-text top 20 with reciprocal rank fusion.
@@ -47,6 +49,12 @@ The browser streams each step from the AI service over SSE (`fetch` with a 10-mi
 - The cold email's one "why me" line is the only model-written part. It may cite only proven must-haves, and goes in only if it passes the same number and tool checks as resume lines.
 - **Open in Gmail** is a compose link kept under 2,000 characters; nothing is ever sent for the user.
 - Application answers: the user pastes up to 5 questions; each gets its own hybrid search, and one model call drafts answers of at most 80 words. An answer that cites nothing or fails the checks is flagged for the user to answer themselves.
+
+**How a job finds people who could refer you:** with the user's own People Data Labs key (encrypted with Fernet, shown only by its last 4 characters, tested for free by PDL's company cleaner), web looks the company's website up once and runs a cascade of Person Search queries: alumni of the user's college (up to 3), 3+ years in the same role, the same role, HR in the job's city, then longest at the company. Every query requires a LinkedIn URL and a recent verification, and excludes everyone shown before.
+- Each step asks for exactly the empty slots (PDL charges per person returned), so a search never costs more than 5 credits; the card shows the count before any are spent, and reloading is free.
+- Results are ranked in code (PDL has no sort), each with reason tags taken from the record, and only the fields the card shows are stored. No emails or phones are ever requested.
+- Each person gets a connection note and referral request with their first name, written by the AI service from the user's templates; the user opens LinkedIn and sends them themselves.
+- Without a key, the card shows labelled sample people. Free LinkedIn search links (alumni, the role, recruiters) are always there.
 
 ## Local development (no Docker)
 
