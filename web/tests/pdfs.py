@@ -3,7 +3,13 @@
 Core PDF fonts are Latin-1, so these use plain ASCII bullets and dashes.
 """
 
+from datetime import UTC, datetime
+
 from fpdf import FPDF
+
+# A fixed creation date, so the same lines always make the same bytes (fpdf stamps the
+# current time, and "the same file again" tests failed when a second ticked over).
+CREATED = datetime(2026, 1, 1, tzinfo=UTC)
 
 RESUME_LINES = [
     "ASHA VERMA",
@@ -31,6 +37,7 @@ def make_pdf(
 ) -> bytes:
     """A text PDF. `links` are (visible text, target) pairs added as hyperlinks."""
     pdf = FPDF()
+    pdf.set_creation_date(CREATED)
     if password:
         pdf.set_encryption(owner_password="owner-" + password, user_password=password)
     for page in range(pages):
@@ -48,6 +55,7 @@ def make_pdf(
 def blank_pdf() -> bytes:
     """Like a scanned resume: pages but no text layer."""
     pdf = FPDF()
+    pdf.set_creation_date(CREATED)
     pdf.add_page()
     pdf.rect(20, 20, 100, 50)
     return bytes(pdf.output())
@@ -57,6 +65,7 @@ def make_linked_pdf(lines: list[list[tuple[str, str | None]]]) -> bytes:
     """A text PDF whose lines are runs of (text, link target or None), so words in the
     middle of a line can be hyperlinks, as resume builders write "GitHub | Live demo"."""
     pdf = FPDF()
+    pdf.set_creation_date(CREATED)
     pdf.add_page()
     pdf.set_font("Helvetica", size=10)
     for runs in lines:
