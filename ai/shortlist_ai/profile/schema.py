@@ -4,9 +4,21 @@ Field descriptions are sent to the model as part of the JSON schema, so they dou
 instructions. Unknown values are null, never guessed. No string length limits here:
 Gemini's JSON schema support doesn't list maxLength, and a long bullet must not fail
 the whole extraction (the web service caps evidence text at 1,000 characters).
+
+No list limits in the schema either. With `maxItems` on these nested lists, Gemini
+refused the whole schema on both Flash-Lite models: "The specified schema produces a
+constraint that has too many states for serving" (production, 2026-12-07). The caps
+apply after parsing instead: extra items are dropped, never an error.
 """
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+
+def _first(n: int) -> AfterValidator:
+    """Keeps the first `n` items of a list."""
+    return AfterValidator(lambda items: items[:n])
 
 
 class _Strict(BaseModel):
@@ -30,18 +42,18 @@ class Experience(_Strict):
     end: str | None = Field(
         default=None, description='End date exactly as written, e.g. "Present".'
     )
-    bullets: list[str] = Field(
-        default_factory=list, description="Each bullet copied verbatim.", max_length=30
+    bullets: Annotated[list[str], _first(30)] = Field(
+        default_factory=list, description="Each bullet copied verbatim."
     )
 
 
 class Project(_Strict):
     name: str | None = None
-    tech: list[str] = Field(
-        default_factory=list, description="Technologies named for this project.", max_length=30
+    tech: Annotated[list[str], _first(30)] = Field(
+        default_factory=list, description="Technologies named for this project."
     )
-    bullets: list[str] = Field(
-        default_factory=list, description="Each bullet copied verbatim.", max_length=30
+    bullets: Annotated[list[str], _first(30)] = Field(
+        default_factory=list, description="Each bullet copied verbatim."
     )
     link: str | None = Field(
         default=None, description="The [URL_n] token on the project's line, if any."
@@ -49,21 +61,18 @@ class Project(_Strict):
 
 
 class ProfileExtraction(_Strict):
-    education: list[Education] = Field(default_factory=list, max_length=10)
-    experiences: list[Experience] = Field(default_factory=list, max_length=20)
-    projects: list[Project] = Field(default_factory=list, max_length=20)
-    skills: list[str] = Field(
+    education: Annotated[list[Education], _first(10)] = Field(default_factory=list)
+    experiences: Annotated[list[Experience], _first(20)] = Field(default_factory=list)
+    projects: Annotated[list[Project], _first(20)] = Field(default_factory=list)
+    skills: Annotated[list[str], _first(150)] = Field(
         default_factory=list,
         description="Technologies and tools only, one per item.",
-        max_length=150,
     )
-    skill_lines: list[str] = Field(
+    skill_lines: Annotated[list[str], _first(20)] = Field(
         default_factory=list,
         description="Each line of the skills section, copied verbatim.",
-        max_length=20,
     )
-    achievements: list[str] = Field(
+    achievements: Annotated[list[str], _first(30)] = Field(
         default_factory=list,
         description="Achievements, awards, certifications or positions, each copied verbatim.",
-        max_length=30,
     )
