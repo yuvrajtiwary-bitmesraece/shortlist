@@ -919,7 +919,7 @@ On a phone, signed in with your own Google account. Your dev data isn't there: p
    A variable set in the shell wins over `web/.env`. Expected: "Done 1", and the site's bell shows "Any reply from <company>…".
 5. **Settings → EarlyBird → Connect EarlyBird**, link it in Telegram, and wait for an alert with **Prepare in Shortlist ↗**.
 6. **Practice for this interview ↗** opens AI Mock Interview.
-7. In a private window, signed out, open the landing page (the demo comes in Block 13).
+7. In a private window, signed out, open the landing page and press **Try the demo** (section 14 A).
 
 The dev Supabase project now gets no daily traffic and pauses after a week. That's fine: restore it from the dashboard when you work locally.
 
@@ -1073,21 +1073,158 @@ The spec asks for a cold-start check on the deployed site, which I can't reach.
 
 ---
 
-## 15. Backups
+## 15. Backups and restoring
 
-Supabase's free plan has **no daily backups**; they start at Pro. Take a manual dump before risky migrations, and on a regular schedule for prod:
+Supabase's free plan has **no backups**; they start at Pro. You take them yourself.
 
-```sh
-supabase db dump --db-url "$DATABASE_URL_MIGRATIONS" -f backup.sql
+Supabase's own `supabase db dump` runs `pg_dump` inside Docker (its backup guide starts with "Install Docker Desktop"), so it's not for your laptop. Plain `pg_dump` does the same job without Docker.
+
+### A. Install pg_dump (once)
+
+1. In the **prod** project's **SQL Editor**, run `show server_version;`. Note the first number (for example `17`).
+2. Download the PostgreSQL installer for Windows from EDB (<https://www.enterprisedb.com/downloads/postgres-postgresql-downloads>), the same major version or newer.
+3. Run it. In **Select Components**, tick only **Command Line Tools**: you need `pg_dump`, `pg_restore` and `psql`, not a server.
+   - If the installer won't continue without the server, stop and tell me.
+4. The installer doesn't add itself to `PATH`. In PowerShell, keep the folder in a variable each time:
+   ```powershell
+   $pg = "C:\Program Files\PostgreSQL\17\bin"   # your version's number
+   & "$pg\pg_dump.exe" --version
+   ```
+
+### B. Take a backup
+
+Do it weekly for prod, and before any migration that drops or rewrites data. The file holds everyone's resumes and applications, so keep it in a private folder **outside the repo** (for example `Documents\shortlist-backups`), never in a public or shared cloud folder.
+
+```powershell
+cd $HOME\Documents\shortlist-backups
+& "$pg\pg_dump.exe" --dbname "<prod session pooler URL>" --schema=public --no-owner --no-privileges --format=custom --file "shortlist-prod-$(Get-Date -Format yyyy-MM-dd).dump"
+& "$pg\pg_restore.exe" --list "shortlist-prod-$(Get-Date -Format yyyy-MM-dd).dump" | Select-Object -First 15
 ```
 
-This is a placeholder; Block 14 completes this section.
+- Use the **session pooler** URL (port 5432, your `DATABASE_URL_MIGRATIONS`). The transaction pooler can't run `pg_dump`.
+- `--schema=public` takes Shortlist's tables, LangGraph's checkpoint tables and Django's migration history. It leaves out Supabase's own schemas (`auth`, `storage` and the rest), which a new project creates for itself. The `vector` extension lives in `extensions` and is turned on again in a new project (section 1C step 4).
+- The second line lists the file's contents: you should see `TABLE` lines such as `public runs` and `public evidence_items`.
+- **The PDFs aren't in it.** They live in Storage (the `pdfs` bucket). After a restore into a new project, links to older PDFs stop working.
 
-## 16. To be written (Block 14)
+### C. Restore into a new project
 
-- Rotating each secret. For the Fernet keys the command exists: put the new key first in `FIELD_ENCRYPTION_KEYS` in both services, deploy, run `uv run python manage.py rotate_encryption` in `web/`, then remove the old key.
-- Gemini budget exhaustion.
-- A Supabase pause.
-- Kafka down.
-- QStash budget warnings.
-- Deleting a user by hand.
+Only when a project is lost for good (deleted, or paused for more than a year; see section 16 C).
+
+1. Create the new project exactly as in section 1C (prod: section 12 B3): Mumbai, Data API **off**, `vector` on in the `extensions` schema, the private `pdfs` bucket and an S3 access key.
+2. Restore. Nothing is kept if any statement fails:
+   ```powershell
+   & "$pg\pg_restore.exe" --dbname "<new project's session pooler URL>" --no-owner --no-privileges --single-transaction --exit-on-error "shortlist-prod-2026-12-14.dump"
+   ```
+3. In Vercel, on **both** projects' Production values: `DATABASE_URL`, `DATABASE_URL_MIGRATIONS` and the four `STORAGE_S3_*` values of the new project. Redeploy **`shortlist-<x>`** (web) first, then **`shortlist-ai-<x>`**. Both builds are safe to run on a restored database: `migrate` finds nothing to do, and LangGraph's set-up only creates what's missing.
+4. Run the hardening query of section 12 D4 on the new project. It must return no rows.
+5. Check `/healthz`, sign in, and open a job and its fit report.
+
+**Practise it once** before you need it. The prod Supabase account has one free project slot left: create a throwaway project there (`shortlist-restore-test`), restore a **dev** dump into it with step 2, compare a row count with dev (`select count(*) from evidence_items;` in both SQL Editors), then delete the throwaway project (**Project Settings** → **General** → **Delete project**). Send me the result, or the exact error if step 2 fails.
+
+## 16. When something goes wrong
+
+### A. Rotating each secret
+
+Rotate a secret when it might have leaked (pasted somewhere, a laptop lost, a collaborator leaving), and otherwise about once a year. After a leak, do it at once and remove the old value as soon as the new one works. Vercel only picks up a changed variable on a new deployment: after each change, **Deployments** → the latest **Production** deployment → **⋯** → **Redeploy**.
+
+Generate new random values in `web/` with the same commands as section 12 B4.
+
+| Secret | Where it lives | How to rotate | What users notice |
+|---|---|---|---|
+| `DJANGO_SECRET_KEY` | web | Generate a new one, replace it, redeploy web. | Everyone is signed out once (Django ties sessions to it). Nothing else changes. |
+| `AI_JWT_SECRET` | web and ai (same value) | Generate a new one, put it in both projects, then redeploy ai and web one right after the other. | In the minute between the two deploys, AI requests fail; they work on retry. A page that's streaming a run falls back to polling and keeps going. |
+| `FIELD_ENCRYPTION_KEYS` | web and ai (same value) | Generate a new Fernet key and put it **first**, keeping the old one after a comma: `NEW,OLD`, in both projects. Redeploy both. Then in `web/`, with `$env:DATABASE_URL` set to prod's transaction pooler URL (as in section 12 E4), run `uv run python manage.py rotate_encryption`. It prints how many keys and phone numbers it re-encrypted. Then set the variable to `NEW` alone in both projects and redeploy both. | Nothing. Never remove the old key before `rotate_encryption` has run: anything still encrypted with it would be unreadable. |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | web | Google Cloud → **Google Auth Platform** → **Clients** → your client → **Add secret**. Both secrets work until you disable one. Put the new one in Vercel, redeploy web, sign in once to check. Then **Disable** the old secret (the earlier one) and, a day later, **Delete** it. A client can have at most two secrets. | Nothing. |
+| `GEMINI_API_KEY` | ai; also the GitHub secret for evals (dev key) | AI Studio → **API Keys** → **Create API key** in the **same** Google Cloud project (the free limits belong to the project, so they carry over). Replace it, redeploy ai, run one fit check, then delete the old key in AI Studio. For the evals secret: GitHub → repo **Settings** → **Secrets and variables** → **Actions** → `GEMINI_API_KEY` → **Update**. | Nothing. |
+| Database password (inside `DATABASE_URL`, `DATABASE_URL_MIGRATIONS`) | web and ai | Supabase → **Project Settings** → **Database** → **Reset database password** (letters and digits). Put the new password into all four URLs (two per project), redeploy web, then ai. | The site is down from the reset until both deploys finish: pick a quiet moment. |
+| `STORAGE_S3_ACCESS_KEY_ID`, `STORAGE_S3_SECRET_ACCESS_KEY` | web and ai | Supabase → **Storage** → **S3** → **Access keys** → **New access key**. Replace both values in both projects, redeploy both, download a PDF to check, then delete the old key in the same list. | Nothing. |
+| `GITHUB_TOKEN` | web | GitHub → **Settings** → **Developer settings** → **Fine-grained tokens** → the token → **Regenerate token**. Replace it, redeploy web. | GitHub import fails until the redeploy. |
+| `QSTASH_TOKEN` | web; **shared with EarlyBird** | Upstash console → **QStash** → **Settings** → **Reset Token** card → **Reset...**. The dialog shows the next token. Put it in Shortlist's web **and** in EarlyBird, redeploy both, then press **Rotate Tokens**. The old token stops working at that moment. | Nothing, if both apps have the new token before you press **Rotate Tokens**. |
+| `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY` | web and ai; **shared with EarlyBird** | Upstash console → **QStash** → **Roll keys**: the current key is replaced by the next one, and a new next key is made. Copy both, put them in web, ai and EarlyBird, redeploy all three. Shortlist accepts either key, so nothing is refused in between. **Never roll twice before updating the apps**: both old keys would be gone and every delivery would be refused. | Nothing. |
+| `EARLYBIRD_SHARED_SECRET` (EarlyBird's `SHORTLIST_SHARED_SECRET`) | web and EarlyBird | Generate a new one (section 11 A1), set it on both sides, redeploy both, one right after the other. | Between the two deploys, Telegram notifications fall back to in-app only, and a link code may need to be sent again. |
+| `KAFKA_*` credentials | web; owned by EarlyBird's Aiven service | Rotate them in Aiven (EarlyBird's side), update EarlyBird, then Shortlist's `KAFKA_*`, and redeploy web. | EarlyBird jobs arrive late until Shortlist has the new values (section 16 D). |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | ai | Langfuse → the project → **Project Settings** → **API Keys** → **Create new API keys**. Replace both, redeploy ai, check a new trace appears, then delete the old pair in the same list. | Nothing. |
+| `SENTRY_DSN` | web and ai (each its own Sentry project) | Sentry → the project → **Settings** → **Client Keys (DSN)**: create a new key, put its DSN in Vercel, redeploy, then disable or remove the old key there. | Nothing. |
+
+Users' own PDL, Hunter and Gemini keys are theirs: they replace or delete them in **Settings**. They're stored encrypted with `FIELD_ENCRYPTION_KEYS`.
+
+### B. Gemini budget exhaustion
+
+There are two different "out of Gemini" situations.
+
+**1. Shortlist's own daily budget is used up** (`APP_DAILY_LLM_BUDGET`, default 400 calls; `APP_DAILY_EMBED_BUDGET`, default 800, counted per Pacific day):
+- Users on a free run see "Today's free runs are used up. Add your free Gemini key (2 minutes) or try again after {time}." The time is midnight Pacific in IST: 13:30 IST in winter, 12:30 IST while the US is on daylight time. Admins are inside the same budget.
+- Users with their own Gemini key aren't affected.
+- `/status` shows today's count against the budget.
+- **What to do:** usually nothing; it resets by itself. If it happens most days, look at AI Studio's rate-limit page for the prod project and raise the budget only up to what Google shows there, leaving room for retries. Never turn on billing to get more.
+
+**2. Google refuses before Shortlist's budget is reached** (the project's free limits are lower than the budget, or a burst hits the per-minute limit):
+- Shortlist waits out a short retry delay once, then tries the fallback model (`GEMINI_MODEL_FALLBACK`), then fails with "Our AI is busy right now. Please try again in a few minutes." A failed free run gives its trial back.
+- A user whose **own** key hits its limit sees "Your free daily limit is used; it resets at {time}." There's no switch to Shortlist's key.
+- **What to do:** compare AI Studio's limits for the prod project with `APP_DAILY_LLM_BUDGET`, and lower the budget below Google's daily limit so users get the clear message instead.
+
+### C. A Supabase pause
+
+A free project pauses after a week without activity. Prod shouldn't pause: the 03:45 IST maintenance schedule touches the database every day. The dev project pausing while you're away is normal.
+
+**How it shows:** `https://shortlist-<x>.vercel.app/healthz` returns 503 with `"database": "unreachable"`; pages show an error; QStash deliveries fail and are retried.
+
+**What to do:**
+1. Supabase dashboard → your organization → the paused project → **Resume project** → confirm. A paused project can be resumed for up to a year after it was paused, with its data and settings.
+2. When it's back, open **Connect** and check the two pooler URLs still match `DATABASE_URL` and `DATABASE_URL_MIGRATIONS`. If they changed, update both projects and redeploy.
+3. Check `/healthz` → `"database": "ok"`.
+4. Nothing to replay by hand:
+   - follow-ups that were due catch up on the next 10:15 IST run, one step per application per day;
+   - EarlyBird's events weren't committed while the database was down, so the next tick reads them;
+   - failed background tasks show on `/status`.
+5. If prod paused, find out why: Upstash console → **QStash** → **Schedules** → is `shortlist-maintenance` there and succeeding? If not, run `setup_schedules` again (section 11 C4).
+
+After more than a year, a project can't be resumed from the dashboard: restore your latest dump into a new project (section 15 C).
+
+### D. Kafka down
+
+**How it shows:** after 3 failed consumer ticks in a row (about 30 minutes), each admin gets one notification: "EarlyBird's Kafka didn't answer 3 times in a row…". `/status` shows the last good poll, failures in a row and the last error.
+
+**What's affected:** only EarlyBird's jobs and alerts, which arrive late. Everything else in Shortlist works. An alert whose posting hasn't arrived yet waits up to 24 hours.
+
+**What to do:**
+1. Read the last error on `/status` (Vercel logs show it too: `earlybird kafka unreachable reason=…`).
+2. Aiven console (EarlyBird's account) → the Kafka service: is it running? EarlyBird depends on it too, so check EarlyBird as well.
+3. If Aiven is fine, compare Shortlist's `KAFKA_*` values with EarlyBird's current ones: rotated or expired certificates and passwords are the usual cause.
+4. When it works again, the next tick (within 15 minutes) continues from the last committed offset and clears the failure count. Nothing to replay by hand, as long as the messages are still inside the topics' retention (EarlyBird's Kafka settings).
+
+**To switch EarlyBird off for a while:** set `EARLYBIRD_ENABLED=false` in web, redeploy, and delete the `shortlist-consume-earlybird` schedule in the Upstash console. That saves 96 QStash messages a day. To switch back: set it to `true`, redeploy, run `setup_schedules`.
+
+### E. QStash budget warnings
+
+**How it shows:** once a day (UTC day), each admin gets "Background messages today: N, over the daily budget of 250. QStash's free plan (shared with EarlyBird) stops at 1,000." `/status` shows today's count.
+
+The count is every delivery Shortlist receives, retries included, plus each auto-prepare run sent to the AI service. A quiet day is about 100: 96 consumer ticks (with EarlyBird on) and the two daily schedules, plus one message per background task.
+
+**What to do:**
+1. Upstash console → **QStash** → **Logs**: what's being delivered most? Look for the same URL failing and being retried.
+2. A failing endpoint: fix the cause (`/status` lists failed tasks), and the retries stop.
+3. Many auto-prepare runs: each user is capped at 3 a day, so this only matters with many users.
+4. QStash's free plan allows 1,000 messages a day for **both** apps together; past that, publishing fails for the rest of the day. Background tasks Shortlist can't publish show as failed on `/status`. If you're close: switch the EarlyBird consumer off (section 16 D) for the rest of the day, and tell EarlyBird's side.
+5. `QSTASH_DAILY_BUDGET` only sets when you're warned. Raising it doesn't raise QStash's limit.
+
+### F. Deleting a user by hand
+
+Users delete their own account in **Settings** → **Delete everything…** (or `/privacy/delete`). Do it by hand only when someone can't sign in any more and asks by email. Act only on a request sent **from the account's own email address**.
+
+In `web/`, PowerShell. Use the prod values for the database **and** Storage: with dev Storage values, the PDFs would be looked for in the wrong bucket and left behind.
+
+```powershell
+$env:DATABASE_URL = "<prod transaction pooler URL>"
+$env:STORAGE_S3_ENDPOINT = "<prod endpoint>"
+$env:STORAGE_S3_REGION = "<prod region>"
+$env:STORAGE_S3_ACCESS_KEY_ID = "<prod access key id>"
+$env:STORAGE_S3_SECRET_ACCESS_KEY = "<prod secret>"
+uv run python manage.py shell -c "from shortlist.accounts.models import User; from shortlist.privacy.services import delete_everything; delete_everything(User.objects.get(email='person@example.com')); print('Deleted')"
+Remove-Item Env:DATABASE_URL, Env:STORAGE_S3_ENDPOINT, Env:STORAGE_S3_REGION, Env:STORAGE_S3_ACCESS_KEY_ID, Env:STORAGE_S3_SECRET_ACCESS_KEY
+```
+
+- It's the same code as the button. It deletes the PDFs from Storage first, then in one transaction their runs' checkpoints, their AI usage rows, and the account with everything that belongs to it (profile, evidence, jobs, runs, resumes, people, emails, applications, notifications, keys, the EarlyBird link).
+- `User.DoesNotExist`: check the address. `DeleteFailed`: Storage refused, and **nothing** was deleted; check the four Storage values and run it again.
+- Langfuse traces and Sentry events hold no names or contact details (user ids are hashed), so there's nothing to delete there. EarlyBird keeps its own data: point them to EarlyBird's own deletion.
+- Reply to the person that it's done.
