@@ -187,13 +187,18 @@ def key_rejected(exc: BaseException) -> bool:
     return "API_KEY_INVALID" in text or "API key not valid" in text
 
 
+# Google names a suspended key in its message ("Consumer 'api_key:…'"): never log it.
+_KEY_TEXT = re.compile(r"AIza[0-9A-Za-z_\-]{20,}|AQ\.[0-9A-Za-z_.\-]{20,}")
+
+
 def google_reason(exc: BaseException) -> str:
     """Google's status and message for a refused request, for the logs: the field or
-    feature Google objected to. Cut to 300 characters; prompts are masked anyway."""
+    feature Google objected to. Cut to 300 characters; prompts are masked anyway, and
+    anything shaped like a key is blanked out."""
     cause = exc.__cause__ or exc
     status = getattr(cause, "status", None) or type(exc).__name__
-    message = getattr(cause, "message", None) or str(cause)
-    return f"{status}: {str(message)[:300]}"
+    message = _KEY_TEXT.sub("[key]", str(getattr(cause, "message", None) or cause))
+    return f"{status}: {message[:300]}"
 
 
 class RetryingLLM:
@@ -319,9 +324,13 @@ class GeminiLLM(RetryingLLM):
         except GoogleRateLimitError as exc:
             raise RateLimitHit(retry_delay_seconds(exc)) from exc
         except (GoogleAuthenticationError, GooglePermissionDeniedError) as exc:
+            # 401/403: a key Google knows but won't serve (the API off in its project,
+            # a key restriction, a suspended key). The reason says which.
+            logger.warning("llm key refused model=%s %s", model, google_reason(exc))
             raise LLMKeyInvalid() from exc
         except (GoogleAPIError, TimeoutError) as exc:
             if key_rejected(exc):
+                logger.warning("llm key refused model=%s %s", model, google_reason(exc))
                 raise LLMKeyInvalid() from exc
             raise TransientError(google_reason(exc)) from exc
         except ChatGoogleGenerativeAIError as exc:
@@ -329,6 +338,7 @@ class GeminiLLM(RetryingLLM):
             # Google answers a bad key), 404 and the rest. langchain-google-genai 4.5
             # raises these instead of GoogleAPIError, which is 5xx only.
             if key_rejected(exc):
+                logger.warning("llm key refused model=%s %s", model, google_reason(exc))
                 raise LLMKeyInvalid() from exc
             raise RequestRefused(google_reason(exc)) from exc
         parsed = out.get("parsed") if isinstance(out, dict) else None

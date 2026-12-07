@@ -391,6 +391,41 @@ async def test_a_400_on_the_main_model_can_succeed_on_the_fallback(
     assert (result.value.text, result.model) == ("ok", "gemini-3.1-flash-lite")
 
 
+async def test_a_403_logs_googles_reason_and_reports_an_invalid_key(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Production, 2026-12-08: a new app key got 403 and the logs didn't say why."""
+    body = {
+        "error": {
+            "code": 403,
+            "message": "Generative Language API has not been used in project 123 before.",
+            "status": "PERMISSION_DENIED",
+        }
+    }
+    outcomes: list[object] = [refused(403, body)]
+    client = gemini_answering(monkeypatch, outcomes)
+    with pytest.raises(LLMKeyInvalid):
+        await client.structured("extract_profile", Answer, "s", "u", max_output_tokens=10)
+    logged = [r.getMessage() for r in caplog.records if "key refused" in r.getMessage()]
+    assert len(logged) == 1
+    assert "PERMISSION_DENIED: Generative Language API has not been used" in logged[0]
+
+
+def test_google_reason_never_carries_a_key() -> None:
+    key = "AI" + "za" + "Sy" + "x" * 33  # built here, so no key-shaped text in the source
+    new_key = "AQ" + "." + "y" * 50
+    body = {
+        "error": {
+            "code": 403,
+            "message": f"Consumer 'api_key:{key}' has been suspended. Also {new_key}.",
+            "status": "PERMISSION_DENIED",
+        }
+    }
+    reason = google_reason(refused(403, body))
+    assert key not in reason and new_key not in reason
+    assert "Consumer 'api_key:[key]' has been suspended" in reason
+
+
 def test_google_reason_is_short_and_names_the_status() -> None:
     body = {"error": {"code": 404, "message": "x" * 1000, "status": "NOT_FOUND"}}
     reason = google_reason(refused(404, body))
