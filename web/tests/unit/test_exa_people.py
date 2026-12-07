@@ -1,0 +1,258 @@
+"""Reading people out of Exa's people search (delta 2026-12-08): who works at the
+company now, colleges and companies matched without guessing, and the cascade's order.
+All names and companies here are made up."""
+
+from datetime import date
+from typing import Any
+
+import pytest
+
+from shortlist.referrers import people, roles
+from shortlist.referrers import query as q
+
+COMPANY = people.Company.of("Northwind Labs Pvt. Ltd.", "northwindlabs.com")
+TODAY = date(2026, 12, 8)
+BACKEND = roles.for_category("backend")
+TARGET = q.Target(domain="northwindlabs.com", today=TODAY, role=BACKEND, city="bengaluru")
+COLLEGE = people.College.of("BIT Mesra", "")
+
+
+def result(
+    name: str = "Asha Verma",
+    title: str = "Software Engineer II",
+    *,
+    company: str = "Northwind Labs",
+    start: str | None = "2021-03",
+    end: str | None = None,
+    schools: tuple[str, ...] = (),
+    location: Any = "Bengaluru, Karnataka, India",
+    past: tuple[str, ...] = (),
+    url: str = "https://www.linkedin.com/in/asha-verma-fixture",
+    ident: str = "person-1",
+    highlights: list[str] | None = None,
+) -> dict[str, Any]:
+    dates = {"from": start, "to": end} if start or end else None
+    work: list[dict[str, Any]] = [{"title": title, "company": {"id": "c", "name": company}}]
+    if dates:
+        work[0]["dates"] = dates
+    for org in past:
+        work.append(
+            {
+                "title": "Intern",
+                "company": {"name": org},
+                "dates": {"from": "2019-01", "to": "2019-06"},
+            }
+        )
+    return {
+        "id": "r",
+        "url": url,
+        "title": f"{name} - {title} - {company} | LinkedIn",
+        "highlights": highlights or [],
+        "entities": [
+            {
+                "id": ident,
+                "type": "person",
+                "version": 1,
+                "properties": {
+                    "name": name,
+                    "location": location,
+                    "workHistory": work,
+                    "educationHistory": [{"institution": {"name": s}} for s in schools],
+                },
+            }
+        ],
+    }
+
+
+# --- Colleges ---
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("BIT Mesra", "Birla Institute of Technology, Mesra"),
+        ("BIT Mesra", "Birla Institute of Technology, Mesra, Ranchi"),
+        ("IIT Delhi", "Indian Institute of Technology Delhi"),
+        ("IIT Bombay, Powai", "Indian Institute of Technology (IIT), Bombay"),
+        ("Birla Institute of Technology", "BIRLA INSTITUTE OF TECHNOLOGY"),
+    ],
+)
+def test_the_same_college_written_differently(a: str, b: str) -> None:
+    assert people.same_school(a, b) and people.same_school(b, a)
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("BIT Mesra", "Birla Institute of Technology and Science, Pilani"),
+        ("Birla Institute of Technology", "Birla Institute of Technology and Science"),
+        ("Delhi University", "Delhi Technological University"),
+        ("IIT Delhi", "IIT Bombay"),
+        ("BIT Mesra", "BIT"),
+        ("", "Birla Institute of Technology"),
+    ],
+)
+def test_different_colleges_never_match(a: str, b: str) -> None:
+    assert not people.same_school(a, b) and not people.same_school(b, a)
+
+
+def test_a_profile_passage_can_show_the_college() -> None:
+    college = people.College.of("Birla Institute of Technology, Mesra")
+    said = people.parse(result(highlights=["B.Tech, studied at BIT Mesra (2016–2020)"]), COMPANY)
+    silent = people.parse(result(highlights=["Builds payment APIs in Go"]), COMPANY)
+    assert said and college.includes(said)
+    assert silent and not college.includes(silent)
+    # Initials of two words are too loose to count ("bi technology").
+    assert ("bi", "technology") not in college.phrases
+
+
+# --- Companies ---
+
+
+def test_a_company_matches_by_name_or_website_name() -> None:
+    assert COMPANY.matches("Northwind Labs")
+    assert COMPANY.matches("NORTHWIND LABS PRIVATE LIMITED")
+    assert COMPANY.matches("Northwind")
+    assert people.Company.of("Contoso", "contoso.com").matches("Contoso Cloud Services")
+    assert not COMPANY.matches("Northwinds")
+    assert not COMPANY.matches("Southwind Labs")
+    assert not COMPANY.matches("")
+
+
+# --- One result ---
+
+
+def test_someone_working_there_now_is_read_from_their_history() -> None:
+    person = people.parse(
+        result(schools=("Birla Institute of Technology, Mesra",), past=("Contoso Analytics",)),
+        COMPANY,
+    )
+    assert person is not None
+    assert (person.id, person.name, person.title) == (
+        "person-1",
+        "Asha Verma",
+        "Software Engineer II",
+    )
+    assert person.start == date(2021, 3, 1)
+    assert person.schools == ("Birla Institute of Technology, Mesra",)
+    assert person.past_companies == ("Contoso Analytics",)
+    assert person.url == "https://www.linkedin.com/in/asha-verma-fixture"
+
+
+def test_someone_who_left_or_works_elsewhere_is_dropped() -> None:
+    assert people.parse(result(end="2024-05"), COMPANY) is None
+    assert people.parse(result(company="Contoso Analytics"), COMPANY) is None
+
+
+def test_a_role_without_dates_counts_only_if_it_is_the_latest() -> None:
+    latest = result(start=None)
+    older = result(start=None)
+    older["entities"][0]["properties"]["workHistory"].insert(
+        0, {"title": "SDE", "company": {"name": "Contoso"}, "dates": {"from": "2025-01"}}
+    )
+    assert people.parse(latest, COMPANY) is not None
+    assert people.parse(older, COMPANY) is None
+
+
+def test_iso_dates_are_read() -> None:
+    person = people.parse(result(start="2022-07-01T00:00:00.000Z"), COMPANY)
+    assert person and person.start == date(2022, 7, 1)
+
+
+def test_without_a_history_the_title_line_must_end_with_the_company() -> None:
+    bare = {"url": "https://www.linkedin.com/in/rohan-fixture", "title": ""}
+    cases = {
+        "Rohan Mehta - Backend Engineer - Northwind Labs | LinkedIn": (
+            "Rohan Mehta",
+            "Backend Engineer",
+        ),
+        "Rohan Mehta - SDE 2 at Northwind Labs | LinkedIn": ("Rohan Mehta", "SDE 2"),
+        "Rohan Mehta – Northwind Labs | LinkedIn": ("Rohan Mehta", ""),
+        "Rohan Mehta - Ex-Northwind Labs - Contoso | LinkedIn": None,
+        "Rohan Mehta - Backend Engineer at Contoso": None,
+        "Northwind Labs": None,
+    }
+    for line, expected in cases.items():
+        person = people.parse({**bare, "title": line}, COMPANY)
+        assert (person and (person.name, person.title)) == (expected or None), line
+    found = people.parse(
+        {**bare, "title": "Rohan Mehta - SDE - Northwind Labs | LinkedIn"}, COMPANY
+    )
+    assert found and found.id.startswith("u:") and len(found.id) <= 100
+
+
+def test_names_that_arent_names_are_refused() -> None:
+    assert people.clean_name("asha verma") == "Asha Verma"
+    assert people.clean_name("https://example.com/asha") == ""
+    assert people.clean_name("A") == ""
+    odd = result()
+    odd["entities"][0]["properties"]["name"] = "user12345"
+    named = people.parse(odd, COMPANY)
+    assert named and named.name == "Asha Verma"  # from the title line instead
+    assert people.parse({"title": "x", "url": ""}, COMPANY) is None
+
+
+# --- Facts, order and reasons ---
+
+
+def test_role_hr_and_levels_come_from_the_title() -> None:
+    def facts(title: str) -> q.Facts:
+        person = people.parse(result(title=title), COMPANY)
+        assert person
+        return people.facts(person, TARGET, COLLEGE)
+
+    engineer = facts("Senior Software Engineer")
+    assert engineer.same_role(BACKEND) and engineer.levels == ("senior",)
+    recruiter = facts("Talent Acquisition Partner")
+    assert recruiter.is_hr and recruiter.sub_role == roles.RECRUITING
+    assert recruiter.in_city
+    hr = facts("HR Business Partner")
+    assert hr.is_hr and hr.sub_role == roles.HR_ROLE
+    assert facts("Senior Product Manager").levels == ("senior",)  # not a people manager
+    assert facts("Engineering Manager").levels == ("manager",)
+    assert not facts("Sales Executive").same_role(BACKEND)
+
+
+def test_bangalore_and_bengaluru_are_the_same_city() -> None:
+    person = people.parse(result(location={"name": "Bangalore Urban, India"}), COMPANY)
+    assert person and people.facts(person, TARGET, COLLEGE).in_city
+
+
+def _found(*items: dict[str, Any]) -> list[tuple[people.Person, q.Facts]]:
+    out = []
+    for item in items:
+        person = people.parse(item, COMPANY)
+        assert person
+        out.append((person, people.facts(person, TARGET, COLLEGE)))
+    return out
+
+
+def test_alumni_first_at_most_three_then_same_role_then_hr_then_the_rest() -> None:
+    alumni = [
+        result(f"Alum {n}", "Analyst", ident=f"a{n}", schools=("BIT Mesra",))
+        for n in ("Ana", "Bea", "Cy", "Dev")
+    ]
+    found = _found(
+        result("Sam Sales", "Sales Executive", ident="s", start="2015-01"),
+        result("Rita Recruiter", "Technical Recruiter", ident="r"),
+        result("Eve Engineer", "Software Engineer", ident="e", start="2025-06"),
+        result("Ola Oldtimer", "Senior Software Engineer", ident="o", start="2019-01"),
+        *alumni,
+    )
+    picks = people.choose(found, TARGET, slots=5)
+    assert [p.bucket for p in picks] == [
+        q.ALUMNI, q.ALUMNI, q.ALUMNI, q.TENURE_SAME_ROLE, q.SAME_ROLE,
+    ]  # fmt: skip
+    assert [p.person.id for p in picks][3:] == ["o", "e"]
+    later = people.choose(found, TARGET, slots=9, alumni_taken=3)
+    assert q.ALUMNI not in [p.bucket for p in later]
+    assert [p.bucket for p in later][:3] == [q.TENURE_SAME_ROLE, q.SAME_ROLE, q.HR_CITY]
+
+
+def test_a_shared_past_employer_is_named_as_the_user_writes_it() -> None:
+    person = people.parse(result(past=("CONTOSO ANALYTICS PVT LTD",)), COMPANY)
+    assert person
+    assert people.worked_together(person, ["Fabrikam", "Contoso Analytics"]) == "Contoso Analytics"
+    assert people.worked_together(person, ["Fabrikam"]) == ""
+    # Their own company isn't a past employer, even if the user interned there.
+    assert people.worked_together(person, ["Northwind Labs"]) == ""

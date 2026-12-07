@@ -1236,3 +1236,38 @@ Remove-Item Env:DATABASE_URL, Env:STORAGE_S3_ENDPOINT, Env:STORAGE_S3_REGION, En
 - `User.DoesNotExist`: check the address. `DeleteFailed`: Storage refused, and **nothing** was deleted; check the four Storage values and run it again.
 - Langfuse traces and Sentry events hold no names or contact details (user ids are hashed), so there's nothing to delete there. EarlyBird keeps its own data: point them to EarlyBird's own deletion.
 - Reply to the person that it's done.
+
+## 17. People search with Shortlist's Exa key
+
+Hunter, PDL and Tomba all refuse personal and college email addresses at sign-up, so students can't get their own keys. Exa accepts a personal Gmail and gives **$10 of credit a month, with no card**. Shortlist uses one Exa key for everyone:
+
+- A user without a working PDL key gets **5 free people searches a day** (admins: no limit). Each search runs 3–4 Exa searches at once: alumni of their college, the same role, engineering managers (engineering jobs only) and recruiters in the job's city. That costs about $0.03.
+- Everyone together stops at `EXA_MONTHLY_BUDGET_USD` (default $9) in a calendar month (UTC). Then the card says the free searches are used up until the 1st.
+- Someone is shown only if their profile says they work at the company **now**. Every reason tag ("From BIT Mesra", "Same role", "Recruiter · Bengaluru", "Also worked at …") comes from their profile.
+- Exa gets the company, the role, the job's city and the user's college's name. Nothing else about the user.
+- A user's own PDL key, if they have one, still comes first.
+
+### A. Make the key (you do this; I can't create accounts)
+
+1. Sign in at **dashboard.exa.ai** with the account you made. Never add a card. If Exa asks you to choose a plan, stay on the free one.
+2. Open **API Keys** and create a key named `shortlist-prod`. Copy it with its copy button. Paste it only into Vercel (step B). Never paste it into a chat.
+
+### B. Put it in Vercel
+
+1. Vercel → the **web** project → **Settings** → **Environment Variables** → **Add New**.
+2. Key `EXA_API_KEY`, value: paste the key. Environments: **Production** (and Preview if you test there). Mark it **Sensitive**. **Save**.
+3. **Deployments** → the latest → **⋯** → **Redeploy** → **Redeploy**. If Vercel asks you to verify your identity, enter the code it emails you.
+
+### C. Check it
+
+1. Open a job without a PDL key saved. The "People who could refer you" card says **"Free: 5 of 5 searches left today."** (admins: "Free.").
+2. Click **Find people at …**. Within about 15 seconds, up to 5 people appear, with **Open LinkedIn** or **Open profile**.
+3. Vercel → web → **Logs**, search `exa people`. Each search logs one line like `exa people results=10 person=10 work=10 school=9 highlights=0 hosts=linkedin.com dates=9999-99,None cost=0.0070`. It shows counts, link hosts and the shape of dates only, never anyone's name.
+4. Exa's dashboard → **Usage** shows the spend. It should match about $0.03 a search.
+
+### D. When it goes wrong
+
+- **"People search isn't working right now"**: Exa refused the key (`exa search failed status=401` in the logs). Make a new key (A2) and replace `EXA_API_KEY` (B), then redeploy.
+- **"People search is busy"** or **"didn't answer"**: Exa was slow or overloaded. Try again in a minute; `/status` counts the failures under Exa.
+- **"used up for this month"**: the budget is spent. It comes back on the 1st. Exa's dashboard shows the real balance. Don't raise `EXA_MONTHLY_BUDGET_USD` above 10 unless the account has more free credit; never add a card.
+- **Nobody found**: few public profiles name the company. The free LinkedIn links on the card still work.

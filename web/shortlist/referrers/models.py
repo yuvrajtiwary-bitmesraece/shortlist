@@ -2,7 +2,8 @@
 
 Only what the card shows is stored: name, current title, levels, role, the company
 website, two dates, whether they share the user's college, and their public LinkedIn
-URL. Never an email, phone number or address. People still `shown` or `left` are
+URL (or, for someone found by web search, their public profile's URL). Never an email,
+phone number or address. People still `shown` or `left` are
 deleted after 30 days (daily maintenance task).
 """
 
@@ -29,6 +30,9 @@ class ReferrerSearch(models.Model):
     # "returned"}], "stopped": "" | "error" | "slow"}
     steps = models.JSONField(default=dict)
     credits_used = models.PositiveSmallIntegerField(default=0)
+    # "pdl" (the user's own key) or "exa" (Shortlist's key, paid from a monthly budget).
+    provider = models.CharField(max_length=20, default="pdl")
+    cost_usd_micros = models.PositiveIntegerField(default=0)  # Exa's cost, in $0.000001
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -83,6 +87,7 @@ class ReferrerCandidate(models.Model):
     job_last_verified = models.DateField(null=True, blank=True)
     alumni = models.BooleanField(default=False)
     linkedin_url = models.URLField(max_length=300, blank=True)
+    profile_url = models.URLField(max_length=500, blank=True)  # when it isn't LinkedIn
     bucket = models.CharField(max_length=20, choices=Bucket.choices)
     rank = models.PositiveSmallIntegerField(default=0)
     reasons = ArrayField(models.CharField(max_length=80), default=list, blank=True)
