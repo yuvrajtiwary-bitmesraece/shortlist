@@ -678,3 +678,35 @@ One entry per build block: what was built, why, the alternatives, what breaks fi
 
 3. **What are Django 6.1's fetch modes, and why use them if you already use `select_related`?**
    `select_related` covers the relations you know a template will touch. `FETCH_PEERS` covers the ones you didn't think of: when a lazy load happens on one row, Django loads that field for every row from the same queryset in one query, so an N+1 becomes 2 queries. `FETCH_RAISE` turns lazy loads into errors, which is useful in tests. The query-count tests then pin the behaviour: the same count for one row or many.
+
+## Block 14: the docs (2026-12-07)
+
+### What was built
+
+- **The README, as the spec's section 14 asks:** the pitch, "How it works" in five steps, the architecture and the agent graph as Mermaid diagrams, the "nothing invented" design and its evals, the stack and why Django + FastAPI, a "running on free tiers" table (each service, its limit, how the design copes), dated numbers, a privacy summary, limitations and a roadmap. Numbers that can only come from production (run p50/p95, eval scores, storage, callback rates, cold start) are listed as pending, with where to read each. The long walkthroughs moved to `docs/how-it-works.md`.
+- **12 architecture decision records** (`docs/adr/`): context, decision, consequences, alternatives. Two services; LangGraph with Postgres checkpoints; nothing invented; contact details never reach the LLM; free tiers with trials and own keys; QStash-backed tasks; the Kafka consumer as a scheduled tick; SSE with a polling fallback; Typst; nothing sent on the user's behalf; the read-only demo; Docker in CI only.
+- **The runbook's last sections:** backups and a restore drill with plain `pg_dump` (Supabase's own dump command needs Docker); rotating each of 14 secrets, with the no-downtime path where the provider has one; what to do when Gemini's budget runs out, Supabase pauses, Kafka is down or QStash nears its limit; and deleting a user by hand with the same code as the button.
+- **A final privacy pass:** the data map was missing GitHub import, Open in Gmail, and the security-event log. They're now in both the in-app page and `docs/privacy.md`.
+- **Dependabot keeps Python on 3.13:** its first run proposed `python:3.15-slim` images, which would test something Vercel doesn't run.
+
+### Alternatives considered
+
+- **Everything in the README:** one place to look, but nearly 200 lines of internals before "how do I run it". The README now answers "what is it, why trust it, how do I run it", and links the internals.
+- **Backups from a scheduled GitHub Action:** automatic, but workflow artifacts on a public repository are readable by anyone who can read the repository, and the dump holds everyone's resumes. Backups stay manual, on the owner's machine.
+- **`SECRET_KEY_FALLBACKS` for Django's secret:** rotation without signing everyone out. At this size a one-time sign-out is acceptable; it's a two-line change when it isn't.
+
+### What breaks first
+
+- **10× users:** manual weekly backups are the weak point (a person forgets), and the 500 MB database gets closer. The retention rules buy time; beyond that the free plan is the limit, not the code.
+- **100× users:** the docs drift. Dashboards move buttons, and hand-copied numbers go stale. The numbers table would need to come from `/status` automatically, and the runbook's click paths would need a dated re-check each quarter.
+
+### Likely interview questions
+
+1. **How do you stop an LLM from inventing experience on a resume?**
+   It never writes from scratch: it picks and rewords the user's own lines, citing evidence ids, and never writes company names, titles or dates. Code then checks every number (by value, so "1.2k" matches "1,200") and every known tech term against the cited evidence, and a second model call checks each reworded line in one batch. Failures are redrafted twice, then fall back to the original line. The user reviews every change, and an edit that names something unproven needs a second confirmation that the server re-checks. Evals with a different model family as judge measure what slips through, with traps such as an instruction hidden in a job post.
+
+2. **How do you rotate an encryption key without downtime?**
+   `FIELD_ENCRYPTION_KEYS` is a MultiFernet list: the first key encrypts, and any key decrypts. Put the new key first and keep the old one, deploy both services, run `rotate_encryption` to re-encrypt every stored key and phone number, then remove the old key. The one rule: never remove the old key before the re-encryption has run, or what's still encrypted with it can't be read.
+
+3. **How do you keep documentation honest?**
+   I treat it like code and check it. After writing the ADRs, a separate review read them against the code and found about 20 statements that didn't hold. One said 10 of the eval jobs were traps; there are 5. Another said keys "live only in the AI service", but web holds the PDL and Hunter keys. A third rejected WebSockets because Vercel didn't support them; Vercel added them in 2026. Each was fixed against a file and line, and facts that come from outside go in `spec-deltas.md` with a date and a source.
