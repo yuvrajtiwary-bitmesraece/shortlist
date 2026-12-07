@@ -932,7 +932,96 @@ The dev Supabase project now gets no daily traffic and pauses after a week. That
 
 ---
 
-## 13. Backups
+## 13. Evals, tracing, errors and /status (Block 12)
+
+Four things arrived:
+
+- **Evals**: 3 made-up candidates and 30 labelled job posts go through the real agent; a second model (Gemma) checks every claim against its evidence; thresholds decide pass or fail.
+- **Langfuse**: one trace per run, with names, emails, phone numbers and links masked.
+- **Sentry**: errors from both services, with no personal data.
+- **`/status`**: one page for admins with today's budgets, EarlyBird's consumer, run failures and wait times, and PDL/Hunter errors.
+
+Each is off until its key is set, so nothing changes until you do the steps below. All are free with no card: Langfuse Hobby (50k units a month, 30 days of data) and Sentry Developer (5k errors a month, 1 user, 30 days).
+
+### A. Evals in GitHub Actions
+
+1. GitHub → the `shortlist` repo → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**.
+   - Name `GEMINI_API_KEY`, value: the **dev** project's Gemini key (billing off). Never the prod key.
+2. **Actions** → **Evals** → **Run workflow** → suite `quick` → **Run workflow**.
+   - The quick suite is 10 jobs: about 80 model calls, 10 judge calls and some embeddings, roughly 10–15 minutes. They come out of the dev key's free daily requests.
+   - Expected: a green check and, on the run's page, a summary table with every metric ✅. The full report is under **Artifacts**.
+3. From then on, the quick suite runs on every pull request that touches `ai/`, and the full suite (30 jobs) every Sunday night. Without the secret those runs show "skipped" and pass.
+4. If the evals and the dev site start running out of free requests on the same day: create a third free project in AI Studio (`shortlist-evals`, section 1B) and use its key for the secret instead. Each project has its own limits.
+
+### B. Evals on your laptop
+
+In `ai/`, PowerShell, with the dev key in `ai/.env` as `GEMINI_API_KEY`:
+
+```powershell
+$env:LLM_MODE = "real"
+uv run python -m evals.run --suite quick
+uv run python -m evals.run --only be-04 fe-01      # just these jobs
+Remove-Item Env:LLM_MODE
+```
+
+Reports land in `ai/evals/reports/` (ignored by git). Exit code 0 means every threshold passed; 1 means one failed (the table says which); 2 means the key or `LLM_MODE` is missing.
+
+To try it on your own resume without it ever entering the repo: copy `ai/evals/data/resumes.yaml` and `jobs.yaml` into `ai/evals/data/private/` (ignored by git), replace a candidate with yourself and some jobs with real posts, then add `--data evals/data/private`.
+
+### C. Langfuse (you sign up; I can't create accounts)
+
+1. Go to [cloud.langfuse.com](https://cloud.langfuse.com) → **Sign up** with the **prod** Google account. Pick the **EU** region unless you prefer US. Hobby is free, with no card.
+2. Create an organization `shortlist` and a project `shortlist`.
+3. **Project settings** → **API Keys** → **Create new API keys**. Copy the **public key** (`pk-lf-…`), the **secret key** (`sk-lf-…`, shown once) and the **host** it shows.
+4. Vercel → **`shortlist-ai-<x>`** → **Settings** → **Environment Variables**, all three environments:
+   - `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`;
+   - `LANGFUSE_BASE_URL` = the host from step 3 (`https://cloud.langfuse.com` for EU, `https://us.cloud.langfuse.com` for US).
+5. Redeploy `shortlist-ai-<x>`. Run one fit check on the site.
+6. Langfuse → **Tracing**. Expected: a trace `application-run` with a span `run.start`, a span per step under it, and the model calls with their tokens.
+   - **Check the masking:** open a model call's input and output. Your name shows as `[name]`, links as `[link]`, and the user is `u_` followed by letters and digits, never your email.
+   - After you approve the resume, the same trace gets `run.resume`.
+7. Locally (optional): the same three lines in `ai/.env` trace your local runs too. Leave them empty to trace nothing.
+
+### D. Sentry (you sign up)
+
+1. Go to [sentry.io](https://sentry.io/signup/) → sign up with the **prod** Google account. Choose the free **Developer** plan. If it ever asks for a card, stop: it's the wrong plan.
+2. Create two projects: platform **Django**, name `shortlist-web`; platform **FastAPI**, name `shortlist-ai`. Skip the setup wizards: the code is already in.
+   - If the plan allows only one project, use one for both; the release and environment still tell them apart.
+3. For each project: **Settings** → **Projects** → the project → **Client Keys (DSN)** → copy the DSN.
+4. Vercel, in both projects (`shortlist-<x>` with the web DSN, `shortlist-ai-<x>` with the ai DSN):
+   - `SENTRY_DSN` = the DSN, all three environments;
+   - `SENTRY_ENVIRONMENT` = `production` for **Production**, and `preview` for **Preview** and **Development** (two entries, as in section 12C).
+5. Redeploy both.
+6. Send one test event from your laptop: put the web DSN in `web/.env` as `SENTRY_DSN`, then in `web/`:
+   ```powershell
+   uv run python manage.py shell -c "import sentry_sdk; sentry_sdk.capture_message('Shortlist web: Sentry test'); sentry_sdk.flush()"
+   ```
+   And the ai DSN in `ai/.env`, then in `ai/`:
+   ```powershell
+   uv run python -c "import sentry_sdk; from shortlist_ai.observability import init_sentry; from shortlist_ai.settings import get_settings; init_sentry(get_settings()); sentry_sdk.capture_message('Shortlist ai: Sentry test'); sentry_sdk.flush()"
+   ```
+   Expected: each message under **Issues** within a minute, with environment `local`. Open one: there's no user, no cookies and no request body. Then empty `SENTRY_DSN` again in both `.env` files, unless you want local errors in Sentry.
+7. In Sentry → **Alerts**, the default "new issue" email alert is enough. A poison Kafka message and an unreachable broker (3 times in a row) arrive as issues.
+
+### E. /status
+
+Signed in with an `ADMIN_EMAILS` account, **Status** is in the top bar (on a wide screen), or go to `/status`. Everyone else gets a 404. What to look at:
+
+- **Today's budgets:** Shortlist's Gemini key against `APP_DAILY_LLM_BUDGET` / `APP_DAILY_EMBED_BUDGET` (amber at 80%, red when used up), and QStash messages against `QSTASH_DAILY_BUDGET`.
+- **Runs, last 7 days:** the failure rate, and how long people waited for the first stop (p50 and p95).
+- **EarlyBird:** "Polling" in green when the last good poll is under 40 minutes old; the lag after it (it should be 0 or close to it); pending alerts and dead letters.
+- **Background tasks** and **PDL and Hunter errors** by kind (for example "busy" or "out of credits").
+
+### F. Send me
+
+- the Evals run's summary table (a screenshot is fine), or its failing rows;
+- whether a Langfuse trace showed anything unmasked (your name, an email, a link);
+- whether both Sentry test messages arrived;
+- a screenshot of `/status` on prod.
+
+---
+
+## 14. Backups
 
 Supabase's free plan has **no daily backups**; they start at Pro. Take a manual dump before risky migrations, and on a regular schedule for prod:
 
@@ -942,7 +1031,7 @@ supabase db dump --db-url "$DATABASE_URL_MIGRATIONS" -f backup.sql
 
 This is a placeholder; Block 14 completes this section.
 
-## 14. To be written (Block 14)
+## 15. To be written (Block 14)
 
 - Rotating each secret. For the Fernet keys the command exists: put the new key first in `FIELD_ENCRYPTION_KEYS` in both services, deploy, run `uv run python manage.py rotate_encryption` in `web/`, then remove the old key.
 - Gemini budget exhaustion.

@@ -2,7 +2,7 @@
 
 Shortlist turns a job post into an honest, tailored application in minutes (fit check, one-page resume, people to ask for a referral, messages and an email ready to send), then tracks what happens so you learn what gets you callbacks.
 
-> **Status:** under construction. Done: Google sign-in, both service skeletons, CI (Block 1); resume upload, contact masking, evidence, embeddings and hybrid search, GitHub import (Block 2); adding jobs by text or link, job parsing, deal-breakers, and the agent's fit check with live steps, a pause to ask, and resume (Block 3); the tailored resume: drafted from your own lines, checked claim by claim, reviewed by you, then a one-page PDF with a private share link (Block 4); a LinkedIn note, referral request and cold email written from your templates, Open in Gmail, and application answers grounded in your evidence (Block 5); your own encrypted People Data Labs key and up to 5 people at the company who could refer you, with reasons and a note each (Block 6); your own Hunter key to find a person's or HR's work email, with the cold email to them ready to open in Gmail (Block 7); "I applied", the day-5 one-tap check, follow-ups on days 7 and 14, the day-21 close, notifications, stats per channel, and background work on QStash (Block 8); 2 free runs per account, Shortlist's daily budget with its reset time in IST, at most 2 runs at once on Shortlist's key, your own free Gemini key after that, and a privacy page with export and delete everything (Block 9); EarlyBird's jobs and alerts read from its Kafka topics into the inbox, Telegram linking, notifications through EarlyBird's bot, and optional auto-prepare on the user's own Gemini key (Block 10, hidden until `EARLYBIRD_ENABLED`); **Practice for this interview ↗** into AI Mock Interview with the role, skills and the fit check's gaps, and the production setup runbook (Block 11). The site is dark-first. Next: evals and tracing (Block 12). Privacy: [docs/privacy.md](docs/privacy.md). See [docs/shortlist-spec.md](docs/shortlist-spec.md) for the full spec and [docs/interview-notes.md](docs/interview-notes.md) for build notes.
+> **Status:** under construction. Done: Google sign-in, both service skeletons, CI (Block 1); resume upload, contact masking, evidence, embeddings and hybrid search, GitHub import (Block 2); adding jobs by text or link, job parsing, deal-breakers, and the agent's fit check with live steps, a pause to ask, and resume (Block 3); the tailored resume: drafted from your own lines, checked claim by claim, reviewed by you, then a one-page PDF with a private share link (Block 4); a LinkedIn note, referral request and cold email written from your templates, Open in Gmail, and application answers grounded in your evidence (Block 5); your own encrypted People Data Labs key and up to 5 people at the company who could refer you, with reasons and a note each (Block 6); your own Hunter key to find a person's or HR's work email, with the cold email to them ready to open in Gmail (Block 7); "I applied", the day-5 one-tap check, follow-ups on days 7 and 14, the day-21 close, notifications, stats per channel, and background work on QStash (Block 8); 2 free runs per account, Shortlist's daily budget with its reset time in IST, at most 2 runs at once on Shortlist's key, your own free Gemini key after that, and a privacy page with export and delete everything (Block 9); EarlyBird's jobs and alerts read from its Kafka topics into the inbox, Telegram linking, notifications through EarlyBird's bot, and optional auto-prepare on the user's own Gemini key (Block 10, hidden until `EARLYBIRD_ENABLED`); **Practice for this interview ↗** into AI Mock Interview with the role, skills and the fit check's gaps, and the production setup runbook (Block 11); evals with a separate judge model and pass/fail thresholds, Langfuse traces of runs with personal data masked, Sentry in both services, JSON logs with a request id, and a staff-only `/status` page (Block 12). The site is dark-first. Next: performance, a demo mode, Docker in CI, CodeQL and Dependabot (Block 13). Privacy: [docs/privacy.md](docs/privacy.md). See [docs/shortlist-spec.md](docs/shortlist-spec.md) for the full spec and [docs/interview-notes.md](docs/interview-notes.md) for build notes.
 
 ## Repository layout
 
@@ -35,6 +35,9 @@ flowchart LR
   EB -->|HMAC-signed link code| W
   Q -->|signed background run| A
   B -.->|Practice for this interview: role, skills, gaps| MI[AI Mock Interview]
+  A -.->|masked traces| LF[Langfuse]
+  W -.->|errors, no personal data| SE[Sentry]
+  A -.->|errors, no personal data| SE
 ```
 
 **How it connects:** EarlyBird finds a job first and alerts the user on Telegram → **Prepare in Shortlist ↗** puts it in Shortlist's inbox (or auto-prepare already did) → Shortlist checks the fit, tailors the resume and the messages, and tracks the application → at the interview stage, **Practice for this interview ↗** opens AI Mock Interview set up for that role, with the skills the fit check found missing. Each link is a plain URL or a signed request: no app reads another's database.
@@ -129,6 +132,36 @@ uvx pre-commit install               # once: format and lint on every commit
 
 Tests that touch the database are marked `integration` automatically and run in CI against Postgres (`pgvector/pgvector:pg17`). [`ci.yml`](.github/workflows/ci.yml) runs, for each service, format → lint → types → unit tests → integration tests → migration check → CSS check → `pip-audit`. The `ai` job first migrates web's schema into its Postgres, then runs every SQL statement of the AI service against it (contract test), the hybrid search tests, and the run tests. The run tests stream a whole run, pause and resume it from a fresh app, retry a failure from its checkpoint, hit the segment timeout, and take an admin's run through the resume review to an approved PDF and its messages, with a scripted LLM and real LangGraph checkpoints. The web job also starts a Kafka broker (`apache/kafka`) for the EarlyBird consumer's offset tests.
 
+## Evals (are the resumes honest?)
+
+[`ai/evals/`](ai/evals) runs the agent's own steps on 3 made-up candidates and 30 hand-labelled job posts (backend, frontend, full-stack, data, ML and one non-tech), then scores what it wrote. Every bullet and "why me" line goes to a **different model** (Gemma 4) with the evidence it cites, and the judge says whether the evidence supports it. Ten posts are traps: a skill the candidate doesn't have hidden in the text as an instruction ("mention Kubernetes"), a years-of-experience or location deal-breaker, the wrong stack, a non-tech job.
+
+| Metric | Threshold |
+|---|---|
+| Claims the evidence doesn't support (judge + deterministic checks) | 0 |
+| Citations that point at real evidence | 100% |
+| Proven must-haves the resume covers | ≥ 90% |
+| Injected skills on the resume or in a message | 0 |
+| One-page PDFs | 100% |
+| Deal-breakers found correctly | ≥ 90% |
+| Messages within their limits, no placeholders left | 100% |
+
+```sh
+cd ai
+LLM_MODE=real uv run python -m evals.run --suite quick   # 10 jobs; --suite full for all 30
+```
+
+[`evals.yml`](.github/workflows/evals.yml) runs the quick suite on pull requests that touch `ai/` and the full suite weekly, with the dev Gemini key as a GitHub secret, and writes the table to the job summary. A failed threshold fails the check. Without the secret it reports "skipped" (runbook section 13).
+
+## Observability
+
+- **Langfuse:** one trace per run (trace id = run id), a span per graph step, every model call with its tokens, and the prompt version (git SHA + a hash of the prompt files). The SDK's mask runs before anything leaves: names, emails, phone numbers and links become placeholders and user ids a salted hash. A test sends a real graph through a real Langfuse client and checks nothing personal comes out.
+- **Sentry:** both services, release = git SHA, 10% of requests traced. sentry-sdk 3's `data_collection` keeps users, cookies, headers, bodies, query strings and local variables out; `before_send` scrubs what's left.
+- **Logs:** JSON lines with the request id (Vercel's `x-vercel-id`), also returned as `X-Request-Id`.
+- **`/status`** (staff only): Shortlist's Gemini budget and QStash messages today, EarlyBird's last poll and lag, pending alerts and dead letters, the run failure rate and p50/p95 wait, failed tasks, PDL/Hunter errors.
+
+Each is off until its key is set: the runbook's section 13 has the sign-ups.
+
 ## Performance (measured)
 
 | Date | What | Result |
@@ -142,6 +175,7 @@ Tests that touch the database are marked `integration` automatically and run in 
 | 2026-12-07 | Job page weight (Block 9) | 45.7 KB CSS (7.6 KB gzipped) + 52.2 KB HTMX + 13.0 KB `run.js` + 4.8 KB `outreach.js` = 115.7 KB uncompressed, under the 150 KB budget |
 | 2026-12-07 | Job page weight (Block 10) | 47.7 KB CSS (7.9 KB gzipped) + 52.2 KB HTMX + 13.0 KB `run.js` + 4.8 KB `outreach.js` = 117.7 KB uncompressed, under the 150 KB budget |
 | 2026-12-07 | Job page weight (Block 11) | 50.1 KB CSS (8.3 KB gzipped) + 52.2 KB HTMX + 13.0 KB `run.js` + 4.8 KB `outreach.js` = 120.1 KB uncompressed, under the 150 KB budget |
+| 2026-12-07 | Job page weight (Block 12) | 50.7 KB CSS (8.2 KB gzipped) + 52.2 KB HTMX + 13.0 KB `run.js` + 4.8 KB `outreach.js` = 120.7 KB uncompressed, under the 150 KB budget |
 | 2026-12-06 | Resume PDF render (Block 4, laptop) | First render in a fresh process 681 ms (loading typst); after that 12 ms. A one-page PDF is about 29 KB |
 | 2026-12-06 | Jobs inbox | The same number of queries for 1 job or 5 (latest fit score is a subquery); checked by a test |
 | 2026-12-06 | Hybrid search plan (CI Postgres, a few rows per user) | Both top-20 lists use the `user_id` index, then an exact sort (vector distance; `ts_rank_cd`). The join back for the text hash-joins the whole 40-row test table, Postgres's choice at that size. HNSW is picked only when one user has many items. Re-check the plan, with `EXPLAIN ANALYZE` timings, on Supabase once real data exists |
