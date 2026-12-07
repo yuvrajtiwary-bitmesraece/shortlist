@@ -14,7 +14,7 @@
 
   <section class="card space-y-4" aria-labelledby="about-you">
     <h2 id="about-you" class="text-lg font-semibold">About you</h2>
-    <div class="grid gap-4 sm:grid-cols-2">
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
       {% include "profiles/_field.html" with field=profile_form.full_name %}
       {% include "profiles/_field.html" with field=profile_form.contact_email %}
       {% include "profiles/_field.html" with field=profile_form.phone %}

@@ -22,6 +22,11 @@
   ::selection {
     background: rgb(129 140 248 / 0.35);
   }
+  /* A fieldset is never narrower than its widest unbreakable content by default, so
+     one long link pushed a whole profile entry past a phone's screen (2026-12-08). */
+  fieldset {
+    min-width: 0;
+  }
   input[type="checkbox"],
   input[type="radio"] {
     accent-color: var(--color-indigo-400);
@@ -71,6 +76,8 @@
   .field,
   .message-text {
     @apply mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/30 focus:outline-none;
+    /* A long link (a Colab URL) wraps anywhere instead of setting the box's width. */
+    overflow-wrap: anywhere;
   }
   /* No drag handle on any text box: dragging it could squeeze a box down to nothing. */
   textarea {
