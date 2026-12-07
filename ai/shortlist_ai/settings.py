@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     gemini_model_main: str = "gemini-3.5-flash-lite"
     gemini_model_fallback: str = "gemini-3.1-flash-lite"
+    # Tried when the two above are overloaded: each model has its own capacity and its own
+    # free limits (AI Studio, 2026-12-07: 5 requests a minute, 20 a day each). Each must
+    # take thinking_level "minimal". Env: a JSON list; [] turns them off.
+    gemini_models_spare: list[str] = ["gemini-3.6-flash", "gemini-3-flash-preview"]
     gemini_model_judge: str = "gemma-4-31b-it"
     gemini_embed_model: str = "gemini-embedding-2"
     embed_dim: int = 768

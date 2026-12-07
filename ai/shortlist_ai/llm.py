@@ -78,11 +78,17 @@ class ModelRouter:
             return self._settings.gemini_model_judge
         return self._settings.gemini_model_main
 
-    def fallback_for(self, task: Task) -> str | None:
-        """Used after rate limits on the main model. The judge has no fallback."""
+    def models_for(self, task: Task) -> list[str]:
+        """In the order they're tried: the main model, the fallback, then the spares.
+        The judge has no fallback."""
         if task == "eval_judge":
-            return None
-        return self._settings.gemini_model_fallback
+            return [self._settings.gemini_model_judge]
+        chain = [
+            self._settings.gemini_model_main,
+            self._settings.gemini_model_fallback,
+            *self._settings.gemini_models_spare,
+        ]
+        return list(dict.fromkeys(model for model in chain if model))
 
 
 @dataclass(frozen=True)
@@ -206,18 +212,23 @@ class RetryingLLM:
     async def structured[M: BaseModel](
         self, task: Task, schema: type[M], system: str, user: str, *, max_output_tokens: int
     ) -> Generation[M]:
-        """Rate limits: wait out a short retry delay once per model, else drop that model.
-        Refusals: drop that model. Overloaded or timed out: alternate between the models
-        (their capacity is separate) with growing pauses until the budget runs out."""
-        models = [self._router.model_for(task)]
-        fallback = self._router.fallback_for(task)
-        if fallback and fallback not in models:
-            models.append(fallback)
+        """Each model has its own capacity and its own free limits, so:
+        - overloaded or timed out: the next model; once every model has had a try, a
+          pause (1, 2, 4, 8, 8 … s) and another round, until the budget runs out;
+        - rate limited: wait out a short retry delay once per model, else drop that model;
+        - refused, or an answer that doesn't fit the schema: drop that model.
+        Only the main and fallback models' rate limits make the call "busy": a spare's
+        small daily limit running out says nothing about the user's quota."""
+        models = self._router.models_for(task)
+        primary = set(models[:2])
         backoff = Backoff(self._budget_s)
         waited: set[str] = set()
-        rate_limited = overloaded = False
-        turn = 0
+        rate_limited = overloaded = bad_output = False
+        turn = tried = attempts = 0
         while models:
+            if attempts and backoff.remaining() < MIN_ATTEMPT_S:
+                break  # no room left for another attempt
+            attempts += 1
             model = models[turn % len(models)]
             try:
                 return await asyncio.wait_for(
@@ -225,7 +236,7 @@ class RetryingLLM:
                     timeout=max(backoff.remaining(), MIN_ATTEMPT_S),
                 )
             except RateLimitHit as hit:
-                rate_limited = True
+                rate_limited = rate_limited or model in primary
                 wait = hit.retry_after_s
                 logger.info("llm rate limited task=%s model=%s retry_after=%s", task, model, wait)
                 if (
@@ -241,18 +252,26 @@ class RetryingLLM:
                 overloaded = True
                 reason = str(exc) or "no answer in time"
                 logger.info("llm transient error task=%s model=%s: %s", task, model, reason)
-                if not await backoff.wait():
-                    break
                 turn += 1
+                tried += 1
+                if tried >= len(models):  # every model has had a try since the last pause
+                    tried = 0
+                    if not await backoff.wait():
+                        break
             except RequestRefused as exc:
                 logger.warning("llm request refused task=%s model=%s %s", task, model, exc)
                 models.remove(model)  # the same model would refuse again
+            except LLMBadOutput:
+                bad_output = True
+                models.remove(model)  # another model may answer in the schema
         if rate_limited:
             raise LLMRateLimited()
         if overloaded:
             logger.warning("llm gave up task=%s after %.0f s of overloaded answers", task,
                            self._budget_s - backoff.remaining())  # fmt: skip
             raise LLMOverloaded()
+        if bad_output:
+            raise LLMBadOutput()
         raise LLMError()
 
 
