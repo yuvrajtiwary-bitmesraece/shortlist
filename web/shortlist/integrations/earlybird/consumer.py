@@ -120,9 +120,9 @@ def _release() -> None:
     ConsumerState.objects.filter(name=ConsumerState.NAME).update(lease_until=None)
 
 
-def _succeeded(now: datetime) -> None:
+def _succeeded(now: datetime, lag: int | None = None) -> None:
     ConsumerState.objects.filter(name=ConsumerState.NAME).update(
-        failures=0, last_ok_at=now, last_error="", alerted_at=None
+        failures=0, last_ok_at=now, lag=lag, last_error="", alerted_at=None
     )
 
 
@@ -182,7 +182,8 @@ def _read(
     arrived: list[Applied],
     poll_s: float,
     max_messages: int,
-) -> None:
+) -> int | None:
+    """Reads and applies what arrived; returns the lag left after the commit."""
     from confluent_kafka import KafkaError, KafkaException, TopicPartition
 
     try:
@@ -203,6 +204,7 @@ def _read(
                 starts[(tp.topic, tp.partition)] = high
         client.assign(positions)
 
+    read_all = False
     try:
         try:
             metadata = consumer.list_topics(timeout=CONNECT_TIMEOUT_S)
@@ -233,9 +235,31 @@ def _read(
                 arrived.append(applied)
             consumer.store_offsets(message=message)
             stored.add((message.topic(), message.partition()))
+        read_all = True
     finally:
         _commit(consumer, starts, stored, KafkaException, TopicPartition)
+        lag = _lag(consumer) if read_all else None
         consumer.close()
+    return lag
+
+
+def _lag(consumer: Any) -> int | None:
+    """Messages still waiting after this tick: each assigned partition's end minus the
+    group's committed offset, added up. Best effort, for /status: None if the broker
+    doesn't say."""
+    try:
+        assigned = consumer.assignment()
+        if not assigned:
+            return None
+        total = 0
+        for tp in consumer.committed(assigned, timeout=CONNECT_TIMEOUT_S):
+            _, high = consumer.get_watermark_offsets(tp, timeout=CONNECT_TIMEOUT_S, cached=False)
+            if tp.offset >= 0 and high >= 0:
+                total += max(0, high - tp.offset)
+        return total
+    except Exception as exc:
+        logger.warning("earlybird lag unknown error=%s", type(exc).__name__)
+        return None
 
 
 def _commit(
@@ -276,12 +300,12 @@ def tick(
     arrived: list[Applied] = []
     try:
         try:
-            _read(factory or _real_consumer, counts, arrived, poll_s, max_messages)
+            lag = _read(factory or _real_consumer, counts, arrived, poll_s, max_messages)
         except KafkaUnreachable as exc:
             counts["unreachable"] += 1
             _failed(exc.reason, timezone.now())
         else:
-            _succeeded(timezone.now())
+            _succeeded(timezone.now(), lag)
         pending, more = mapping.retry_pending(timezone.now())
         counts.update(pending)
         arrived.extend(more)

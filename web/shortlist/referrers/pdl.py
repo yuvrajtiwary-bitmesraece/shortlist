@@ -21,6 +21,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from shortlist.ops import provider_errors
+
 logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.peopledatalabs.com/v5"
@@ -83,6 +85,22 @@ def _int_header(response: httpx.Response, name: str) -> int | None:
 
 
 def _send(
+    method: str,
+    path: str,
+    key: str,
+    *,
+    params: dict[str, str] | None = None,
+    payload: dict[str, Any] | None = None,
+) -> Reply:
+    """One call; a failure is counted for /status (its kind only)."""
+    try:
+        return _call(method, path, key, params=params, payload=payload)
+    except PDLError as exc:
+        provider_errors.record("pdl", exc.kind)
+        raise
+
+
+def _call(
     method: str,
     path: str,
     key: str,

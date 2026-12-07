@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from shortlist.accounts.models import User
 from shortlist.integrations.earlybird import consumer
-from shortlist.integrations.earlybird.models import DeadLetter, EarlyBirdLink
+from shortlist.integrations.earlybird.models import ConsumerState, DeadLetter, EarlyBirdLink
 from shortlist.jobs.models import Job, UserJob
 
 BOOTSTRAP = os.environ.get("KAFKA_TEST_BOOTSTRAP", "")
@@ -90,6 +90,7 @@ def test_events_from_a_real_broker_are_applied_once(prefix: str) -> None:
     # The offsets were committed: nothing comes back.
     again = consumer.tick(poll_s=8)
     assert "messages" not in again
+    assert ConsumerState.objects.get().lag == 0  # /status: nothing left waiting
 
 
 def test_an_unreachable_broker_is_reported_not_raised(prefix: str) -> None:

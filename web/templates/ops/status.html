@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block head_title %}Status · Shortlist{% endblock head_title %}
+{% block content %}
+<div class="flex flex-wrap items-end justify-between gap-3">
+  <div>
+    <h1 class="text-2xl font-semibold text-white">Status</h1>
+    <p class="mt-1 text-slate-400">Staff only. Numbers only: no names, emails or job text on this page.</p>
+  </div>
+  <p class="text-xs text-slate-400">{{ now|date:"j M Y, H:i" }} · version <code class="text-slate-300">{{ version }}</code></p>
+</div>
+
+<section class="mt-6" aria-labelledby="budgets-heading">
+  <h2 id="budgets-heading" class="heading">Today's budgets</h2>
+  <div class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    {% for m in meters %}
+      <div class="stat">
+        <div class="flex items-start justify-between gap-2">
+          <p class="text-sm text-slate-400">{{ m.label }}</p>
+          {% if m.limit %}
+            {% if m.tone == "over" %}<span class="pill pill-block">Over</span>
+            {% elif m.tone == "warn" %}<span class="pill pill-warn">Near the limit</span>
+            {% else %}<span class="pill pill-proven">OK</span>{% endif %}
+          {% endif %}
+        </div>
+        <p class="stat-value">{{ m.used }}{% if m.limit %}<span class="text-base font-normal text-slate-400"> / {{ m.limit }}</span>{% endif %}</p>
+        {% if m.limit %}
+          <progress class="sr-only" max="100" value="{{ m.percent }}">{{ m.percent }}%</progress>
+          <svg class="mt-3 h-2 w-full" viewBox="0 0 100 2" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="2" rx="1" class="fill-slate-800"/><rect width="{{ m.percent }}" height="2" rx="1" class="{% if m.tone == 'over' %}fill-red-400{% elif m.tone == 'warn' %}fill-amber-400{% else %}fill-emerald-400{% endif %}"/></svg>
+        {% endif %}
+        {% if m.note %}<p class="mt-2 text-xs text-slate-400">{{ m.note }}</p>{% endif %}
+      </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="mt-8" aria-labelledby="runs-heading">
+  <h2 id="runs-heading" class="heading">Runs, last 7 days</h2>
+  <div class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div class="stat"><p class="text-sm text-slate-400">Started</p><p class="stat-value">{{ runs.started }}</p></div>
+    <div class="stat">
+      <p class="text-sm text-slate-400">Failed</p>
+      <p class="stat-value {% if runs.failure_percent and runs.failure_percent >= 10 %}text-red-300{% endif %}">{% if runs.failure_percent is not None %}{{ runs.failure_percent }}%{% else %}—{% endif %}</p>
+      <p class="text-xs text-slate-400">{{ runs.failed }} of {{ runs.finished }} that stopped</p>
+    </div>
+    <div class="stat"><p class="text-sm text-slate-400">Wait to the first stop, p50</p><p class="stat-value">{{ runs.p50_label }}</p></div>
+    <div class="stat"><p class="text-sm text-slate-400">Wait to the first stop, p95</p><p class="stat-value">{{ runs.p95_label }}</p></div>
+  </div>
+  <p class="mt-2 text-xs text-slate-400">The first stop is the review screen, a deal-breaker question, or the end of the run.</p>
+</section>
+
+<section class="card mt-8" aria-labelledby="eb-heading">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h2 id="eb-heading" class="heading">EarlyBird (Kafka)</h2>
+    {% if not kafka.enabled %}<span class="pill pill-info">Off</span>
+    {% elif kafka.stale or kafka.failures %}<span class="pill pill-warn">Needs a look</span>
+    {% else %}<span class="pill pill-proven">Polling</span>{% endif %}
+  </div>
+  {% if kafka.enabled %}
+    <dl class="mt-4 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+      <div><dt class="text-slate-400">Last good poll</dt><dd class="mt-0.5 text-slate-100">{% if kafka.last_ok_at %}{{ kafka.last_ok_at|timesince:now }} ago{% else %}Never{% endif %}</dd></div>
+      <div><dt class="text-slate-400">Lag after it</dt><dd class="mt-0.5 tabular-nums text-slate-100">{% if kafka.lag is not None %}{{ kafka.lag }} message{{ kafka.lag|pluralize }}{% else %}Unknown{% endif %}</dd></div>
+      <div><dt class="text-slate-400">Failures in a row</dt><dd class="mt-0.5 tabular-nums {% if kafka.failures %}text-amber-300{% else %}text-slate-100{% endif %}">{{ kafka.failures }}</dd></div>
+      <div><dt class="text-slate-400">Pending alerts</dt><dd class="mt-0.5 tabular-nums text-slate-100">{{ kafka.pending_alerts }}{% if kafka.oldest_pending %} <span class="text-slate-400">(oldest {{ kafka.oldest_pending|timesince:now }})</span>{% endif %}</dd></div>
+      <div><dt class="text-slate-400">Dead letters</dt><dd class="mt-0.5 tabular-nums text-slate-100">{{ kafka.dead_letters }} <span class="text-slate-400">({{ kafka.dead_letters_24h }} in 24 h)</span></dd></div>
+    </dl>
+    {% if kafka.last_error %}<p class="mt-3 text-sm text-amber-300">Last error: {{ kafka.last_error }}</p>{% endif %}
+  {% else %}
+    <p class="mt-2 text-sm text-slate-400">The consumer is off: EARLYBIRD_ENABLED or KAFKA_BOOTSTRAP_SERVERS isn't set.</p>
+  {% endif %}
+  {% if kafka.recent_dead_letters %}
+    <table class="mt-4 w-full text-sm">
+      <caption class="sr-only">Newest dead letters</caption>
+      <thead class="text-left text-slate-400"><tr><th scope="col" class="pb-2 font-medium">Topic</th><th scope="col" class="pb-2 font-medium">Where</th><th scope="col" class="pb-2 font-medium">Why</th><th scope="col" class="pb-2 text-right font-medium">When</th></tr></thead>
+      <tbody class="divide-y divide-slate-800">
+        {% for d in kafka.recent_dead_letters %}
+          <tr><td class="py-2 font-mono text-xs text-slate-300">{{ d.topic }}</td><td class="py-2 tabular-nums">{{ d.partition }}@{{ d.offset }}</td><td class="py-2 text-slate-300">{{ d.error|truncatechars:90 }}</td><td class="py-2 text-right text-slate-400">{{ d.created_at|timesince:now }} ago</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+</section>
+
+<div class="mt-8 grid gap-6 lg:grid-cols-2">
+  <section class="card" aria-labelledby="tasks-heading">
+    <h2 id="tasks-heading" class="heading">Background tasks</h2>
+    <dl class="mt-4 grid grid-cols-2 gap-3 text-sm">
+      <div><dt class="text-slate-400">Failed in 24 h</dt><dd class="mt-0.5 text-2xl font-semibold tabular-nums {% if tasks.failed_24h %}text-red-300{% else %}text-white{% endif %}">{{ tasks.failed_24h }}</dd></div>
+      <div><dt class="text-slate-400">Waiting over an hour</dt><dd class="mt-0.5 text-2xl font-semibold tabular-nums {% if tasks.stuck %}text-amber-300{% else %}text-white{% endif %}">{{ tasks.stuck }}</dd></div>
+    </dl>
+    {% if tasks.failed_by_task %}
+      <ul class="mt-4 space-y-1 text-sm">
+        {% for t in tasks.failed_by_task %}<li class="flex justify-between gap-3"><code class="text-slate-300">{{ t.task }}</code><span class="tabular-nums text-slate-400">{{ t.n }}</span></li>{% endfor %}
+      </ul>
+    {% endif %}
+  </section>
+
+  <section class="card" aria-labelledby="providers-heading">
+    <h2 id="providers-heading" class="heading">PDL and Hunter errors, last 7 days</h2>
+    {% if provider_errors %}
+      <table class="mt-4 w-full text-sm">
+        <thead class="text-left text-slate-400"><tr><th scope="col" class="pb-2 font-medium">Provider</th><th scope="col" class="pb-2 font-medium">Kind</th><th scope="col" class="pb-2 text-right font-medium">Count</th></tr></thead>
+        <tbody class="divide-y divide-slate-800">
+          {% for e in provider_errors %}<tr><td class="py-2 text-slate-100">{{ e.provider }}</td><td class="py-2 text-slate-300">{{ e.kind }}</td><td class="py-2 text-right tabular-nums">{{ e.n }}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="mt-2 text-sm text-slate-400">None.</p>
+    {% endif %}
+  </section>
+</div>
+
+<p class="mt-8 text-xs text-slate-400">Run traces are in Langfuse and errors in Sentry, when their keys are set. Health check: <a href="{% url 'healthz' %}" class="link">/healthz</a>.</p>
+{% endblock content %}
