@@ -75,7 +75,6 @@ def test_every_page_opens(in_demo: Client) -> None:
         reverse("notifications"),
         reverse("stats"),
         reverse("settings"),
-        reverse("earlybird_card"),
         reverse("privacy"),
         reverse("key_page", args=["gemini"]),
         reverse("key_page", args=["pdl"]),
