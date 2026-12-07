@@ -1,3 +1,5 @@
+import json
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -118,3 +120,23 @@ def test_extract_bad_output_becomes_502_with_a_plain_message(
     response = client.post("/v1/profile/extract", json={"text": "x"}, headers=service_headers())
     assert response.status_code == 502
     assert response.json()["detail"] == LLMBadOutput.message
+
+
+def test_the_schema_gemini_sees_has_no_list_limits() -> None:
+    """Nested maxItems made Gemini refuse the schema as "too many states for serving"
+    (production, 2026-12-07)."""
+    schema = json.dumps(ProfileExtraction.model_json_schema())
+    assert "maxItems" not in schema
+    assert "minItems" not in schema
+
+
+def test_long_lists_are_cut_after_parsing_not_refused() -> None:
+    extraction = ProfileExtraction.model_validate(
+        {
+            "experiences": [{"org": "Acme", "bullets": [f"b{i}" for i in range(40)]}] * 25,
+            "skills": [f"s{i}" for i in range(200)],
+        }
+    )
+    assert len(extraction.experiences) == 20
+    assert extraction.experiences[0].bullets == [f"b{i}" for i in range(30)]
+    assert len(extraction.skills) == 150
