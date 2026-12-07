@@ -232,6 +232,9 @@ EARLYBIRD_ENABLED = env.bool("EARLYBIRD_ENABLED", default=False)
 EARLYBIRD_BASE_URL = env.str("EARLYBIRD_BASE_URL", default="").rstrip("/")
 EARLYBIRD_SHARED_SECRET = env.str("EARLYBIRD_SHARED_SECRET", default="")
 EARLYBIRD_BOT_USERNAME = env.str("EARLYBIRD_BOT_USERNAME", default="").lstrip("@")
+
+# AI Mock Interview handoff (spec 3.15): the button is hidden while this is empty.
+PREP_LINK_TEMPLATE = env.str("PREP_LINK_TEMPLATE", default="")
 # The same names and meanings as EarlyBird's own (its KafkaClients): SSL with PEM text
 # (Aiven's default), SASL_SSL, or PLAINTEXT for a test broker.
 KAFKA_BOOTSTRAP_SERVERS = env.str("KAFKA_BOOTSTRAP_SERVERS", default="")

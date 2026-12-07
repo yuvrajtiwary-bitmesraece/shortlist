@@ -32,7 +32,7 @@ from shortlist.runs import trials
 from shortlist.runs.models import FitReport, Run
 from shortlist.tracker.views import card_context as tracker_card_context
 
-from . import services
+from . import prep, services
 from .forms import JobForm
 from .models import UserJob
 
@@ -122,6 +122,8 @@ def detail(request: HttpRequest, job_id: UUID) -> HttpResponse:
     if run and run.status == Run.Status.AWAITING_INPUT:
         asked = [e for e in events if e.type == "awaiting_input"]
         question = asked[-1].data if asked else None
+    track = tracker_card_context(user, user_job.job)
+    interview = bool(track["application"]) and track["application"].status == "interview"
     context = {
         "user_job": user_job,
         "job": user_job.job,
@@ -140,7 +142,8 @@ def detail(request: HttpRequest, job_id: UUID) -> HttpResponse:
         **messages_context(user, job_id),
         **referrers_card_context(user, user_job.job),
         "hr": hr_context(user, user_job.job),
-        "track": tracker_card_context(user, user_job.job),
+        "track": track,
+        **prep.context(user_job.job, user.pk, interview=interview),
     }
     # The messages a run writes need a brief: fill in the default if it's still empty.
     brief.ensure(user, get_profile(user))

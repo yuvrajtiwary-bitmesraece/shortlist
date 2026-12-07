@@ -31,7 +31,7 @@
 
   {% if p.linkedin_url or card.note or card.referral %}
   <div class="mt-3 flex flex-wrap gap-2">
-    {% if p.linkedin_url %}<a href="{{ p.linkedin_url }}" class="btn btn-primary" target="_blank" rel="noopener noreferrer">Open LinkedIn ↗</a>{% endif %}
+    {% if p.linkedin_url %}<a href="{{ p.linkedin_url }}" class="btn btn-primary" target="_blank" rel="noopener noreferrer">Open LinkedIn ↗&#xFE0E;</a>{% endif %}
     {% if card.note and p.status != "accepted" %}<button type="button" class="btn btn-secondary" data-copy="note-{{ p.id }}">Copy note</button>{% endif %}
     {% if card.referral and p.status == "accepted" %}<button type="button" class="btn btn-secondary" data-copy="referral-{{ p.id }}">Copy referral request</button>{% endif %}
   </div>
