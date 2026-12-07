@@ -34,6 +34,11 @@ updates:
       day: monday
       time: "06:00"
       timezone: Asia/Kolkata
+    ignore:
+      # Python stays on 3.13, the version both Vercel projects run (spec 2). A newer
+      # python image would test something production doesn't run.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: docker
     directory: /ai
@@ -42,6 +47,11 @@ updates:
       day: monday
       time: "06:00"
       timezone: Asia/Kolkata
+    ignore:
+      # Python stays on 3.13, the version both Vercel projects run (spec 2). A newer
+      # python image would test something production doesn't run.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: github-actions
     directory: /
