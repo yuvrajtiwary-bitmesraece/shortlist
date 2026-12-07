@@ -14,9 +14,12 @@ import re
 from typing import Any, Literal, Protocol
 
 from ..llm import (
+    Backoff,
     LLMError,
     LLMKeyInvalid,
+    LLMOverloaded,
     LLMRateLimited,
+    TransientError,
     google_reason,
     key_rejected,
     retry_delay_seconds,
@@ -70,6 +73,7 @@ class GeminiEmbedder:
         self._dim = settings.embed_dim
         self._api_key = api_key
         self._timeout_ms = settings.llm_call_timeout_s * 1000
+        self._budget_s = settings.llm_retry_budget_s
 
     async def _embed_batch(self, client: Any, texts: list[str], kind: Kind) -> list[list[float]]:
         from google.genai import errors, types
@@ -89,6 +93,8 @@ class GeminiEmbedder:
                 raise LLMKeyInvalid() from exc
             logger.warning("embed request refused model=%s %s", self.model, google_reason(exc))
             raise LLMError() from exc
+        except errors.ServerError as exc:  # 5xx, such as "model is overloaded"
+            raise TransientError(google_reason(exc)) from exc
         vectors = [list(e.values or []) for e in response.embeddings or []]
         if len(vectors) != len(texts) or any(len(v) != self._dim for v in vectors):
             # Guards the "one aggregated vector" trap and dimension mistakes.
@@ -102,11 +108,19 @@ class GeminiEmbedder:
         client = genai.Client(
             api_key=self._api_key, http_options=types.HttpOptions(timeout=self._timeout_ms)
         )
+        backoff = Backoff(self._budget_s)  # shared by every batch of this call
         try:
             vectors: list[list[float]] = []
             for start in range(0, len(texts), BATCH_SIZE):
                 batch = texts[start : start + BATCH_SIZE]
-                vectors += await self._embed_batch(client, batch, kind)
+                while True:
+                    try:
+                        vectors += await self._embed_batch(client, batch, kind)
+                        break
+                    except TransientError as exc:
+                        logger.info("embed transient error model=%s: %s", self.model, exc)
+                        if not await backoff.wait():
+                            raise LLMOverloaded() from exc
             return vectors
         finally:
             await client.aio.aclose()

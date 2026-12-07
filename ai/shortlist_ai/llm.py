@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass
 from importlib.resources import files
 from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
@@ -37,7 +38,32 @@ Task = Literal[
 ]
 
 MAX_RETRY_WAIT_S = 10.0  # longer waits (daily quota) go straight to the fallback model
+# Google answers "model is overloaded" (503) in bursts that usually pass in seconds:
+# retry with pauses of 1, 2, 4, 8, 8 … seconds, alternating models, while the call's
+# budget leaves room for another attempt.
 TRANSIENT_WAIT_S = 1.0
+MAX_TRANSIENT_WAIT_S = 8.0
+MIN_ATTEMPT_S = 8.0
+_now = time.monotonic  # tests replace it with a clock their fake sleep moves on
+
+
+class Backoff:
+    """Pauses between attempts after overloaded or timed-out answers, within a budget."""
+
+    def __init__(self, budget_s: float) -> None:
+        self.deadline = _now() + budget_s
+        self._pause = TRANSIENT_WAIT_S
+
+    def remaining(self) -> float:
+        return self.deadline - _now()
+
+    async def wait(self) -> bool:
+        """Pause before the next attempt; False when the budget has no room for one."""
+        if self.remaining() - self._pause < MIN_ATTEMPT_S:
+            return False
+        await asyncio.sleep(self._pause)
+        self._pause = min(self._pause * 2, MAX_TRANSIENT_WAIT_S)
+        return True
 
 
 class ModelRouter:
@@ -78,6 +104,15 @@ class LLMError(Exception):
 
 class LLMRateLimited(LLMError):
     message = "Our AI is busy right now. Please try again in a few minutes."
+
+
+class LLMOverloaded(LLMError):
+    """Google kept answering "overloaded" (503) or timing out for the whole budget."""
+
+    message = (
+        "Google's Gemini is overloaded right now and didn't answer, even after 40 seconds "
+        "of retries. It isn't a quota problem. Please try again in a few minutes."
+    )
 
 
 class LLMKeyInvalid(LLMError):
@@ -159,8 +194,9 @@ class RetryingLLM:
     """The retry and fallback policy, independent of any SDK. Subclasses implement
     `_call_once` and translate their SDK's errors into RateLimitHit / TransientError."""
 
-    def __init__(self, router: ModelRouter) -> None:
+    def __init__(self, router: ModelRouter, budget_s: float = 45.0) -> None:
         self._router = router
+        self._budget_s = budget_s  # web waits 55 s for its synchronous calls
 
     async def _call_once[M: BaseModel](
         self, model: str, schema: type[M], system: str, user: str, max_output_tokens: int
@@ -170,36 +206,53 @@ class RetryingLLM:
     async def structured[M: BaseModel](
         self, task: Task, schema: type[M], system: str, user: str, *, max_output_tokens: int
     ) -> Generation[M]:
+        """Rate limits: wait out a short retry delay once per model, else drop that model.
+        Refusals: drop that model. Overloaded or timed out: alternate between the models
+        (their capacity is separate) with growing pauses until the budget runs out."""
         models = [self._router.model_for(task)]
         fallback = self._router.fallback_for(task)
         if fallback and fallback not in models:
             models.append(fallback)
-        rate_limited = False
-        for model in models:
-            for attempt in range(2):
-                try:
-                    return await self._call_once(model, schema, system, user, max_output_tokens)
-                except RateLimitHit as hit:
-                    rate_limited = True
-                    wait = hit.retry_after_s
-                    logger.info(
-                        "llm rate limited task=%s model=%s retry_after=%s", task, model, wait
-                    )
-                    if attempt == 0 and wait is not None and wait <= MAX_RETRY_WAIT_S:
-                        await asyncio.sleep(wait)
-                        continue
-                    break  # long or unknown wait: try the fallback model
-                except TransientError as exc:
-                    logger.info("llm transient error task=%s model=%s: %s", task, model, exc)
-                    if attempt == 0:
-                        await asyncio.sleep(TRANSIENT_WAIT_S)
-                        continue
+        backoff = Backoff(self._budget_s)
+        waited: set[str] = set()
+        rate_limited = overloaded = False
+        turn = 0
+        while models:
+            model = models[turn % len(models)]
+            try:
+                return await asyncio.wait_for(
+                    self._call_once(model, schema, system, user, max_output_tokens),
+                    timeout=max(backoff.remaining(), MIN_ATTEMPT_S),
+                )
+            except RateLimitHit as hit:
+                rate_limited = True
+                wait = hit.retry_after_s
+                logger.info("llm rate limited task=%s model=%s retry_after=%s", task, model, wait)
+                if (
+                    model not in waited
+                    and wait is not None
+                    and wait <= min(MAX_RETRY_WAIT_S, backoff.remaining() - MIN_ATTEMPT_S)
+                ):
+                    waited.add(model)
+                    await asyncio.sleep(wait)
+                    continue
+                models.remove(model)  # long or unknown wait: the next model
+            except (TransientError, TimeoutError) as exc:
+                overloaded = True
+                reason = str(exc) or "no answer in time"
+                logger.info("llm transient error task=%s model=%s: %s", task, model, reason)
+                if not await backoff.wait():
                     break
-                except RequestRefused as exc:
-                    logger.warning("llm request refused task=%s model=%s %s", task, model, exc)
-                    break  # no retry on the same model; try the fallback
+                turn += 1
+            except RequestRefused as exc:
+                logger.warning("llm request refused task=%s model=%s %s", task, model, exc)
+                models.remove(model)  # the same model would refuse again
         if rate_limited:
             raise LLMRateLimited()
+        if overloaded:
+            logger.warning("llm gave up task=%s after %.0f s of overloaded answers", task,
+                           self._budget_s - backoff.remaining())  # fmt: skip
+            raise LLMOverloaded()
         raise LLMError()
 
 
@@ -207,7 +260,7 @@ class GeminiLLM(RetryingLLM):
     """Gemini through langchain-google-genai, with structured (JSON schema) output."""
 
     def __init__(self, settings: Settings, api_key: str) -> None:
-        super().__init__(ModelRouter(settings))
+        super().__init__(ModelRouter(settings), budget_s=settings.llm_retry_budget_s)
         self._api_key = api_key
         self._timeout_s = settings.llm_call_timeout_s
 

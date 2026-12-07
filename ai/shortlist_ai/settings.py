@@ -39,6 +39,9 @@ class Settings(BaseSettings):
 
     run_segment_timeout_s: int = 150
     llm_call_timeout_s: int = 45
+    # All attempts of one model call together, retries for Google's overloaded answers
+    # included. Web waits 55 s for its synchronous calls, so this stays below that.
+    llm_retry_budget_s: int = 45
 
     # Trials and Shortlist's daily budget on its own Gemini key (spec 3.12). Same values
     # as web's, which shows the same answer before the click.

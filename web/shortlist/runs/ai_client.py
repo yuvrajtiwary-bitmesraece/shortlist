@@ -18,6 +18,13 @@ logger = logging.getLogger(__name__)
 
 UNAVAILABLE = "Our AI service didn't answer. Please try again in a minute."
 BUSY = "Our AI is busy right now. Please try again in a minute."
+# The AI service kept getting Google's "overloaded" answer for its whole retry budget.
+OVERLOADED = (
+    "Google's Gemini is overloaded right now and didn't answer, even after 40 seconds of "
+    "retries. It isn't a quota problem. Please try again in a few minutes."
+)
+# Longer than the AI service's retry budget (45 s), so web hears its answer.
+TIMEOUT_S = 55
 
 
 class AIServiceError(Exception):
@@ -41,13 +48,18 @@ def _post(path: str, payload: dict[str, Any], timeout_s: float) -> dict[str, Any
         # The AI service puts user-safe messages in "detail" for 4xx errors it raises:
         # a 429 says which limit (today's budget with its reset time, or the user's own
         # key's daily limit). A 429 without one (the platform's) is just "busy".
+        # A 5xx detail is never shown as such, in case it carries internals; only the
+        # AI service's "overloaded" code maps to web's own message.
+        try:
+            body = response.json()
+        except ValueError:
+            body = {}
+        raw = body.get("detail") if isinstance(body, dict) else None
         detail = ""
-        if response.status_code < 500:
-            try:
-                body = response.json()
-                detail = body.get("detail") if isinstance(body.get("detail"), str) else ""
-            except ValueError:
-                detail = ""
+        if response.status_code < 500 and isinstance(raw, str):
+            detail = raw
+        elif isinstance(raw, dict) and raw.get("code") == "overloaded":
+            detail = OVERLOADED
         fallback = BUSY if response.status_code == 429 else UNAVAILABLE
         raise AIServiceError(detail or fallback, status=response.status_code)
     data: dict[str, Any] = response.json()
@@ -56,7 +68,7 @@ def _post(path: str, payload: dict[str, Any], timeout_s: float) -> dict[str, Any
 
 def extract_profile(masked_text: str) -> dict[str, Any]:
     """Structured profile from masked resume text (never send unmasked text)."""
-    return _post("/v1/profile/extract", {"text": masked_text}, timeout_s=55)
+    return _post("/v1/profile/extract", {"text": masked_text}, timeout_s=TIMEOUT_S)
 
 
 def embed_evidence(user_id: Any, evidence_ids: list[Any] | None = None) -> dict[str, Any]:
@@ -64,18 +76,21 @@ def embed_evidence(user_id: Any, evidence_ids: list[Any] | None = None) -> dict[
     payload: dict[str, Any] = {"user_id": str(user_id)}
     if evidence_ids is not None:
         payload["evidence_ids"] = [str(i) for i in evidence_ids]
-    return _post("/v1/embed", payload, timeout_s=55)
+    return _post("/v1/embed", payload, timeout_s=TIMEOUT_S)
 
 
 def parse_job(job_id: Any, user_id: Any) -> dict[str, Any]:
     """The job's parsed fields (parsed once, then cached on the job) and this user's
     deal-breakers."""
-    return _post("/v1/jobs/parse", {"job_id": str(job_id), "user_id": str(user_id)}, timeout_s=55)
+    payload = {"job_id": str(job_id), "user_id": str(user_id)}
+    return _post("/v1/jobs/parse", payload, timeout_s=TIMEOUT_S)
 
 
 def search_evidence(user_id: Any, queries: list[str], k: int = 3) -> dict[str, Any]:
     return _post(
-        "/v1/evidence/search", {"user_id": str(user_id), "queries": queries, "k": k}, timeout_s=30
+        "/v1/evidence/search",
+        {"user_id": str(user_id), "queries": queries, "k": k},
+        timeout_s=TIMEOUT_S,
     )
 
 
@@ -85,7 +100,7 @@ def answer_questions(user_id: Any, job_id: Any, questions: list[str]) -> dict[st
     return _post(
         "/v1/answers",
         {"user_id": str(user_id), "job_id": str(job_id), "questions": questions},
-        timeout_s=55,
+        timeout_s=TIMEOUT_S,
     )
 
 
@@ -96,7 +111,7 @@ def person_notes(user_id: Any, job_id: Any, people: list[dict[str, Any]]) -> dic
     return _post(
         "/v1/outreach/people",
         {"user_id": str(user_id), "job_id": str(job_id), "people": people},
-        timeout_s=20,
+        timeout_s=TIMEOUT_S,
     )
 
 
@@ -108,5 +123,5 @@ def followups(
     return _post(
         "/v1/followups/draft",
         {"user_id": str(user_id), "job_id": str(job_id), "round": round_, "people": people},
-        timeout_s=40,
+        timeout_s=TIMEOUT_S,
     )
