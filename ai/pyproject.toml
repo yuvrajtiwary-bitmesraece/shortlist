@@ -19,7 +19,7 @@ dependencies = [
     "pypdf>=7.3.0",
     "pyyaml>=6.0.4",
     "qstash>=3.5.0",
-    "sentry-sdk[fastapi]>=2",
+    "sentry-sdk>=3",
     "structlog>=25",
     "typst>=0.15.2",
     "uuid-utils>=0.20.0",
@@ -35,6 +35,9 @@ dev = [
     "pytest-cov>=7.0",
     "ruff>=0.17.6",
     "types-pyyaml>=6.0.12.20261206",
+    "uvicorn>=0.55.0",
+]
+serve = [
     "uvicorn>=0.55.0",
 ]
 

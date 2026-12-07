@@ -1,0 +1,15 @@
+.venv
+.env
+.env.*
+!.env.example
+**/__pycache__
+.mypy_cache
+.pytest_cache
+.ruff_cache
+.coverage
+staticfiles
+media
+tests
+tailwind/tailwindcss*
+Dockerfile
+.dockerignore
