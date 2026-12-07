@@ -10,9 +10,10 @@ from pydantic import BaseModel, Field
 from .. import quota
 from ..auth import ServicePrincipal
 from ..deps import LLM
-from ..llm import LLMError, LLMRateLimited
+from ..llm import LLMError, LLMOverloaded, LLMRateLimited
 from ..profile.extract import extract_profile, not_verbatim
 from ..profile.schema import ProfileExtraction
+from .errors import overloaded
 
 router = APIRouter()
 
@@ -37,6 +38,8 @@ async def extract(
         result = await extract_profile(metered, body.text)
     except LLMRateLimited as exc:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, exc.message) from exc
+    except LLMOverloaded as exc:
+        raise overloaded() from exc
     except LLMError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, exc.message) from exc
     return ExtractResponse(

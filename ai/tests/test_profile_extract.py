@@ -3,7 +3,7 @@ import json
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from shortlist_ai.llm import FakeLLM, LLMBadOutput, LLMRateLimited
+from shortlist_ai.llm import FakeLLM, LLMBadOutput, LLMOverloaded, LLMRateLimited
 from shortlist_ai.profile.extract import not_verbatim, system_prompt, user_prompt
 from shortlist_ai.profile.schema import ProfileExtraction
 
@@ -142,3 +142,12 @@ def test_long_lists_are_cut_after_parsing_not_refused() -> None:
     assert len(extraction.experiences) == 20
     assert extraction.experiences[0].bullets == [f"b{i}" for i in range(30)]
     assert len(extraction.skills) == 150
+
+
+def test_extract_overloaded_becomes_503_with_a_code_web_knows(
+    app: FastAPI, client: TestClient
+) -> None:
+    app.state.llm = FakeLLM({"extract_profile": [LLMOverloaded()]})
+    response = client.post("/v1/profile/extract", json={"text": "x"}, headers=service_headers())
+    assert response.status_code == 503
+    assert response.json() == {"detail": {"code": "overloaded"}}

@@ -6,9 +6,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from shortlist_ai import llm as llm_module
 from shortlist_ai.embed import embedder as embedder_module
 from shortlist_ai.embed.embedder import FakeEmbedder, GeminiEmbedder, with_prefix
 from shortlist_ai.embed.search import or_query, rrf
+from shortlist_ai.llm import LLMOverloaded
 from shortlist_ai.settings import Settings
 
 from .conftest import SECRET, service_headers
@@ -153,6 +155,66 @@ async def test_gemini_embedder_refuses_an_aggregated_reply(
     settings = Settings(_env_file=None, ai_jwt_secret=SECRET, gemini_api_key="k")
     with pytest.raises(RuntimeError, match="expected 2 vectors"):
         await GeminiEmbedder(settings, "k").embed(["a", "b"], "document")
+
+
+OVERLOADED = {
+    "error": {
+        "code": 503,
+        "message": "This model is currently experiencing high demand.",
+        "status": "UNAVAILABLE",
+    }
+}
+
+
+@pytest.fixture
+def overloaded_then(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """A client whose first `failures` embed calls answer 503 "high demand"; sleeps are
+    recorded, and the retry budget's clock moves by them."""
+    from google import genai
+    from google.genai import errors
+
+    slept: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr(llm_module.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(llm_module, "_now", lambda: sum(slept))
+
+    def install(failures: int) -> list[float]:
+        class Busy(FakeModels):
+            async def embed_content(self, *, model: str, contents: list[Any], config: Any) -> Any:
+                if len(slept) < failures:
+                    raise errors.ServerError(503, OVERLOADED)
+                return await super().embed_content(model=model, contents=contents, config=config)
+
+        class Client(FakeClient):
+            def __init__(self, **kwargs: Any) -> None:
+                super().__init__(**kwargs)
+                self.aio.models = Busy()
+
+        monkeypatch.setattr(genai, "Client", Client)
+        return slept
+
+    return install
+
+
+async def test_gemini_embedder_waits_out_an_overloaded_answer(overloaded_then: Any) -> None:
+    slept = overloaded_then(2)
+    settings = Settings(_env_file=None, ai_jwt_secret=SECRET, gemini_api_key="k")
+    vectors = await GeminiEmbedder(settings, "k").embed(["a", "b"], "document")
+    assert len(vectors) == 2
+    assert slept == [1.0, 2.0]
+
+
+async def test_gemini_embedder_overloaded_for_the_whole_budget_says_so(
+    overloaded_then: Any,
+) -> None:
+    slept = overloaded_then(100)
+    settings = Settings(_env_file=None, ai_jwt_secret=SECRET, gemini_api_key="k")
+    with pytest.raises(LLMOverloaded):
+        await GeminiEmbedder(settings, "k").embed(["a"], "document")
+    assert sum(slept) <= settings.llm_retry_budget_s
 
 
 def test_evidence_endpoints_need_a_database(client: TestClient) -> None:

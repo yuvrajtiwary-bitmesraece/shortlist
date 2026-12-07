@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from shortlist_ai.llm import (
     Generation,
     LLMError,
     LLMKeyInvalid,
+    LLMOverloaded,
     LLMRateLimited,
     ModelRouter,
     RateLimitHit,
@@ -37,12 +39,14 @@ def router(settings: Settings) -> ModelRouter:
 
 @pytest.fixture(autouse=True)
 def no_sleep(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Sleeps are recorded, not slept; the retry budget's clock moves by them."""
     slept: list[float] = []
 
     async def fake_sleep(seconds: float) -> None:
         slept.append(seconds)
 
     monkeypatch.setattr(llm_module.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(llm_module, "_now", lambda: sum(slept))
     return slept
 
 
@@ -111,8 +115,8 @@ class ScriptedSDK(RetryingLLM):
     """RetryingLLM with a scripted `_call_once`: each outcome is an exception to raise or
     a string to answer with."""
 
-    def __init__(self, router: ModelRouter, outcomes: list[object]) -> None:
-        super().__init__(router)
+    def __init__(self, router: ModelRouter, outcomes: list[object], budget_s: float = 45.0) -> None:
+        super().__init__(router, budget_s=budget_s)
         self.outcomes = outcomes
         self.models: list[str] = []
 
@@ -155,17 +159,54 @@ async def test_rate_limited_everywhere_fails_with_a_plain_message(router: ModelR
     assert sdk.models == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
 
 
-async def test_transient_errors_retry_once_then_fall_back(router: ModelRouter) -> None:
+async def test_overloaded_answers_alternate_models_with_growing_pauses(
+    router: ModelRouter, no_sleep: list[float]
+) -> None:
     sdk = ScriptedSDK(router, [TransientError("503"), TransientError("503"), "ok"])
     result = await call(sdk)
-    assert result.model == "gemini-3.1-flash-lite"
+    assert result.model == "gemini-3.5-flash-lite"
+    assert sdk.models == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
+    assert no_sleep == [1.0, 2.0]
 
 
-async def test_transient_errors_everywhere_raise_llm_error(router: ModelRouter) -> None:
-    sdk = ScriptedSDK(router, [TransientError("x")] * 4)
-    with pytest.raises(LLMError) as info:
+async def test_overloaded_for_the_whole_budget_says_so(
+    router: ModelRouter, no_sleep: list[float]
+) -> None:
+    """Production, 2026-12-07: both models answered "high demand" for seconds on end.
+    The old policy gave up after about 5 s of the 55 s web waits."""
+    sdk = ScriptedSDK(router, [TransientError("503")] * 7)
+    with pytest.raises(LLMOverloaded) as info:
         await call(sdk)
-    assert not isinstance(info.value, LLMRateLimited)
+    assert "overloaded" in info.value.message and "quota" in info.value.message
+    assert no_sleep == [1.0, 2.0, 4.0, 8.0, 8.0, 8.0]  # 31 s; one more would end past 45
+    assert sdk.models == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"] * 3 + [
+        "gemini-3.5-flash-lite"
+    ]
+
+
+async def test_a_call_that_never_answers_is_cut_at_the_budget(
+    router: ModelRouter, no_sleep: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(llm_module, "MIN_ATTEMPT_S", 0.05)  # a real timeout: keep it short
+
+    class Hanging(ScriptedSDK):
+        async def _call_once(self, model, schema, system, user, max_output_tokens):
+            self.models.append(model)
+            await asyncio.Event().wait()  # never set
+
+    sdk = Hanging(router, [], budget_s=0.05)
+    with pytest.raises(LLMOverloaded):
+        await call(sdk)
+    assert sdk.models == ["gemini-3.5-flash-lite"]  # no time left for another attempt
+
+
+async def test_a_rate_limit_and_an_overload_still_reach_an_answer(
+    router: ModelRouter, no_sleep: list[float]
+) -> None:
+    sdk = ScriptedSDK(router, [RateLimitHit(3600.0), TransientError("503"), "ok"])
+    result = await call(sdk)
+    assert result.model == "gemini-3.1-flash-lite"  # the rate-limited model is dropped
+    assert no_sleep == [1.0]
 
 
 async def test_invalid_key_is_not_retried(router: ModelRouter) -> None:
@@ -327,6 +368,6 @@ async def test_a_503_is_logged_with_googles_message_and_retried(
     client = gemini_answering(monkeypatch, [overloaded, "ok"])
     caplog.set_level("INFO")
     result = await client.structured("extract_profile", Answer, "s", "u", max_output_tokens=10)
-    assert result.model == "gemini-3.5-flash-lite"  # second try on the same model
+    assert result.model == "gemini-3.1-flash-lite"  # the next try goes to the other model
     logged = [r.getMessage() for r in caplog.records if "transient" in r.getMessage()]
     assert "UNAVAILABLE: The model is overloaded" in logged[0]

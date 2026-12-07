@@ -15,7 +15,8 @@ from ..auth import ServicePrincipal
 from ..deps import DB, EmbedderDep
 from ..embed import search as hybrid
 from ..embed.store import embed_pending
-from ..llm import LLMError, LLMRateLimited
+from ..llm import LLMError, LLMOverloaded, LLMRateLimited
+from .errors import overloaded
 
 router = APIRouter()
 
@@ -52,6 +53,8 @@ class SearchResponse(BaseModel):
 
 
 def _ai_error(exc: LLMError) -> HTTPException:
+    if isinstance(exc, LLMOverloaded):
+        return overloaded()
     code = (
         status.HTTP_429_TOO_MANY_REQUESTS
         if isinstance(exc, LLMRateLimited)

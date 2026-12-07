@@ -51,6 +51,8 @@ def test_embed_and_search_payloads() -> None:
         (429, {"detail": {"code": 1}}, ai_client.BUSY),
         (502, {"detail": "Traceback: secret internals"}, ai_client.UNAVAILABLE),
         (503, {}, ai_client.UNAVAILABLE),
+        (503, {"detail": {"code": "overloaded"}}, ai_client.OVERLOADED),
+        (503, {"detail": {"code": "something else"}}, ai_client.UNAVAILABLE),
         (422, {"detail": "Empty query."}, "Empty query."),
         (422, {"detail": [{"loc": ["body"], "msg": "bad"}]}, ai_client.UNAVAILABLE),
     ],
