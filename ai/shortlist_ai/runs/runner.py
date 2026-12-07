@@ -28,11 +28,12 @@ from uuid import UUID
 from pydantic import BaseModel
 from uuid_utils.compat import uuid7
 
-from .. import quota
+from .. import quota, tracing
 from ..db import Database
 from ..embed.embedder import Embedder
 from ..graphs.application.deps import Deps, RunFailure
 from ..llm import Generation, LLMClient, LLMError, Task
+from ..resumes.store import header as resume_header
 from ..settings import Settings
 from . import store
 
@@ -314,19 +315,28 @@ async def _execute(
         saver = AsyncPostgresSaver(await db.pool())
         graph = build(deps).compile(checkpointer=saver)
         config: Any = {"configurable": {"thread_id": str(run_id)}}
-        async with asyncio.timeout(settings.run_segment_timeout_s):
-            if graph_input is None and not (await graph.aget_state(config)).next:
-                graph_input = initial  # a retry with nothing checkpointed: start over
-            async for mode, payload in graph.astream(
-                graph_input, config, stream_mode=["updates", "custom"], durability="sync"
-            ):
-                event = cast("dict[str, Any]", payload)
-                if mode == "custom":
-                    await record(event["type"], event["step"], event["message"], event["data"])
-                elif "__interrupt__" in event:
-                    value = event["__interrupt__"][0].value
-                    await record("awaiting_input", value["step"], value["question"], value)
-            snapshot = await graph.aget_state(config)
+        user_id = UUID(initial["user_id"])
+        name = await _name_to_mask(db, user_id) if settings.tracing_enabled else ""
+        kind = "start" if graph_input is initial else "resume"
+        with tracing.segment(
+            settings, run_id=run_id, user_id=user_id, kind=kind, billing=billing, user_name=name
+        ) as traced:
+            async with asyncio.timeout(settings.run_segment_timeout_s):
+                if graph_input is None and not (await graph.aget_state(config)).next:
+                    graph_input = initial  # a retry with nothing checkpointed: start over
+                async for mode, payload in graph.astream(
+                    graph_input,
+                    traced.config(config),
+                    stream_mode=["updates", "custom"],
+                    durability="sync",
+                ):
+                    event = cast("dict[str, Any]", payload)
+                    if mode == "custom":
+                        await record(event["type"], event["step"], event["message"], event["data"])
+                    elif "__interrupt__" in event:
+                        value = event["__interrupt__"][0].value
+                        await record("awaiting_input", value["step"], value["question"], value)
+                snapshot = await graph.aget_state(config)
         if snapshot.interrupts:
             status = "awaiting_input"
             value = snapshot.interrupts[0].value
@@ -366,7 +376,19 @@ async def _execute(
         except Exception:
             logger.exception("couldn't record the end of run_id=%s", run_id)
         await queue.put(sse("end", {"status": status, "message": error_message}))
+        if settings.tracing_enabled:
+            # Before the response ends: a serverless function may freeze right after.
+            await asyncio.to_thread(tracing.flush, settings)
         await queue.put(None)
+
+
+async def _name_to_mask(db: Database, user_id: UUID) -> str:
+    """The user's name, for the trace mask only (tracing.py). Never fails a run."""
+    try:
+        return (await resume_header(db, user_id)).name
+    except Exception:
+        logger.warning("couldn't read the name to mask for user's trace", exc_info=True)
+        return ""
 
 
 async def stream_segment(
