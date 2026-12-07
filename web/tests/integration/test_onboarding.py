@@ -21,7 +21,7 @@ from shortlist.profiles import github
 from shortlist.profiles.models import EvidenceItem, Profile, ProfileEntry, ResumeUpload
 from shortlist.profiles.services import READER_VERSION
 from shortlist.runs import ai_client
-from tests.pdfs import blank_pdf, make_pdf
+from tests.pdfs import RESUME_LINES, blank_pdf, make_pdf
 
 pytestmark = pytest.mark.django_db
 
@@ -227,6 +227,24 @@ def test_the_same_file_again_skips_the_ai(signed_in: Client, ai: Any) -> None:
     assert ai["extract"].call_count == 1
     assert second["Location"] == first["Location"]
     assert ResumeUpload.objects.count() == 1
+
+
+def test_the_same_file_after_another_brings_back_its_contact_details(
+    signed_in: Client, user: User, ai: Any
+) -> None:
+    first = make_pdf()
+    other = make_pdf(["RAVI KUMAR", "ravi.kumar@example.com | +91 91234 56789", *RESUME_LINES[2:]])
+    upload(signed_in, first)
+    upload(signed_in, other)
+    assert Profile.objects.get(user=user).full_name == "Ravi Kumar"
+
+    response = upload(signed_in, first, follow=True)
+    profile = Profile.objects.get(user=user)
+    assert (profile.full_name, profile.contact_email) == ("Asha Verma", "asha.verma@example.com")
+    assert ai["extract"].call_count == 2  # the first file's reading is reused
+    page = response.content.decode()
+    assert "toast-warning" in page
+    assert "This is the same PDF you uploaded on" in page
 
 
 def test_eleventh_upload_of_the_day_is_refused(signed_in: Client, user: User, ai: Any) -> None:
