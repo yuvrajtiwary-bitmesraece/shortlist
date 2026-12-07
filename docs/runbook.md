@@ -849,9 +849,9 @@ Then production: until now the Vercel projects used the dev accounts in every en
 
 Use the **prod** Google account for all of B. These are the steps of section 1, with prod names:
 
-1. **Google Cloud** (section 1A): project `shortlist-prod`, consent screen **External** → **Publish app**. Add `shortlist-<x>.vercel.app` to **Authorized domains**. Client `Shortlist web (prod)`, redirect URI `https://shortlist-<x>.vercel.app/accounts/google/login/callback/`. Copy the client ID and secret.
+1. **Google Cloud** (section 1A): project `shortlist-prod`, consent screen **External**. On **Branding**, fill in **Application home page** `https://shortlist-<x>.vercel.app/` and **Application privacy policy link** `https://shortlist-<x>.vercel.app/privacy`, and add `shortlist-<x>.vercel.app` to **Authorized domains** → **Save**. Without the two links, **Audience** → **Publish app** stays greyed out (checked 2026-12-07). Then **Publish app** → **Confirm**. Client `Shortlist web (prod)`, redirect URI `https://shortlist-<x>.vercel.app/accounts/google/login/callback/`. Copy the client ID and secret.
 2. **AI Studio** (section 1B): import `shortlist-prod`, verify it if asked (**never** the billing option), create an API key for it. Note the free limits on the rate-limit page for the same four models.
-3. **Supabase** (section 1C), on a **separate Supabase account** signed up with the prod Google account. The account EarlyBird uses already has 2 projects.
+3. **Supabase** (section 1C), on a **separate Supabase account** signed up with the prod Google account. The account EarlyBird uses already has 2 projects. (If you never made `shortlist-dev`, its free slot is still open, and `shortlist-prod` can go on the account EarlyBird uses. That's how production was set up on 2026-12-07.)
    - Project `shortlist-prod`, region **Mumbai**, Data API **off**.
    - Turn on `vector`, add the private `pdfs` bucket and an S3 access key `shortlist-prod`.
    - Copy the transaction and session pooler URLs.
@@ -866,6 +866,10 @@ Use the **prod** Google account for all of B. These are the steps of section 1, 
 ### C. Vercel: Production gets the prod values
 
 In Vercel, a variable can have one value for **Production** and another for **Preview** and **Development**. For each variable below: open it → **Edit** → untick **Production** → **Save**. Then **Add** the same name with the prod value and **only Production** ticked. Everything not listed keeps one value for all three.
+
+Vercel's **Add Environment Variable** form (checked 2026-12-07) asks for a **Type** first: **Secret** (the value can't be read back after saving) or **Config** (readable). Use Secret for keys, passwords, tokens and both database URLs; Config for addresses, `ADMIN_EMAILS`, `LLM_MODE` and the storage endpoint and region. Pasting `KEY=value` lines into the **Key** box fills one row per line.
+
+**Going straight to production (no dev site on Vercel):** give every variable **Production only**. Previews then have no settings, so a pull request's preview build stops at "DATABASE_URL_MIGRATIONS is not set" and never touches the production database. A failed Vercel preview on a pull request is expected.
 
 **`shortlist-<x>` (web):**
 
