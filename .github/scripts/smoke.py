@@ -6,9 +6,12 @@
    stats page; a write is refused; the PDF link gives the static sample.
 3. One fake application as a made-up user (web/scripts/smoke_seed.py): a token from
    /ai/token, a run to the review screen, approve, and the PDF is in S3Mock.
+4. Warm server times: each demo page 10 times, from the Server-Timing header (spec 3.17).
+   They go to the job summary too.
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -16,7 +19,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import Any, NoReturn
 
 WEB = "http://localhost:8000"
 AI = "http://localhost:8001"
@@ -28,7 +31,7 @@ def say(message: str) -> None:
     print(f"✓ {message}", flush=True)
 
 
-def fail(message: str) -> None:
+def fail(message: str) -> NoReturn:
     sys.exit(f"✗ {message}")
 
 
@@ -147,7 +150,7 @@ def wait_until_healthy() -> None:
     say("web /healthz and ai /health answer")
 
 
-def demo() -> None:
+def demo() -> Browser:
     visitor = Browser()
     home = expect(visitor.get("/"), 200, "home page")
     if "Try the demo" not in home.text:
@@ -189,6 +192,44 @@ def demo() -> None:
     if not sample.body.startswith(b"%PDF-"):
         fail("the demo's sample PDF isn't a PDF")
     say("the demo's PDF link gives the static sample")
+    return visitor
+
+
+def server_times(visitor: Browser) -> None:
+    """Warm page server time (the app's own Server-Timing total), p50 and p95 of 10."""
+    jobs = visitor.get("/jobs/").text
+    job = re.search(rf'href="(/jobs/{UUID})"', jobs)
+    pages = ["/jobs/", job.group(1) if job else "/jobs/", "/applications", "/stats",
+             "/notifications", "/settings"]  # fmt: skip
+    rows = []
+    for path in pages:
+        totals, queries = [], ""
+        for _ in range(10):
+            reply = expect(visitor.get(path, follow=False), 200, path)
+            header = reply.headers.get("Server-Timing", "")
+            total = re.search(r"total;dur=([0-9.]+)", header)
+            count = re.search(r'desc="(\d+) queries"', header)
+            if total:
+                totals.append(float(total.group(1)))
+            queries = count.group(1) if count else queries
+        if not totals:
+            fail(f"{path} has no Server-Timing header")
+        totals.sort()
+        p50 = totals[len(totals) // 2]
+        p95 = totals[min(len(totals) - 1, round(0.95 * len(totals)) - 1)]
+        rows.append((path if path.count("/") < 3 else "/jobs/<id>", p50, p95, queries))
+    lines = ["| Page | p50 ms | p95 ms | Queries |", "|---|---|---|---|"]
+    lines += [f"| `{p}` | {a:.1f} | {b:.1f} | {q} |" for p, a, b, q in rows]
+    table = "\n".join(lines)
+    print(table)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as out:
+            out.write(f"### Warm server time, demo pages (Docker on the CI runner)\n\n{table}\n\n")
+    slow = [p for p, _, b, _ in rows if b > 300]
+    if slow:
+        fail(f"over the 300 ms p95 target: {slow}")
+    say("every demo page's warm p95 is under 300 ms")
 
 
 def seed() -> dict[str, str]:
@@ -242,8 +283,9 @@ def application(seeded: dict[str, str]) -> None:
 
 def main() -> None:
     wait_until_healthy()
-    demo()
+    visitor = demo()
     application(seed())
+    server_times(visitor)
     print("Smoke test passed.")
 
 

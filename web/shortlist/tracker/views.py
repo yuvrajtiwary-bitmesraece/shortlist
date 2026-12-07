@@ -12,6 +12,7 @@ from uuid import UUID
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import models
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -141,6 +142,7 @@ def applications(request: HttpRequest) -> HttpResponse:
     rows = list(
         Application.objects.filter(user=_user(request))
         .select_related("job")
+        .fetch_mode(models.FETCH_PEERS)  # Django 6.1: no per-row lazy loads
         .order_by("-applied_at")[:200]
     )
     items = [

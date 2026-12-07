@@ -9,6 +9,7 @@ from uuid import UUID
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
+from django.db import models
 from django.db.models import OuterRef, Subquery
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -79,6 +80,8 @@ def inbox(request: HttpRequest) -> HttpResponse:
     items = (
         UserJob.objects.filter(user=user)
         .select_related("job")
+        # Django 6.1: anything not selected above loads for every row in one query.
+        .fetch_mode(models.FETCH_PEERS)
         .annotate(fit_score=Subquery(latest_score), run_status=Subquery(latest_status))
         .order_by("-created_at")[:100]
     )
