@@ -113,7 +113,7 @@ def process_upload(user: User, data: bytes, github_username: str = "") -> Upload
     masked = contact_mod.split_contact(text, parsed.links)
     if len(masked.text) > MAX_MASKED_CHARS:
         raise pdf.ResumeFileError(TOO_LONG)
-    if not ratelimit.hit(user.pk, ratelimit.RESUME_UPLOADS):
+    if not ratelimit.hit(user, ratelimit.RESUME_UPLOADS):
         raise UploadLimitReached()
 
     # Only the masked text leaves this service. The PDF and raw text are dropped here.

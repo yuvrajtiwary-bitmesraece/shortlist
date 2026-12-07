@@ -184,7 +184,7 @@ def _start(user: User, now: datetime, cost: int) -> tuple[ApiCredential | None, 
     cred = credential(user)
     if cred is None or not usable(cred):
         return None, NO_KEY
-    if not ratelimit.hit(user.pk, ratelimit.EMAIL_LOOKUPS, now):
+    if not ratelimit.hit(user, ratelimit.EMAIL_LOOKUPS, now):
         return None, TOO_MANY
     if credits_left(cred, now) < cost:
         return None, hunter.MESSAGES[hunter.OUT_OF_CREDITS]

@@ -172,7 +172,7 @@ def test_a_greenhouse_link_is_read_through_its_api(
 
 def test_adding_jobs_has_a_per_minute_limit(user: User) -> None:
     for _ in range(ratelimit.JOB_ADDS.max_hits):
-        ratelimit.hit(user.pk, ratelimit.JOB_ADDS)
+        ratelimit.hit(user, ratelimit.JOB_ADDS)
     with pytest.raises(services.JobInputError) as caught:
         add(user)
     assert caught.value.message == services.TOO_MANY_ADDS
@@ -248,7 +248,7 @@ def test_the_daily_parse_limit_counts_only_new_parses(signed_in: Client, user: U
     parsed = add(user, JOB_TEXT + "\nA second post.").job
     Job.objects.filter(pk=parsed.pk).update(parsed=PARSED)
     for _ in range(ratelimit.JOB_PARSES.max_hits):
-        ratelimit.hit(user.pk, ratelimit.JOB_PARSES)
+        ratelimit.hit(user, ratelimit.JOB_PARSES)
     reply = {"parsed": PARSED, "parsed_model": "fake", "cached": True, "knockouts": []}
     with respx.mock:
         route = respx.post(f"{AI}/v1/jobs/parse").respond(json=reply)

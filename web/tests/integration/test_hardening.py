@@ -51,11 +51,21 @@ def test_rate_limit_counts_per_user_and_window() -> None:
     alice = User.objects.create_user("alice@example.com")
     bob = User.objects.create_user("bob@example.com")
     now = datetime(2026, 12, 6, 10, tzinfo=UTC)
-    results = [ratelimit.hit(alice.pk, ratelimit.RESUME_UPLOADS, now) for _ in range(11)]
+    results = [ratelimit.hit(alice, ratelimit.RESUME_UPLOADS, now) for _ in range(11)]
     assert results == [True] * 10 + [False]
-    assert ratelimit.hit(bob.pk, ratelimit.RESUME_UPLOADS, now)  # counted separately
+    assert ratelimit.hit(bob, ratelimit.RESUME_UPLOADS, now)  # counted separately
     tomorrow = now + timedelta(days=1)
-    assert ratelimit.hit(alice.pk, ratelimit.RESUME_UPLOADS, tomorrow)  # a new window
+    assert ratelimit.hit(alice, ratelimit.RESUME_UPLOADS, tomorrow)  # a new window
+
+
+def test_admins_are_neither_counted_nor_limited() -> None:
+    admin = User.objects.create_user("admin@example.com", is_staff=True)
+    now = datetime(2026, 12, 6, 10, tzinfo=UTC)
+    assert all(ratelimit.hit(admin, ratelimit.RESUME_UPLOADS, now) for _ in range(25))
+    ratelimit.refund(admin, ratelimit.RESUME_UPLOADS, now)
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT count(*) FROM rate_counters WHERE user_id = %s", [admin.pk])
+        assert cursor.fetchone() == (0,)
 
 
 def test_system_checks_pass() -> None:

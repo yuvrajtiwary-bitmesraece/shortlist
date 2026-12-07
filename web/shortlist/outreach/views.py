@@ -214,7 +214,7 @@ def answers(request: HttpRequest, job_id: UUID) -> HttpResponse:
     error = ""
     if form.is_valid():
         now = datetime.now(UTC)
-        if not ratelimit.hit(user.pk, ratelimit.APPLICATION_ANSWERS, now):
+        if not ratelimit.hit(user, ratelimit.APPLICATION_ANSWERS, now):
             error = TOO_MANY_ANSWERS
         else:
             try:
@@ -222,7 +222,7 @@ def answers(request: HttpRequest, job_id: UUID) -> HttpResponse:
                     user.pk, user_job.job_id, form.cleaned_data["questions"]
                 )
             except ai_client.AIServiceError as exc:
-                ratelimit.refund(user.pk, ratelimit.APPLICATION_ANSWERS, now)
+                ratelimit.refund(user, ratelimit.APPLICATION_ANSWERS, now)
                 error = exc.message
             else:
                 _save_answers(user, user_job.job_id, data.get("answers") or [])

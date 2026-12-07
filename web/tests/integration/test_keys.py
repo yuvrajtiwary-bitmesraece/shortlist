@@ -127,7 +127,7 @@ def test_a_badly_pasted_key_never_reaches_pdl(signed_in: Client) -> None:
 
 def test_key_checks_are_limited_to_ten_an_hour(signed_in: Client, user: User) -> None:
     for _ in range(ratelimit.KEY_VALIDATIONS.max_hits):
-        ratelimit.hit(user.pk, ratelimit.KEY_VALIDATIONS)
+        ratelimit.hit(user, ratelimit.KEY_VALIDATIONS)
     with respx.mock(assert_all_called=False) as mock:
         route = mock.get(COMPANY).respond(json=fixture("company_clean.json"))
         response = signed_in.post("/keys/pdl", {"key": KEY})

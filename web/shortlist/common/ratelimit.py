@@ -1,14 +1,18 @@
 """Per-user rate limits backed by one atomic UPSERT (spec 7).
 
 `hit()` counts an attempt and says whether it's allowed. The UPSERT makes concurrent
-requests safe: two uploads at the same moment can't both see "9 used".
+requests safe: two uploads at the same moment can't both see "9 used". Admins
+(ADMIN_EMAILS) are neither counted nor limited: they test the app many times a day.
 """
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING
 
 from django.db import connection
+
+if TYPE_CHECKING:
+    from shortlist.accounts.models import User
 
 
 @dataclass(frozen=True)
@@ -44,10 +48,12 @@ def window_start(limit: Limit, now: datetime | None = None) -> datetime:
     return datetime.fromtimestamp(int(now.timestamp()) // seconds * seconds, UTC)
 
 
-def hit(user_id: Any, limit: Limit, now: datetime | None = None) -> bool:
+def hit(user: "User", limit: Limit, now: datetime | None = None) -> bool:
     """Count one attempt. False when this attempt goes over the limit."""
+    if user.is_staff:
+        return True
     with connection.cursor() as cursor:
-        cursor.execute(_UPSERT, [user_id, limit.bucket, window_start(limit, now)])
+        cursor.execute(_UPSERT, [user.pk, limit.bucket, window_start(limit, now)])
         (count,) = cursor.fetchone()
     return int(count) <= limit.max_hits
 
@@ -58,8 +64,10 @@ WHERE user_id = %s AND bucket = %s AND window_start = %s AND count > 0
 """
 
 
-def refund(user_id: Any, limit: Limit, now: datetime | None = None) -> None:
+def refund(user: "User", limit: Limit, now: datetime | None = None) -> None:
     """Give back an attempt that didn't happen (the call it was counted for failed).
     Pass the same `now` as the hit so both land in the same window."""
+    if user.is_staff:
+        return  # never counted
     with connection.cursor() as cursor:
-        cursor.execute(_REFUND, [user_id, limit.bucket, window_start(limit, now)])
+        cursor.execute(_REFUND, [user.pk, limit.bucket, window_start(limit, now)])
