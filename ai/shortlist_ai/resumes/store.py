@@ -54,6 +54,7 @@ async def material(db: Database, user_id: UUID) -> dict[str, Any]:
                     "end": row["end_date"],
                     "tech": list(row["tech"] or []),
                     "url": row["url"],
+                    "links": list(row.get("links") or []) or ([row["url"]] if row["url"] else []),
                     "bullets": bullets,
                 }
             )

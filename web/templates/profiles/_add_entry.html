@@ -1,0 +1,14 @@
+{% comment %}
+The spare blank block of a formset, folded away until wanted. Open when the section is
+empty, or when it was filled in and the page came back with an error.
+Usage: {% include "profiles/_add_entry.html" with formset=x fields="profiles/_x_fields.html" label="Add x" %}
+{% endcomment %}
+{% for form in formset.extra_forms %}
+  <details class="entry"{% if not formset.initial_forms or form.has_changed %} open{% endif %}>
+    <summary class="cursor-pointer text-sm font-medium text-indigo-300 hover:text-indigo-200">+ {{ label }}</summary>
+    <fieldset class="mt-4">
+      <legend class="sr-only">{{ label }}</legend>
+      {% include fields %}
+    </fieldset>
+  </details>
+{% endfor %}

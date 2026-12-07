@@ -282,7 +282,7 @@ ORDER BY seq DESC LIMIT 1
 # --- Tailored resumes (Block 4) ---
 
 RESUME_ENTRIES = """
-SELECT id, kind, org, title, field, location, start_date, end_date, score, tech, url
+SELECT id, kind, org, title, field, location, start_date, end_date, score, tech, url, links
 FROM profile_entries
 WHERE user_id = %(user_id)s AND archived_at IS NULL
 ORDER BY sort_order, created_at, id

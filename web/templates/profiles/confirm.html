@@ -32,65 +32,42 @@
     <h2 id="education-heading" class="text-lg font-semibold">Education</h2>
     {{ education.management_form }}
     {% if education.non_form_errors %}<div class="alert-error" role="alert">{{ education.non_form_errors }}</div>{% endif %}
-    {% for form in education %}
+    {% for form in education.initial_forms %}
       <fieldset class="entry">
         <legend class="sr-only">Education {{ forloop.counter }}</legend>
-        <div class="grid gap-4 sm:grid-cols-2">
-          {% include "profiles/_field.html" with field=form.school %}
-          {% include "profiles/_field.html" with field=form.degree %}
-          {% include "profiles/_field.html" with field=form.field %}
-          {% include "profiles/_field.html" with field=form.score %}
-          {% include "profiles/_field.html" with field=form.start %}
-          {% include "profiles/_field.html" with field=form.end %}
-        </div>
+        {% include "profiles/_education_fields.html" %}
         {% include "profiles/_remove.html" %}
       </fieldset>
     {% endfor %}
-    <p class="text-xs text-slate-400">To add one, fill in the empty block. To drop one, tick "Remove".</p>
+    {% include "profiles/_add_entry.html" with formset=education fields="profiles/_education_fields.html" label="Add education" %}
   </section>
 
   <section class="card space-y-4" aria-labelledby="experience-heading">
     <h2 id="experience-heading" class="text-lg font-semibold">Experience</h2>
     {{ experience.management_form }}
     {% if experience.non_form_errors %}<div class="alert-error" role="alert">{{ experience.non_form_errors }}</div>{% endif %}
-    {% for form in experience %}
+    {% for form in experience.initial_forms %}
       <fieldset class="entry">
         <legend class="sr-only">Experience {{ forloop.counter }}</legend>
-        <div class="grid gap-4 sm:grid-cols-2">
-          {% include "profiles/_field.html" with field=form.title %}
-          {% include "profiles/_field.html" with field=form.org %}
-          {% include "profiles/_field.html" with field=form.location %}
-          <div class="grid grid-cols-2 gap-4">
-            {% include "profiles/_field.html" with field=form.start %}
-            {% include "profiles/_field.html" with field=form.end %}
-          </div>
-        </div>
-        {% include "profiles/_flagged.html" %}
-        {% include "profiles/_field.html" with field=form.bullets wrap="mt-4" %}
-        {{ form.flagged }}
+        {% include "profiles/_experience_fields.html" %}
         {% include "profiles/_remove.html" %}
       </fieldset>
     {% endfor %}
+    {% include "profiles/_add_entry.html" with formset=experience fields="profiles/_experience_fields.html" label="Add experience" %}
   </section>
 
   <section class="card space-y-4" aria-labelledby="projects-heading">
     <h2 id="projects-heading" class="text-lg font-semibold">Projects</h2>
     {{ projects.management_form }}
     {% if projects.non_form_errors %}<div class="alert-error" role="alert">{{ projects.non_form_errors }}</div>{% endif %}
-    {% for form in projects %}
+    {% for form in projects.initial_forms %}
       <fieldset class="entry">
         <legend class="sr-only">Project {{ forloop.counter }}</legend>
-        <div class="grid gap-4 sm:grid-cols-2">
-          {% include "profiles/_field.html" with field=form.name %}
-          {% include "profiles/_field.html" with field=form.link %}
-          {% include "profiles/_field.html" with field=form.tech wrap="sm:col-span-2" %}
-        </div>
-        {% include "profiles/_flagged.html" %}
-        {% include "profiles/_field.html" with field=form.bullets wrap="mt-4" %}
-        {{ form.flagged }}
+        {% include "profiles/_project_fields.html" %}
         {% include "profiles/_remove.html" %}
       </fieldset>
     {% endfor %}
+    {% include "profiles/_add_entry.html" with formset=projects fields="profiles/_project_fields.html" label="Add project" %}
   </section>
 
   <section class="card space-y-4" aria-labelledby="skills-heading">

@@ -9,13 +9,16 @@ from decimal import Decimal
 from typing import Any
 
 from django import forms
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator, URLValidator
 
 from . import pdf
 from .github import clean_username
 
 INPUT = "field"  # tailwind/input.css
-AREA = INPUT + " font-mono"
+AREA = INPUT + " font-mono field-grow"
+MAX_LINKS = 5
+MAX_LINK = 500
+_URL = URLValidator(schemes=["http", "https"])
 
 
 def _lines(value: str) -> list[str]:
@@ -165,12 +168,33 @@ class ExperienceForm(_EntryForm):
 class ProjectForm(_EntryForm):
     name = forms.CharField(max_length=200)
     tech = forms.CharField(label="Tech (comma-separated)", max_length=500, required=False)
-    link = forms.URLField(max_length=500, required=False)
+    links = forms.CharField(
+        label="Links, one per row",
+        widget=forms.Textarea(attrs={"rows": 2}),
+        required=False,
+        help_text="For example the code and a live demo.",
+    )
 
-    field_order = ["name", "tech", "link", "bullets"]
+    field_order = ["name", "tech", "links", "bullets"]
 
     def clean_tech(self) -> list[str]:
         return [t[:60] for t in _items(self.cleaned_data["tech"])][:30]
+
+    def clean_links(self) -> list[str]:
+        links: list[str] = []
+        for line in _lines(self.cleaned_data["links"]):
+            url = line if re.match(r"^https?://", line, re.IGNORECASE) else "https://" + line
+            try:
+                _URL(url)
+            except forms.ValidationError as exc:
+                raise forms.ValidationError(f"{line[:60]} isn't a web address.") from exc
+            if len(url) > MAX_LINK:
+                raise forms.ValidationError("A link can be at most 500 characters.")
+            if url not in links:
+                links.append(url)
+        if len(links) > MAX_LINKS:
+            raise forms.ValidationError(f"Up to {MAX_LINKS} links per project.")
+        return links
 
 
 EducationFormSet = forms.formset_factory(EducationForm, extra=1, can_delete=True, max_num=10)

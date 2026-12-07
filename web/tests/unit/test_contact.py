@@ -10,6 +10,7 @@ from shortlist.profiles.contact import (
     mask_known,
     mask_private,
     normalize,
+    place_links,
     split_contact,
     unmask,
 )
@@ -211,3 +212,35 @@ def test_mask_private_keeps_project_links() -> None:
 
 def test_normalize_fixes_pdf_ligatures_and_soft_hyphens() -> None:
     assert normalize("eﬃcient ﬁx­ es  \nnext") == "efficient fix es\nnext"
+
+
+def test_hidden_links_are_written_after_their_words_below_the_header() -> None:
+    from shortlist.profiles import pdf
+    from tests.pdfs import LINKED_RESUME, make_linked_pdf
+
+    parsed = pdf.extract_text(make_linked_pdf(LINKED_RESUME))
+    masked = split_contact(place_links(parsed.text, parsed.anchors), parsed.links)
+    lines = masked.text.splitlines()
+    mock = next(line for line in lines if line.startswith("Mock Interviewer"))
+    pixel = next(line for line in lines if line.startswith("Pixel Studio"))
+    tokens = {url: token for token, url in masked.contact.urls.items()}
+    github, live = (
+        tokens["https://github.com/ashav-test/mock"],
+        tokens["https://mock-demo.example.com"],
+    )
+    assert " ".join(mock.split()) == f"Mock Interviewer | Next.js | GitHub {github} | Live {live}"
+    colab = tokens["https://colab.research.google.com/drive/x1"]
+    assert " ".join(pixel.split()).startswith(f"Pixel Studio | PyTorch | Colab {colab} | [URL_")
+    # The header keeps its links hidden: the name and contact line are read as before.
+    assert lines[0] == NAME_TOKEN
+    assert "LinkedIn" in lines[1] and "linkedin.com" not in lines[1]
+    assert masked.contact.linkedin == "https://www.linkedin.com/in/asha-test"
+
+
+def test_a_link_already_written_out_is_not_added_again() -> None:
+    text = "\n".join(
+        ["ASHA VERMA", "Pune", "PROJECTS", "Pixel | code: github.com/ashav-test/pixel"]
+    )
+    offset = len(text)
+    assert place_links(text, [(offset, "https://github.com/ashav-test/pixel")]) == text
+    assert place_links(text, [(offset, "mailto:asha@example.com")]) == text

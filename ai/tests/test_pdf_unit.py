@@ -91,3 +91,12 @@ def test_rendering_gives_up_after_three_rerenders() -> None:
 def test_file_names_are_short_and_plain(parts: tuple[str, str, str], expected: str) -> None:
     name = renderer.file_name(*parts)
     assert name == expected and len(name) <= renderer.MAX_FILE_NAME
+
+
+def test_a_project_shows_every_link() -> None:
+    doc = content()
+    project = items(doc, "projects")[0]
+    project["links"] = ["https://github.com/example-asha/ledger", "https://ledger.example.com"]
+    text = _text(renderer.render(doc, header(), "").pdf)
+    assert "github.com/example-asha/ledger" in text
+    assert "ledger.example.com" in text

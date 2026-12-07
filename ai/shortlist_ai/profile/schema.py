@@ -55,12 +55,16 @@ class Project(_Strict):
     bullets: Annotated[list[str], _first(30)] = Field(
         default_factory=list, description="Each bullet copied verbatim."
     )
-    link: str | None = Field(
-        default=None, description="The [URL_n] token on the project's line, if any."
+    links: Annotated[list[str], _first(5)] = Field(
+        default_factory=list,
+        description="Every [URL_n] token on the project's heading line or in its bullets.",
     )
 
 
 class ProfileExtraction(_Strict):
+    city: str | None = Field(
+        default=None, description="The city in the contact line at the top, as written."
+    )
     education: Annotated[list[Education], _first(10)] = Field(default_factory=list)
     experiences: Annotated[list[Experience], _first(20)] = Field(default_factory=list)
     projects: Annotated[list[Project], _first(20)] = Field(default_factory=list)

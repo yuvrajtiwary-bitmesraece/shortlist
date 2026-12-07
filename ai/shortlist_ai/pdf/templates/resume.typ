@@ -55,7 +55,7 @@
   for p in data.projects {
     row(
       { strong(p.name); if p.tech != "" [ | #emph(p.tech)] },
-      if p.url != none { link(p.url, p.url_text) } else [],
+      if p.links.len() > 0 { p.links.map(l => link(l.url, l.text)).join([ · ]) } else [],
     )
     if p.bullets.len() > 0 { list(..p.bullets.map(b => [#b])) }
     v(0.2em)

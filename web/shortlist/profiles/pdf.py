@@ -9,8 +9,9 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
+from typing import Any
 
-from pypdf import PdfReader
+from pypdf import PageObject, PdfReader
 from pypdf.errors import PdfReadError
 
 logger = logging.getLogger(__name__)
@@ -41,6 +42,94 @@ class PdfText:
     text: str
     page_count: int
     links: list[str] = field(default_factory=list)  # link targets, in page order
+    # Where each http(s) link sits: (offset in `text` just after the linked words, target).
+    anchors: list[tuple[int, str]] = field(default_factory=list)
+
+
+Chunk = tuple[str, float, float]  # a piece of text and where it starts on the page (x, y)
+Rect = tuple[float, float, float, float]  # x1, y1, x2, y2 with x1 <= x2 and y1 <= y2
+Anchor = tuple[int, str]  # offset just after the linked words, link target
+
+
+def _page_text(page: PageObject) -> tuple[str, list[Chunk]]:
+    """The page's text, and each piece of it with its position on the page."""
+    chunks: list[Chunk] = []
+
+    def visit(text: str, cm: list[float], tm: list[float], *_rest: Any) -> None:
+        if text.strip():
+            x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
+            y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+            chunks.append((text, x, y))
+
+    return page.extract_text(visitor_text=visit) or "", chunks
+
+
+def _link_rects(page: PageObject) -> list[tuple[str, Rect | None]]:
+    """Each hyperlink's target and the box of the words it sits on."""
+    found: list[tuple[str, Rect | None]] = []
+    for annot_ref in page.get("/Annots") or []:
+        annot = annot_ref.get_object()
+        action = annot.get("/A")
+        if annot.get("/Subtype") != "/Link" or action is None:
+            continue
+        uri = action.get_object().get("/URI")
+        if not isinstance(uri, str) or not uri.strip():
+            continue
+        rect: Rect | None = None
+        box = annot.get("/Rect")
+        if box is not None and len(box) == 4:
+            x1, y1, x2, y2 = (float(v) for v in box)
+            rect = (min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
+        found.append((uri.strip(), rect))
+    return found
+
+
+def _anchor_offsets(
+    text: str, chunks: list[Chunk], links: list[tuple[str, Rect | None]]
+) -> list[Anchor]:
+    """For each http(s) link, the offset in `text` just after the piece of text it covers.
+
+    The visitor sees the pieces in the order they appear in `text`, so a forward search
+    finds each one. A link's piece is the one on its line (baseline inside the box) that
+    starts closest before the box's right edge: the linked word itself, or the whole
+    line when the PDF writes a line in one piece."""
+    placed: list[tuple[int, float, float]] = []  # end offset, x, y
+    cursor = 0
+    for piece, x, y in chunks:
+        piece = piece.strip()
+        pos = text.find(piece, cursor)
+        if pos < 0:
+            continue
+        cursor = pos + len(piece)
+        placed.append((cursor, x, y))
+    anchors: list[Anchor] = []
+    for uri, rect in links:
+        if rect is None or not uri.lower().startswith(("http://", "https://")):
+            continue
+        _x1, y1, x2, y2 = rect
+        on_line = [(x, end) for end, x, y in placed if y1 - 1 <= y <= y2 and x <= x2 + 1]
+        if on_line:
+            anchors.append((max(on_line)[1], uri))
+    return anchors
+
+
+def _join(pages: list[tuple[str, list[Anchor]]]) -> tuple[str, list[Anchor]]:
+    """The pages joined by newlines and stripped, with the anchors moved along."""
+    parts: list[str] = []
+    anchors: list[Anchor] = []
+    offset = 0
+    for page_text, page_anchors in pages:
+        body = page_text.strip("\n")
+        lead = len(page_text) - len(page_text.lstrip("\n"))
+        if parts:
+            offset += 1  # the newline between pages
+        anchors += [(offset + end - lead, uri) for end, uri in page_anchors if end >= lead]
+        parts.append(body)
+        offset += len(body)
+    joined = "\n".join(parts)
+    lead = len(joined) - len(joined.lstrip())
+    text = joined.strip()
+    return text, [(o - lead, u) for o, u in anchors if lead <= o <= lead + len(text)]
 
 
 def check_upload(data: bytes) -> None:
@@ -65,26 +154,29 @@ def _read(data: bytes) -> PdfText:
         page_count = len(reader.pages)
         if page_count > MAX_PAGES:
             raise ResumeFileError(TOO_MANY_PAGES)
-        texts: list[str] = []
+        pages: list[tuple[str, list[Anchor]]] = []
         links: list[str] = []
         for page in reader.pages:
-            texts.append(page.extract_text() or "")
-            for annot_ref in page.get("/Annots") or []:
-                annot = annot_ref.get_object()
-                action = annot.get("/A")
-                if annot.get("/Subtype") == "/Link" and action is not None:
-                    uri = action.get_object().get("/URI")
-                    if isinstance(uri, str) and uri.strip() and uri.strip() not in links:
-                        links.append(uri.strip())
+            page_text, chunks = _page_text(page)
+            page_links = _link_rects(page)
+            for uri, _rect in page_links:
+                if uri not in links:
+                    links.append(uri)
+            try:
+                page_anchors = _anchor_offsets(page_text, chunks, page_links)
+            except Exception as exc:  # positions are a bonus: never fail an upload on them
+                logger.info("pdf link positions unreadable: %s", type(exc).__name__)
+                page_anchors = []
+            pages.append((page_text, page_anchors))
     except ResumeFileError:
         raise
     except Exception as exc:  # pypdf raises many types on malformed files
         logger.info("pdf unreadable: %s", type(exc).__name__)
         raise ResumeFileError(UNREADABLE) from exc
-    text = "\n".join(t.strip("\n") for t in texts).strip()
+    text, anchors = _join(pages)
     if len("".join(text.split())) < MIN_TEXT_CHARS:
         raise ResumeFileError(NO_TEXT)
-    return PdfText(text=text, page_count=page_count, links=links)
+    return PdfText(text=text, page_count=page_count, links=links, anchors=anchors)
 
 
 def extract_text(data: bytes, timeout_s: float = TIMEOUT_S) -> PdfText:

@@ -102,7 +102,8 @@ class ProfileEntry(models.Model):
     end_date = models.CharField(max_length=40, blank=True)
     score = models.CharField(max_length=40, blank=True)  # education: CGPA / percentage
     tech = ArrayField(models.CharField(max_length=60), default=list, blank=True)  # projects
-    url = models.URLField(max_length=500, blank=True)
+    url = models.URLField(max_length=500, blank=True)  # the first of `links`
+    links = ArrayField(models.URLField(max_length=500), default=list, blank=True)
     sort_order = models.PositiveSmallIntegerField(default=0)
     archived_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

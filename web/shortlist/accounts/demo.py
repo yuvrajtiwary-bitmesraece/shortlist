@@ -303,7 +303,13 @@ def build(now: datetime) -> User:
                 )
             )
     for order, item in enumerate(PROJECTS, start=len(EXPERIENCE)):
-        row = entry(ProfileEntry.Kind.PROJECT, order, title=item["title"], url=item["url"])
+        row = entry(
+            ProfileEntry.Kind.PROJECT,
+            order,
+            title=item["title"],
+            url=item["url"],
+            links=[item["url"]] if item["url"] else [],
+        )
         for text in item["bullets"]:
             evidence.append(
                 EvidenceItem.objects.create(

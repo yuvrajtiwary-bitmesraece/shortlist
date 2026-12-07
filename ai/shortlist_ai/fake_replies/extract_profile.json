@@ -1,4 +1,5 @@
 {
+  "city": "Bengaluru",
   "education": [
     {
       "school": "Example Institute of Technology",
@@ -26,18 +27,34 @@
   "projects": [
     {
       "name": "Campus Ride Share",
-      "tech": ["FastAPI", "PostgreSQL", "Redis", "Docker"],
+      "tech": [
+        "FastAPI",
+        "PostgreSQL",
+        "Redis",
+        "Docker"
+      ],
       "bullets": [
         "Designed a FastAPI backend matching riders by route overlap for 500+ students",
         "Containerised the stack with Docker Compose and deployed it on a free tier VM"
       ],
-      "link": null
+      "links": []
     }
   ],
-  "skills": ["Python", "Django", "FastAPI", "PostgreSQL", "Redis", "Docker", "Git", "Linux"],
+  "skills": [
+    "Python",
+    "Django",
+    "FastAPI",
+    "PostgreSQL",
+    "Redis",
+    "Docker",
+    "Git",
+    "Linux"
+  ],
   "skill_lines": [
     "Languages: Python, SQL, JavaScript",
     "Frameworks and tools: Django, FastAPI, PostgreSQL, Redis, Docker, Git, Linux"
   ],
-  "achievements": ["Finalist, Smart India Hackathon 2024 (software edition)"]
+  "achievements": [
+    "Finalist, Smart India Hackathon 2024 (software edition)"
+  ]
 }
