@@ -578,3 +578,35 @@ One entry per build block: what was built, why, the alternatives, what breaks fi
 
 3. **How do you stop a forged request from linking someone else's Telegram account?**
    The link endpoint needs an HMAC over the timestamp and raw body, using a secret only EarlyBird and Shortlist hold. The timestamp must be within 5 minutes and the compare is constant-time. The code itself is random, single-use, expires in 10 minutes, and is redeemed under a row lock. An attacker needs both the secret and a live code the user generated, which only the user can see.
+
+## Block 11: the interview practice link and production setup (2026-12-07)
+
+### What was built
+
+- **Practice for this interview ↗** (`web/shortlist/jobs/prep.py`). It fills EarlyBird's own `PREP_LINK_TEMPLATE`: same placeholders, same form encoding, same "empty hides it" rule. It then appends what only Shortlist knows: `gaps`, the skills the user's newest fit report marked missing or partial, minus anything a proven requirement shows, and `source=shortlist`.
+- Fit-report rows are matched back to the job's requirements by id *and* text, so a job re-parsed after the run can't attach the wrong skills.
+- The button sits quietly under the job title and on the application page. When the application's status is **Interview**, both pages show it as a green card listing the gaps. The link carries everything; AI Mock Interview needs no API.
+- **The Appendix B prompt** was written against AI Mock Interview's real code (`/dashboard/new`, `prefillFromLink`, its 120-character limits, Clerk's protected routes), not the spec's guess.
+- **Production runbook:** prod accounts, new secrets, and per-environment values in Vercel. The site keeps its address, so nothing that points at it has to change.
+
+### Alternatives considered
+
+- **An API between Shortlist and AI Mock Interview:** it could pass the whole job description and the resume, but it would need auth, a shared secret, a data-sharing story and a privacy-page row. A link with a few public facts (title, company, skill names) is enough to shape the questions, and the user sees exactly what goes over.
+- **Gaps as requirement text:** "3+ years with Kafka in production" says more than "Kafka", but long free text in a URL is fragile, and the other app would have to feed user-controlled prose into a prompt. Short skill names keep the link small and the injection surface tiny.
+- **A new address for production:** a fresh Vercel project per environment is cleaner. But re-pointing QStash schedules, EarlyBird, Google's redirect and the AI service's URL is several manual steps that can each silently break. Keeping the address and swapping values per environment avoids all of them.
+
+### What breaks first
+
+- **10× users:** nothing in the link itself. Each page view runs one extra query (the newest fit report), served by the `runs (user, job, created_at desc)` index.
+- **100× users:** AI Mock Interview's free tier, not Shortlist. Every interview-stage user would be steered there, so its daily limits (shown on its form) become the bottleneck. A per-source quota or a "practice later" queue on its side would follow.
+
+### Likely interview questions
+
+1. **Why put the gaps in a URL? Isn't that leaking data?**
+   The link carries a job title, a company and up to 13 skill names, all from the public job post. It holds no name, email or resume text, and the user clicks it themselves. The gaps reveal what the fit check thinks the user lacks, which is why they go only to an app the same person signs into. The receiving side treats every value as untrusted: limited, escaped, and fenced in prompts.
+
+2. **How do you keep EarlyBird's link and Shortlist's link from drifting apart?**
+   Both read the same `PREP_LINK_TEMPLATE` with the same placeholders and the same encoding (Java's `URLEncoder` vs Python's `quote_plus`, both form encoding). Shortlist only appends parameters, and only when the template doesn't already define them. A unit test pins the exact URL for EarlyBird's default template.
+
+3. **What stops a stale fit report from showing the wrong gaps?**
+   Report rows reference requirements by position (`r1`, `r2`, …). If the job is re-parsed, those positions can point at different requirements. Each row's text must equal the current requirement's text before its skills are used. Otherwise that row adds nothing, and the link simply has no gaps.

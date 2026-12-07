@@ -827,7 +827,112 @@ All three must be `false`. Then, without signing in:
 
 ---
 
-## 12. Backups
+## 12. The practice link and production (Block 11)
+
+The job page and the application page now have **Practice for this interview ↗**. It opens AI Mock Interview's new-interview page with the role, the company and the job's key skills filled in, plus the gaps your fit check found. When an application reaches **Interview**, the button becomes a card of its own on both pages. It's hidden while `PREP_LINK_TEMPLATE` is empty.
+
+Then production: until now the Vercel projects used the dev accounts in every environment. This section gives **Production** its own Google client, Gemini key, Supabase project and secrets. `shortlist-<x>.vercel.app` keeps its address, so QStash's schedules, EarlyBird's `SHORTLIST_BASE_URL` and Google's redirect stay as they are. From then on, dev work happens locally.
+
+### A. The practice button
+
+1. In `web/.env`, set the same template EarlyBird uses:
+   ```
+   PREP_LINK_TEMPLATE=https://ai-mock-interview-dev2.vercel.app/dashboard/new?type=technical&role={title}&company={company}&skills={skills}
+   ```
+   If AI Mock Interview lives somewhere else now, use that address: the same value as EarlyBird's `PREP_LINK_TEMPLATE`.
+2. Restart web and open a job. Under the title: **Practice for this interview ↗**. It opens AI Mock Interview with the role, company and skills filled in.
+3. Mark that job **I applied**, then on its application page **Interview**. Both pages now show the green **Interview stage** card. After a fit check, it lists the gaps that go with the link.
+4. In Vercel → **`shortlist-<x>`** → **Settings** → **Environment Variables**, add `PREP_LINK_TEMPLATE` with the same value, all three environments.
+5. Open a Claude Code session in the **AI Mock Interview** repo and paste everything below the line in [`docs/ai-mock-interview-appendix-b.md`](ai-mock-interview-appendix-b.md). It adds the gaps (as editable focus areas) and a "Prepared from Shortlist" banner. Until then, the link already works: AI Mock Interview ignores the two new parameters.
+
+### B. Production accounts (you do this; I can't create accounts)
+
+Use the **prod** Google account for all of B. These are the steps of section 1, with prod names:
+
+1. **Google Cloud** (section 1A): project `shortlist-prod`, consent screen **External** → **Publish app**. Add `shortlist-<x>.vercel.app` to **Authorized domains**. Client `Shortlist web (prod)`, redirect URI `https://shortlist-<x>.vercel.app/accounts/google/login/callback/`. Copy the client ID and secret.
+2. **AI Studio** (section 1B): import `shortlist-prod`, verify it if asked (**never** the billing option), create an API key for it. Note the free limits on the rate-limit page for the same four models.
+3. **Supabase** (section 1C), on a **separate Supabase account** signed up with the prod Google account. The account EarlyBird uses already has 2 projects.
+   - Project `shortlist-prod`, region **Mumbai**, Data API **off**.
+   - Turn on `vector`, add the private `pdfs` bucket and an S3 access key `shortlist-prod`.
+   - Copy the transaction and session pooler URLs.
+4. **New secrets for prod: never reuse dev's.** In `web/`, run each line and keep the output in your password manager:
+   ```sh
+   uv run python -c "import secrets; print(secrets.token_urlsafe(50))"   # DJANGO_SECRET_KEY
+   uv run python -c "import secrets; print(secrets.token_urlsafe(48))"   # AI_JWT_SECRET
+   uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"   # FIELD_ENCRYPTION_KEYS
+   ```
+5. **GitHub import token** (section 1D step 3): a new fine-grained token `shortlist-prod-github-import`, public repositories, no permissions.
+
+### C. Vercel: Production gets the prod values
+
+In Vercel, a variable can have one value for **Production** and another for **Preview** and **Development**. For each variable below: open it → **Edit** → untick **Production** → **Save**. Then **Add** the same name with the prod value and **only Production** ticked. Everything not listed keeps one value for all three.
+
+**`shortlist-<x>` (web):**
+
+| Variable | Production value |
+|---|---|
+| `DJANGO_SECRET_KEY`, `AI_JWT_SECRET`, `FIELD_ENCRYPTION_KEYS` | the new secrets from B4 |
+| `DATABASE_URL`, `DATABASE_URL_MIGRATIONS` | prod's transaction and session pooler URLs |
+| `STORAGE_S3_ENDPOINT`, `STORAGE_S3_REGION`, `STORAGE_S3_ACCESS_KEY_ID`, `STORAGE_S3_SECRET_ACCESS_KEY` | prod's |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | the prod client's |
+| `GITHUB_TOKEN` | the prod token |
+| `KAFKA_GROUP_ID` | `shortlist` (dev used `shortlist-dev`; the new group starts with new messages only) |
+
+**`shortlist-ai-<x>` (ai):**
+
+| Variable | Production value |
+|---|---|
+| `AI_JWT_SECRET`, `FIELD_ENCRYPTION_KEYS` | the same new secrets as web's Production |
+| `DATABASE_URL`, `DATABASE_URL_MIGRATIONS` | prod's |
+| `STORAGE_S3_*` (all four) | prod's |
+| `GEMINI_API_KEY` | the prod project's key |
+
+Keep as they are: `WEB_BASE_URL`, `AI_BASE_URL`, `WEB_ORIGIN`, `ADMIN_EMAILS`, `TASKS_BACKEND`, `QSTASH_*`, `EARLYBIRD_*`, the other `KAFKA_*`, `PREP_LINK_TEMPLATE` and `LLM_MODE=real`. QStash, Kafka and EarlyBird are EarlyBird's own services, shared on purpose.
+
+### D. First production deploy
+
+1. Redeploy **`shortlist-<x>`** first: its build runs `migrate` on the prod database. Then redeploy **`shortlist-ai-<x>`**: its build creates LangGraph's tables there.
+2. Check:
+   - `https://shortlist-<x>.vercel.app/healthz` → `"database": "ok"`;
+   - `https://shortlist-ai-<x>.vercel.app/health` → `"llm_mode": "real"`.
+3. Schedules: nothing to do, since the address didn't change. To be sure, run `setup_schedules` again as in section 11 C4. Expected: the same three ✓ lines.
+4. The hardening checks of sections 3–11 (`has_table_privilege('anon', …)` → `false`) on the **prod** project's SQL Editor. One query covers every table:
+   ```sql
+   select table_name from information_schema.tables
+   where table_schema = 'public' and has_table_privilege('anon', 'public.' || table_name, 'select');
+   ```
+   It must return **no rows**.
+
+### E. Smoke test on production
+
+On a phone, signed in with your own Google account. Your dev data isn't there: prod starts empty.
+
+1. Sign in, upload your resume, confirm it.
+2. Paste a job → **Check my fit** → review and approve → download the PDF and open its share link.
+3. Add your PDL and Hunter keys again (the guided screens test them). Find people, find an email, **Open in Gmail** (don't send).
+4. **I applied**. Then trigger the follow-up pass by hand against prod. In `web/`, PowerShell, with your day 5 (section 9 A6 shows how to count it):
+   ```powershell
+   $env:DATABASE_URL = "<prod transaction pooler URL>"
+   uv run python manage.py run_followups --now 2026-12-12T10:15+05:30
+   Remove-Item Env:DATABASE_URL
+   ```
+   A variable set in the shell wins over `web/.env`. Expected: "Done 1", and the site's bell shows "Any reply from <company>…".
+5. **Settings → EarlyBird → Connect EarlyBird**, link it in Telegram, and wait for an alert with **Prepare in Shortlist ↗**.
+6. **Practice for this interview ↗** opens AI Mock Interview.
+7. In a private window, signed out, open the landing page (the demo comes in Block 13).
+
+The dev Supabase project now gets no daily traffic and pauses after a week. That's fine: restore it from the dashboard when you work locally.
+
+### F. Send me
+
+- whether each smoke-test step worked (and the exact message of any that didn't);
+- the free limits AI Studio shows for `shortlist-prod`;
+- the hardening query's result (it should be empty);
+- anything that looked wrong.
+
+---
+
+## 13. Backups
 
 Supabase's free plan has **no daily backups**; they start at Pro. Take a manual dump before risky migrations, and on a regular schedule for prod:
 
@@ -837,7 +942,7 @@ supabase db dump --db-url "$DATABASE_URL_MIGRATIONS" -f backup.sql
 
 This is a placeholder; Block 14 completes this section.
 
-## 13. To be written (Block 14)
+## 14. To be written (Block 14)
 
 - Rotating each secret. For the Fernet keys the command exists: put the new key first in `FIELD_ENCRYPTION_KEYS` in both services, deploy, run `uv run python manage.py rotate_encryption` in `web/`, then remove the old key.
 - Gemini budget exhaustion.
