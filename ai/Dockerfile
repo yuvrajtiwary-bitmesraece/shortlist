@@ -2,7 +2,7 @@
 # Shortlist AI service (FastAPI), for docker-compose.yml and the CI smoke test (spec 10).
 # Built in CI only; production runs on Vercel, not from this image.
 
-FROM python:3.13-slim AS builder
+FROM python:3.15-slim AS builder
 COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -23,7 +23,7 @@ COPY . .
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --group serve
 
 
-FROM python:3.13-slim
+FROM python:3.15-slim
 RUN groupadd --system --gid 10001 shortlist \
  && useradd --system --uid 10001 --gid shortlist --create-home shortlist
 WORKDIR /app
