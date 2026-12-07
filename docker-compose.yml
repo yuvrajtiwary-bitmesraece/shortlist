@@ -1,0 +1,84 @@
+# The CI smoke test (spec 9 and 10): web, ai, Postgres with pgvector, and an S3 stand-in
+# for Supabase Storage, with fake LLM replies. .github/workflows/docker.yml runs it; there
+# is no Docker on Yuvraj's laptop.
+#
+# Every key and password below is a throwaway for this test, used nowhere else. Never put
+# a real one in this file.
+
+name: shortlist
+
+x-shared: &shared
+  AI_JWT_SECRET: smoke-test-only-jwt-secret-not-used-anywhere
+  FIELD_ENCRYPTION_KEYS: ON-8xoRgdlyx2H-EI-XQSam2FliE9SAJQMCFz8CD3Fg=
+  DATABASE_SSLMODE: disable
+  AI_BASE_URL: http://ai:8001
+  # S3Mock accepts any credentials and doesn't check signatures.
+  STORAGE_S3_ENDPOINT: http://s3:9090
+  STORAGE_S3_REGION: us-east-1
+  STORAGE_S3_ACCESS_KEY_ID: smoke
+  STORAGE_S3_SECRET_ACCESS_KEY: smoke-test-only
+  STORAGE_BUCKET: pdfs
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: shortlist
+      POSTGRES_PASSWORD: smoke-test-only
+      POSTGRES_DB: shortlist
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shortlist -d shortlist"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  s3:
+    image: adobe/s3mock:5.2.3
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: pdfs
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9090/favicon.ico"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  ai:
+    build: ./ai
+    environment:
+      <<: *shared
+      LLM_MODE: fake
+      WEB_ORIGIN: http://localhost:8000
+      DATABASE_URL: postgresql://shortlist:smoke-test-only@db:5432/shortlist
+      DATABASE_URL_MIGRATIONS: postgresql://shortlist:smoke-test-only@db:5432/shortlist
+    # The LangGraph checkpoint tables first (idempotent), as Vercel's build step does.
+    command: ["sh", "-c", "python -m shortlist_ai.setup_db && exec uvicorn shortlist_ai.app:app --host 0.0.0.0 --port 8001"]
+    ports:
+      - "8001:8001"
+    depends_on:
+      db:
+        condition: service_healthy
+      s3:
+        condition: service_healthy
+
+  web:
+    build: ./web
+    environment:
+      <<: *shared
+      DJANGO_SETTINGS_MODULE: config.settings.container
+      DJANGO_SECRET_KEY: smoke-test-only-django-secret-key-that-is-at-least-fifty-characters
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,web
+      WEB_BASE_URL: http://localhost:8000
+      DATABASE_URL: postgresql://shortlist:smoke-test-only@db:5432/shortlist
+      TASKS_BACKEND: immediate
+      DEMO_ENABLED: "true"
+    # Migrations first, as Vercel's build step does.
+    command: ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn config.wsgi --bind 0.0.0.0:8000 --workers 2 --timeout 60 --access-logfile -"]
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      ai:
+        condition: service_healthy

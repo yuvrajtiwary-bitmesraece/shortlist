@@ -1451,6 +1451,9 @@ dev = [
     { name = "types-pyyaml" },
     { name = "uvicorn" },
 ]
+serve = [
+    { name = "uvicorn" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -1469,7 +1472,7 @@ requires-dist = [
     { name = "pypdf", specifier = ">=7.3.0" },
     { name = "pyyaml", specifier = ">=6.0.4" },
     { name = "qstash", specifier = ">=3.5.0" },
-    { name = "sentry-sdk", extras = ["fastapi"], specifier = ">=2" },
+    { name = "sentry-sdk", specifier = ">=3" },
     { name = "structlog", specifier = ">=25" },
     { name = "typst", specifier = ">=0.15.2" },
     { name = "uuid-utils", specifier = ">=0.20.0" },
@@ -1487,6 +1490,7 @@ dev = [
     { name = "types-pyyaml", specifier = ">=6.0.12.20261206" },
     { name = "uvicorn", specifier = ">=0.55.0" },
 ]
+serve = [{ name = "uvicorn", specifier = ">=0.55.0" }]
 
 [[package]]
 name = "sniffio"
