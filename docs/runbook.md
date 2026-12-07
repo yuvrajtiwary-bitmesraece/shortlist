@@ -719,7 +719,115 @@ Take two screenshots: AI Studio's **API Keys** page after signing in, and the **
 
 ---
 
-## 11. Backups
+## 11. EarlyBird (Block 10)
+
+With EarlyBird connected, its job alerts land in your Shortlist **Jobs** inbox with EarlyBird's match score, every Shortlist notification also reaches you on EarlyBird's Telegram bot, and (if you turn it on) strong matches are prepared for you in the background, up to 3 a day, on your own Gemini key. All of it stays hidden and idle while `EARLYBIRD_ENABLED` is off. Nothing is sent on your behalf: notifications go to you only.
+
+The Shortlist side is built and tested. The EarlyBird side (a link command, a notify endpoint and the **Prepare in Shortlist ↗** button) is a prompt for you to run in the EarlyBird repo: I didn't change EarlyBird.
+
+### A. The EarlyBird side (you do this)
+
+1. Make the shared secret. In `web/`, run:
+   ```sh
+   uv run python -c "import secrets; print(secrets.token_urlsafe(48))"
+   ```
+   Keep it in your password manager. It goes in exactly three places: EarlyBird's `SHORTLIST_SHARED_SECRET`, Shortlist's `EARLYBIRD_SHARED_SECRET` in Vercel, and your own `web/.env`.
+2. Open a Claude Code session in the **EarlyBird** repo and paste everything below the line in [`docs/earlybird-appendix-a.md`](earlybird-appendix-a.md). It has the exact contract Shortlist implements, including the HMAC test vectors both sides check. Review its pull request and merge it.
+3. Where EarlyBird runs, set:
+   - `SHORTLIST_BASE_URL` = `https://shortlist-<x>.vercel.app` (no trailing slash)
+   - `SHORTLIST_SHARED_SECRET` = the secret from step 1
+   - `SHORTLIST_LINK_TEMPLATE` = `https://shortlist-<x>.vercel.app/eb/{postingId}`
+
+   Redeploy EarlyBird.
+
+### B. Locally
+
+1. Pull `main`, then run `uv sync` in `web/` (new package: `confluent-kafka`) and in `ai/` (new package: `qstash`).
+2. In `web/`, run `uv run python manage.py migrate`. This creates `earlybird_links`, `link_codes`, `processed_events`, `pending_alerts`, `dead_letters`, `earlybird_auto_prepares` and `earlybird_consumer_state`, and removes Supabase's `anon`/`authenticated` access to them.
+3. In `web/.env`:
+   - `EARLYBIRD_ENABLED=true`
+   - `EARLYBIRD_BASE_URL` = EarlyBird's public URL, `EARLYBIRD_SHARED_SECRET` = the secret, `EARLYBIRD_BOT_USERNAME` = the bot's username without `@`
+   - Copy every `KAFKA_*` value from EarlyBird's own environment: the names and meanings are the same. PEM values can stay on one line with literal `\n`, as EarlyBird keeps them.
+   - **`KAFKA_GROUP_ID=shortlist-local`**, so your laptop doesn't take messages meant for the dev site. Each group gets every message.
+4. Restart web. **Settings** now has an **EarlyBird** card. Click **Connect EarlyBird**: it shows an 8-character code, **Open EarlyBird in Telegram ↗** and the code's expiry time.
+   - EarlyBird can't reach your laptop, so link with a signed request instead. Put the code, and your EarlyBird user id (the `userId` EarlyBird puts in your alerts), in this and run it in `web/` (PowerShell):
+     ```powershell
+     @'
+     import json, time, httpx
+     from django.conf import settings
+     from shortlist.integrations.earlybird.signing import HEADER, sign
+     body = json.dumps({"code": "PUT-CODE-HERE", "earlybirdUserId": 12345}).encode()
+     headers = {HEADER: sign(body, settings.EARLYBIRD_SHARED_SECRET, int(time.time())), "Content-Type": "application/json"}
+     print(httpx.post("http://localhost:8000/internal/earlybird/link", content=body, headers=headers).text)
+     '@ | uv run python manage.py shell
+     ```
+     Expected: `{"status": "linked"}`. Click **I've connected it**: the card shows **✓ Connected**. The same code again gives 404.
+5. Read EarlyBird's Kafka once. In `web/`:
+   ```sh
+   uv run python manage.py shell -c "from shortlist.integrations.earlybird.consumer import tick; print(tick())"
+   ```
+   - The first tick prints `{}`: a new group starts at the end of each topic (no history), and that position is saved.
+   - After EarlyBird's next poll finds jobs, run it again. Expected, for example: `{'messages': 6, 'job': 5, 'linked': 1, 'auto_off': 1}`. `job` is a new posting, `linked` an alert that reached your inbox, `not_linked` an alert for someone else. `dead_letter` means a message couldn't be read: send me the `dead_letters` row (section E).
+   - If it prints `{'unreachable': 1}`, the laptop can't reach Kafka: check the `KAFKA_*` values against EarlyBird's.
+6. **Jobs** shows the alert with an **EarlyBird · <score>** pill. Open `http://localhost:8000/eb/<a posting id from that alert>`: it opens the job. A posting id Shortlist hasn't read yet shows "This job is on its way".
+7. **Telegram.** If your EarlyBird deploy already has the Appendix A changes, any Shortlist notification now also reaches the bot. To send yourself one (PowerShell, in `web/`):
+   ```powershell
+   uv run python manage.py shell -c "from shortlist.accounts.models import User; from shortlist.tracker import notify; notify.send(User.objects.get(email='you@example.com').id, 'test', 'Test from Shortlist', '/jobs')"
+   ```
+   Expected: the bot sends "Test from Shortlist" with an **Open in Shortlist** button.
+8. Keep `KAFKA_GROUP_ID=shortlist-local` in your `.env`. Never use the dev site's group on the laptop: the two would split the messages between them.
+
+### C. Dev site (Vercel)
+
+1. In **`shortlist-<x>`** → **Settings** → **Environment Variables**, add `EARLYBIRD_ENABLED` = `true`, `EARLYBIRD_BASE_URL`, `EARLYBIRD_SHARED_SECRET`, `EARLYBIRD_BOT_USERNAME`, every `KAFKA_*` value from EarlyBird, and **`KAFKA_GROUP_ID` = `shortlist-dev`**. (Prod gets the default group `shortlist` in Block 11; dev and prod then each see every alert.)
+2. In **`shortlist-ai-<x>`**, add:
+   - `AI_BASE_URL` = `https://shortlist-ai-<x>.vercel.app` (exactly; QStash signs this URL, so a different one makes every background run fail with 401)
+   - `QSTASH_CURRENT_SIGNING_KEY` and `QSTASH_NEXT_SIGNING_KEY`: the same values as web's (section 9B)
+3. Redeploy `shortlist-<x>` first (its build runs `migrate`), then `shortlist-ai-<x>`.
+4. Create the consumer's schedule. With `EARLYBIRD_ENABLED=true` in your local `web/.env`, in `web/`, PowerShell:
+   ```powershell
+   $env:WEB_BASE_URL = "https://shortlist-<x>.vercel.app"
+   uv run python manage.py setup_schedules
+   Remove-Item Env:WEB_BASE_URL
+   ```
+   Expected: `✓ shortlist-daily-followups`, `✓ shortlist-maintenance` and `✓ shortlist-consume-earlybird` (every 15 minutes, no retries). With `EARLYBIRD_ENABLED` off it says the consumer was skipped.
+5. Link for real: on the dev site, **Settings** → **EarlyBird** → **Connect EarlyBird** → **Open EarlyBird in Telegram ↗** → **Start**. The bot answers "Connected to Shortlist ✅". Back in Shortlist, **I've connected it** → **✓ Connected**.
+6. Wait for an alert (at most 15 minutes after EarlyBird sends it). It's in **Jobs** with its score. On the alert in Telegram, **Prepare in Shortlist ↗** opens it.
+7. **Auto-prepare** (needs your own Gemini key, section 10): in the EarlyBird card, tick **Prepare strong matches for me**, set the minimum score (say 75) and **Save**. The next alert at or above it:
+   - shows **Preparing…** in **Jobs**;
+   - within a few minutes, the bot sends "Ready to review: <role> at <company>…" (or "one question for you" if a deal-breaker needs your answer);
+   - Upstash's **QStash** → **Logs** shows a delivery to `shortlist-ai-<x>…/internal/runs/<id>/execute` with 200, then the callback to `shortlist-<x>…/internal/earlybird/prepared/<id>` with 200.
+   - At most 3 a day (IST). Free runs are never used for this.
+
+### D. Check the hardening
+
+In Supabase's **SQL Editor**:
+
+```sql
+select has_table_privilege('anon', 'public.earlybird_links', 'select') as links,
+       has_table_privilege('anon', 'public.pending_alerts', 'select') as pending,
+       has_table_privilege('anon', 'public.dead_letters', 'select') as dead;
+```
+
+All three must be `false`. Then, without signing in:
+- `curl -X POST https://shortlist-<x>.vercel.app/internal/earlybird/link` must answer 401;
+- `curl -X POST https://shortlist-ai-<x>.vercel.app/internal/runs/00000000-0000-0000-0000-000000000000/execute` must answer 401.
+
+### E. Send me
+
+- **Real messages:** 2–3 of each type (`jobs.discovered.v1`, `alerts.requested.v1`, `jobs.closed.v1`), from Aiven's console (the topic's messages view). Replace user ids, chat ids and anything personal with made-up values first; descriptions can be shortened. My fixtures come from EarlyBird's code, not from real messages, and these replace them.
+- the output of each `tick()` you ran, and from the dev site:
+  ```sql
+  select failures, last_ok_at, last_error from earlybird_consumer_state;
+  select topic, error, created_at from dead_letters order by created_at desc limit 5;
+  ```
+- what the bot answered to the link, and whether the test notification arrived with its button;
+- for one auto-prepare: the QStash log statuses and the notification text;
+- anything that looked wrong.
+
+---
+
+## 12. Backups
 
 Supabase's free plan has **no daily backups**; they start at Pro. Take a manual dump before risky migrations, and on a regular schedule for prod:
 
@@ -729,7 +837,7 @@ supabase db dump --db-url "$DATABASE_URL_MIGRATIONS" -f backup.sql
 
 This is a placeholder; Block 14 completes this section.
 
-## 12. To be written (Block 14)
+## 13. To be written (Block 14)
 
 - Rotating each secret. For the Fernet keys the command exists: put the new key first in `FIELD_ENCRYPTION_KEYS` in both services, deploy, run `uv run python manage.py rotate_encryption` in `web/`, then remove the old key.
 - Gemini budget exhaustion.

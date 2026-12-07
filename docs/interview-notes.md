@@ -539,3 +539,42 @@ One entry per build block: what was built, why, the alternatives, what breaks fi
 
 3. **Why is the reset time "1:30 pm IST" in winter and "12:30 pm" in summer?**
    Gemini's daily quotas reset at midnight Pacific time. India has no daylight saving time, so the gap is 13.5 hours under PST and 12.5 hours under PDT. The code takes the next Pacific midnight with `zoneinfo` and converts it to `Asia/Kolkata`. Tests cover both seasons and both days the US clocks change.
+
+## Block 10: EarlyBird's jobs, Telegram linking, notifications and auto-prepare (2026-12-07)
+
+### What was built
+
+- **A Kafka consumer that runs as a scheduled task.** Vercel has no long-lived processes, so a QStash schedule starts one tick every 15 minutes (`web/shortlist/integrations/earlybird/consumer.py`). A tick reads EarlyBird's three topics as the group `shortlist` for up to 25 s or 500 messages. Each event is applied in its own transaction together with a `processed_events (event_id, consumer)` row, so a replayed event is a no-op. A database lease stops two ticks from overlapping.
+- **Offsets are stored only after the database commit.** With `enable.auto.offset.store=false`, an offset is stored only once its transaction has committed, and all stored offsets are committed together at the end of the tick. A crash replays a few events, which idempotency absorbs. A partition the group has never committed starts at its end (no backfill), and that start is committed straight away. Otherwise `latest` would jump to the end on every tick and lose whatever arrived between ticks.
+- **The events as EarlyBird really writes them.** The envelope, type names, field types (`userId` is a long), size caps and PEM handling were read from EarlyBird's code, not taken from the spec. Anything unreadable goes to `dead_letters` and the tick moves on. An alert that arrives before its posting waits in `pending_alerts` for up to 24 hours.
+- **HMAC both ways.** `X-Signature: t=…,v1=hex(HMAC-SHA256("t.body"))`, with a 5-minute window and a constant-time compare. Three fixed vectors are shared with EarlyBird's tests, so the Java and Python sides can't drift.
+- **Linking.** An 8-character code (no 0/O/1/I) lasts 10 minutes and comes with a Telegram deep link. EarlyBird's bot posts the code back, signed, and the link row is written under `select_for_update`.
+- **Notifications.** After its transaction commits, every notification also goes to the bot: up to 3 retries on 5xx, 408 and 429, and a 404 unlinks the user. If the bot keeps failing, sending pauses for 5 minutes so a batch of follow-ups isn't held up.
+- **Auto-prepare.** A strong-enough alert for a user with their own Gemini key creates a queued run, which goes to QStash. QStash calls the AI service's signed `/internal/runs/{id}/execute`, which claims the run once and runs it to its first pause. QStash's callback then tells web to notify the user, and a sweep on every tick catches any callback that never came.
+
+### Alternatives considered
+
+- **An always-on consumer (a worker dyno, Fly machine or Cloud Run):** the most natural fit for Kafka, but none of these is free without a card. A 15-minute tick costs 96 QStash messages a day and keeps everything on Vercel.
+- **Auto-commit:** simpler, but it commits offsets for messages whose transaction may still fail. Manual commits after the database plus idempotent apply give at-least-once delivery with no duplicates.
+- **Kafka transactions or exactly-once:** they only cover Kafka-to-Kafka. The sink here is Postgres, so the standard answer is an idempotency key in the same database transaction.
+- **Polling the run from web instead of a QStash callback:** each poll would be another QStash message or a long-held function. The callback is one signed request, and the sweep covers the rare miss.
+- **Running auto-prepare inside the consumer tick:** a run can take minutes and the tick has 25 s. Handing it to the AI service through QStash keeps the tick short and lets QStash's retry and timeout rules apply.
+
+### What breaks first
+
+- **10× users:** more alerts per tick. 500 messages × one transaction each is fine, but the 3-a-day auto-prepare cap and the own-key requirement keep the expensive part small. Telegram delivery is synchronous in the task, so a big follow-up batch while EarlyBird is slow would hit the pause; a per-notification QStash message would decouple them.
+- **100× users:**
+  - A 15-minute tick adds up to 15 minutes of lag. A long-lived consumer (or a webhook from EarlyBird) would be needed for "find jobs first" to stay true.
+  - One consumer per group means one tick does all the work. More partitions plus parallel ticks with separate leases per partition, or a real consumer fleet, would spread it.
+  - `processed_events` grows by every event times 7 days. Partitioning it by day, or dropping the table in favour of natural keys (unique `eb_alert_id`, upsert by `eb_posting_id`), would cut it.
+
+### Likely interview questions
+
+1. **Your consumer crashes after the database commit but before the Kafka commit. What happens?**
+   The next tick reads those messages again from the last committed offset. Each event's `processed_events` insert hits `ON CONFLICT DO NOTHING` and returns no row, so the event is skipped and counted as a duplicate. That's at-least-once delivery with idempotent processing, which is exactly-once in effect.
+
+2. **Why not just set `auto.offset.reset=latest` and stop there?**
+   `latest` only applies when the group has no committed offset. If nothing arrives during the first tick, nothing gets committed, so the next tick starts again at the new end and skips whatever arrived in between. In `on_assign` the code records the high watermark of each partition that has no committed offset, and commits it at the end of the tick even if no message came.
+
+3. **How do you stop a forged request from linking someone else's Telegram account?**
+   The link endpoint needs an HMAC over the timestamp and raw body, using a secret only EarlyBird and Shortlist hold. The timestamp must be within 5 minutes and the compare is constant-time. The code itself is random, single-use, expires in 10 minutes, and is redeemed under a row lock. An attacker needs both the secret and a live code the user generated, which only the user can see.
