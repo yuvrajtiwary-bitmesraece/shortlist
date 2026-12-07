@@ -1021,7 +1021,59 @@ Signed in with an `ADMIN_EMAILS` account, **Status** is in the top bar (on a wid
 
 ---
 
-## 14. Backups
+## 14. The demo, Docker, security scans and performance (Block 13)
+
+### A. The demo
+
+"Try the demo" on the home page signs a visitor in as a made-up account (Asha Verma, a backend engineer in Pune, with Microsoft's fictional company names) without Google. It's on by default (`DEMO_ENABLED=true`).
+
+1. On the production site, signed out, press **Try the demo**. You land on the jobs list with a blue "Demo" banner.
+2. Open Woodgrove Bank: the fit check (88/100), the resume card and the messages are filled in. **Download PDF** opens a sample PDF.
+3. Try a change, for example **Add a job**. Expected: "This is the read-only demo, so nothing here can be changed or sent." Nothing is saved and nothing is sent anywhere: every outside call (the AI service, PDL, Hunter, GitHub, Gemini, Storage, QStash, EarlyBird) is refused while a demo page loads.
+4. **Leave the demo and use your own resume** signs out.
+
+The account is built on the first visit and rebuilt a week later, so its dates stay believable. To hide the demo, set `DEMO_ENABLED=false` on **`shortlist-<x>`** (web) in Vercel and redeploy. Preview deployments can't use Google sign-in, so check them through the demo.
+
+### B. Docker (nothing to run on your laptop)
+
+There's no Docker on your laptop, and none is needed. On every pull request and every push to `main`, GitHub Actions' **docker** workflow:
+
+1. builds both images (`web/Dockerfile`, `ai/Dockerfile`: `python:3.13-slim`, dependencies from the lockfiles, non-root, with a health check);
+2. starts `docker-compose.yml`: web, ai, Postgres with pgvector, and S3Mock standing in for Supabase Storage, in fake LLM mode;
+3. runs `.github/scripts/smoke.py`: the demo signed out (jobs, a job, the review screen, stats, a refused write, the sample PDF), then one fake application as a made-up user from upload to a PDF in storage, then each demo page 10 times for the warm server time.
+
+The run's **Summary** page shows the server-time table and the database plans. If it fails, open the **Logs** step: it has every container's output.
+
+The keys in `docker-compose.yml` are throwaways for that test. Never put a real one there.
+
+### C. Security scans
+
+- **CodeQL** (`codeql.yml`) checks Python, JavaScript and the workflows on every pull request and weekly. Findings appear under the repository's **Security** → **Code scanning**. Keep **Settings** → **Code security** → CodeQL "Default setup" **off**: this repository uses its own workflow, and GitHub refuses results from both at once.
+- **Dependabot** (`dependabot.yml`) opens update pull requests every Monday morning: both `uv` projects (minor and patch grouped), both Dockerfiles, and the workflow actions. Merge one when its CI is green. For a major version, read its changelog first, or send it to me.
+- In **Settings** → **Code security**, turn on **Dependabot alerts** and **Dependabot security updates** (free for public repositories). They're separate from the weekly updates above.
+- `pip-audit` already runs in CI for both services.
+
+### D. Cold start (you measure it)
+
+The spec asks for a cold-start check on the deployed site, which I can't reach.
+
+1. Leave the production site unused for at least 30 minutes.
+2. In PowerShell, time the first request and then a second one:
+   ```powershell
+   Measure-Command { Invoke-WebRequest https://shortlist-<x>.vercel.app/healthz -UseBasicParsing } | Select-Object TotalMilliseconds
+   Measure-Command { Invoke-WebRequest https://shortlist-<x>.vercel.app/healthz -UseBasicParsing } | Select-Object TotalMilliseconds
+   Measure-Command { Invoke-WebRequest https://shortlist-ai-<x>.vercel.app/health -UseBasicParsing } | Select-Object TotalMilliseconds
+   ```
+3. In Vercel → each project → **Observability** → **Functions**, note the cold starts and the p95 duration for the last day.
+
+### E. Send me
+
+- the three timings and the Observability numbers, for the README's performance table;
+- anything the demo shows that looks wrong or made up in a way that could mislead.
+
+---
+
+## 15. Backups
 
 Supabase's free plan has **no daily backups**; they start at Pro. Take a manual dump before risky migrations, and on a regular schedule for prod:
 
@@ -1031,7 +1083,7 @@ supabase db dump --db-url "$DATABASE_URL_MIGRATIONS" -f backup.sql
 
 This is a placeholder; Block 14 completes this section.
 
-## 15. To be written (Block 14)
+## 16. To be written (Block 14)
 
 - Rotating each secret. For the Fernet keys the command exists: put the new key first in `FIELD_ENCRYPTION_KEYS` in both services, deploy, run `uv run python manage.py rotate_encryption` in `web/`, then remove the old key.
 - Gemini budget exhaustion.

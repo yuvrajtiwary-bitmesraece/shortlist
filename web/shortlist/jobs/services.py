@@ -12,8 +12,9 @@ from typing import Any
 
 from django.db import transaction
 
-from shortlist.common import ratelimit
+from shortlist.common import outside, ratelimit
 from shortlist.runs import ai_client
+from shortlist.runs.models import FitReport
 
 from . import ats, fetch
 from .models import Job, UserJob
@@ -101,9 +102,25 @@ def add_job(user: Any, *, text: str = "", url: str = "") -> UserJob:
     return user_job
 
 
+NOT_READ_IN_DEMO = "The demo doesn't read new jobs. Sign in with Google to check your own."
+
+
+def _stored_details(user: Any, job: Job) -> JobDetails:
+    """No outside calls (the demo): what's already stored, with the deal-breakers from
+    this user's latest fit report for the job."""
+    if job.parsed is None:
+        raise JobInputError(NOT_READ_IN_DEMO)
+    report = (
+        FitReport.objects.filter(run__user=user, run__job=job).order_by("-run__created_at").first()
+    )
+    return JobDetails(parsed=job.parsed, knockouts=report.knockouts if report else [])
+
+
 def load_details(user: Any, job: Job) -> JobDetails:
     """Parsed job + this user's deal-breakers. A new parse counts against 10 a day; one
     that fails is given back, so "Try again" during an outage doesn't use up the day."""
+    if outside.blocked():
+        return _stored_details(user, job)
     counted = job.parsed is None
     now = datetime.now(UTC)
     if counted and not ratelimit.hit(user.pk, ratelimit.JOB_PARSES, now):

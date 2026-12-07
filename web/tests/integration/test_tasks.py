@@ -351,3 +351,18 @@ def test_the_nightly_clean_up(user: User) -> None:
     assert fresh.pk and asked.pk
     # Safe to run twice.
     assert maintenance.call()["referrer_candidates"] == 0
+
+
+def test_maintenance_clears_expired_sessions() -> None:
+    from django.contrib.sessions.backends.db import SessionStore
+    from django.contrib.sessions.models import Session
+
+    old, fresh = SessionStore(), SessionStore()
+    old["n"] = fresh["n"] = 1
+    old.create()
+    fresh.create()
+    Session.objects.filter(session_key=old.session_key).update(
+        expire_date=timezone.now() - timedelta(minutes=1)
+    )
+    assert maintenance.call()["sessions"] == 1
+    assert list(Session.objects.values_list("session_key", flat=True)) == [fresh.session_key]

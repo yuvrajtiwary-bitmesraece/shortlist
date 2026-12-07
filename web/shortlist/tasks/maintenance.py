@@ -13,6 +13,7 @@ What goes, and when:
 - EarlyBird: jobs nobody has in their inbox after 14 days; processed events after 7;
   dead letters after 30; link codes a day after they expire. (Pending alerts go after
   24 hours, in the consumer itself.)
+- expired sign-in sessions (Django keeps them until something clears them).
 
 Every step is a bounded DELETE, safe to run twice.
 """
@@ -20,6 +21,7 @@ Every step is a bounded DELETE, safe to run twice.
 from datetime import timedelta
 from typing import Any
 
+from django.contrib.sessions.models import Session
 from django.db import connection
 from django.db.models import Exists, OuterRef
 from django.tasks import task
@@ -133,4 +135,5 @@ def maintenance() -> dict[str, int]:
         "processed_events": _processed_events(now - 7 * days),
         "dead_letters": DeadLetter.objects.filter(created_at__lt=now - 30 * days).delete()[0],
         "link_codes": LinkCode.objects.filter(expires_at__lt=now - days).delete()[0],
+        "sessions": Session.objects.filter(expire_date__lt=now).delete()[0],
     }
