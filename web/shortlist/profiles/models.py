@@ -18,6 +18,9 @@ from shortlist.common.ids import uuid7
 
 EMBED_DIM = 768
 EVIDENCE_TEXT_MAX = 1000
+# A name, title or school as the resume writes it. Generous, so a long paper title or
+# contribution line is kept whole: shortening it would put words in the user's mouth.
+LINE_MAX = 1000
 
 
 def default_followup_days() -> dict[str, int]:
@@ -42,11 +45,11 @@ class Profile(models.Model):
     phone_enc = models.TextField(blank=True)  # Fernet token, never plaintext
     city = models.CharField(max_length=100, blank=True)
     links = models.JSONField(default=dict, blank=True)  # {"linkedin", "github", "portfolio"}
-    college_name = models.CharField(max_length=200, blank=True)
+    college_name = models.CharField(max_length=LINE_MAX, blank=True)
     college_canonical = models.CharField(max_length=200, blank=True)
     college_linkedin_url = models.URLField(max_length=500, blank=True)
-    degree = models.CharField(max_length=200, blank=True)
-    field = models.CharField(max_length=200, blank=True)
+    degree = models.CharField(max_length=LINE_MAX, blank=True)
+    field = models.CharField(max_length=LINE_MAX, blank=True)
     grad_year = models.PositiveSmallIntegerField(null=True, blank=True)
     years_experience = models.DecimalField(max_digits=4, decimal_places=1, default=0)
     skills = ArrayField(models.CharField(max_length=80), default=list, blank=True)
@@ -98,10 +101,10 @@ class ProfileEntry(models.Model):
     )
     kind = models.CharField(max_length=20, choices=Kind.choices)
     section = models.CharField(max_length=80, blank=True)  # other: e.g. "Open Source"
-    org = models.CharField(max_length=200, blank=True)  # company or school
-    title = models.CharField(max_length=200, blank=True)  # role, project name or degree
-    field = models.CharField(max_length=200, blank=True)  # education: field of study
-    location = models.CharField(max_length=120, blank=True)
+    org = models.CharField(max_length=LINE_MAX, blank=True)  # company or school
+    title = models.CharField(max_length=LINE_MAX, blank=True)  # role, project name, degree
+    field = models.CharField(max_length=LINE_MAX, blank=True)  # education: field of study
+    location = models.CharField(max_length=LINE_MAX, blank=True)
     start_date = models.CharField(max_length=40, blank=True)
     end_date = models.CharField(max_length=40, blank=True)
     score = models.CharField(max_length=40, blank=True)  # education: CGPA / percentage

@@ -373,6 +373,19 @@ def test_confirm_errors_are_shown_and_nothing_is_saved(
     assert not EvidenceItem.objects.filter(user=user).exists()
 
 
+def test_long_resume_lines_are_saved_whole(signed_in: Client, user: User, ai: Any) -> None:
+    paper = "A Study of Retry Storms in Shared Free-Tier Model Serving, " * 6  # ~350 chars
+    school = "Example Institute of Technology and Science, " * 6
+    upload_row = uploaded(signed_in)
+    response = signed_in.post(
+        f"/onboarding/confirm/{upload_row.id}",
+        confirm_data(**{"oth-1-title": paper.strip(), "edu-0-school": school.strip()}),
+    )
+    assert response.status_code == 302, response.content.decode()[:2000]
+    assert ProfileEntry.objects.get(user=user, title=paper.strip()).section == "Publications"
+    assert Profile.objects.get(user=user).college_name == school.strip()
+
+
 def test_reconfirming_archives_old_resume_evidence_keeps_github_and_reuses_vectors(
     signed_in: Client, user: User, ai: Any
 ) -> None:

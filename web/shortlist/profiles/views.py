@@ -80,7 +80,7 @@ def resume(request: HttpRequest) -> HttpResponse:
 def same_file_notice(upload: ResumeUpload) -> str:
     """Says plainly that the file is byte for byte one uploaded before, and when."""
     local = timezone.localtime(upload.created_at)
-    when = f"{dateformat.format(local, 'j M')} at {dateformat.format(local, 'g:i A')}"
+    when = f"{dateformat.format(local, 'j M')} at {dateformat.format(local, 'g:i A')} IST"
     return (
         f"This is the same PDF you uploaded on {when}, so you're seeing that reading again. "
         "If you changed your resume, pick the new file. On a phone, choose it from "
