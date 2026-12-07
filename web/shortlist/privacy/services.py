@@ -23,6 +23,7 @@ from django.db.models import Model, QuerySet
 
 from shortlist.accounts.models import User
 from shortlist.emails.models import EmailContact
+from shortlist.integrations.earlybird.models import EarlyBirdLink
 from shortlist.jobs.models import UserJob
 from shortlist.keys.models import ApiCredential, SecurityEvent
 from shortlist.outreach.models import OutreachDraft
@@ -132,7 +133,15 @@ def export_data(user: User, now: datetime) -> dict[str, Any]:
         "security_events": _rows(
             SecurityEvent.objects.filter(user=user).order_by("created_at"), exclude=("user",)
         ),
+        "earlybird": _earlybird(user),
     }
+
+
+def _earlybird(user: User) -> dict[str, Any] | None:
+    link = EarlyBirdLink.objects.filter(user=user).first()
+    if link is None:
+        return None
+    return {"earlybird_user_id": link.earlybird_user_id, "linked_at": link.linked_at}
 
 
 def _delete_checkpoints(run_ids: list[str]) -> int:

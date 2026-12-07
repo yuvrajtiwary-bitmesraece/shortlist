@@ -1,8 +1,10 @@
-"""Notifications (spec 3.11): the in-app list for now. EarlyBird's Telegram bot joins as
-a second channel in Block 10. Each notification links back into Shortlist."""
+"""Notifications (spec 3.11, 3.14): the in-app list, and EarlyBird's Telegram bot for
+users who linked it (sent after the row commits; a failure there never stops the
+in-app one). Each notification links back into Shortlist."""
 
 from typing import Any
 
+from django.db import transaction
 from django.utils import timezone
 
 from shortlist.accounts.models import User
@@ -13,13 +15,21 @@ MAX_TEXT = 500
 
 
 def send(user_id: Any, kind: str, text: str, url: str) -> Notification:
-    return Notification.objects.create(
+    notification = Notification.objects.create(
         user_id=user_id,
         kind=kind,
         text=text[:MAX_TEXT],
         url=url[:300],
         delivered_at=timezone.now(),
     )
+    transaction.on_commit(lambda: _through_earlybird(notification), robust=True)
+    return notification
+
+
+def _through_earlybird(notification: Notification) -> None:
+    from shortlist.integrations.earlybird import deliver
+
+    deliver.deliver(notification)
 
 
 def admins(kind: str, text: str, url: str) -> int:

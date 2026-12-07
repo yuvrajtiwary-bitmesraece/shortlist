@@ -23,7 +23,14 @@ class Command(BaseCommand):
 
     def handle(self, *args: Any, **options: Any) -> None:
         base = settings.WEB_BASE_URL
+        wanted = [s for s in SCHEDULES.values() if s.wanted]
         for schedule in SCHEDULES.values():
+            if not schedule.wanted:
+                self.stdout.write(
+                    f"{schedule.schedule_id}: skipped, {schedule.needs} is off. If it exists "
+                    "from before, delete it in the Upstash console (it costs 96 messages a day)."
+                )
+                continue
             self.stdout.write(
                 f"{schedule.schedule_id}: {schedule.cron} → {qstash.endpoint(schedule.path)}"
                 f"  ({schedule.about})"
@@ -38,12 +45,12 @@ class Command(BaseCommand):
                 "with the deployed site's values."
             )
         client = qstash.client()
-        for schedule in SCHEDULES.values():
+        for schedule in wanted:
             client.schedule.create(
                 destination=qstash.endpoint(schedule.path),
                 cron=schedule.cron,
                 schedule_id=schedule.schedule_id,
-                retries=qstash.RETRIES,
+                retries=schedule.retries,
             )
             self.stdout.write(self.style.SUCCESS(f"✓ {schedule.schedule_id}"))
         others = [

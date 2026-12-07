@@ -162,6 +162,14 @@
   .chip {
     @apply rounded-lg border border-slate-700 bg-slate-800/60 px-2.5 py-1.5 text-xs text-slate-300;
   }
+  /* Jobs that came from EarlyBird's alerts. */
+  .pill-eb {
+    @apply bg-sky-500/15 text-sky-300 ring-sky-500/25;
+  }
+  /* The EarlyBird link code: big, spaced, easy to read off a phone. */
+  .code-box {
+    @apply inline-flex items-center rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-2 font-mono text-2xl font-semibold tracking-[0.3em] text-sky-100;
+  }
   /* Resume review (job page): the edit box shows only when "Edit" is chosen. */
   .review-bullet {
     @apply rounded-lg border border-slate-800 p-3;

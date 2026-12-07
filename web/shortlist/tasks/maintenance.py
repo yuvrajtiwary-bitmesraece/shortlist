@@ -9,9 +9,11 @@ What goes, and when:
   2026-12-07), with the emails written to them;
 - read notifications after 60 days;
 - rate-limit windows after 2 days; finished task rows after 30; QStash day counts
-  and AI usage counts (llm_usage_daily) after 90.
+  and AI usage counts (llm_usage_daily) after 90;
+- EarlyBird: jobs nobody has in their inbox after 14 days; processed events after 7;
+  dead letters after 30; link codes a day after they expire. (Pending alerts go after
+  24 hours, in the consumer itself.)
 
-EarlyBird's jobs and processed events join this list with the block that creates them.
 Every step is a bounded DELETE, safe to run twice.
 """
 
@@ -25,6 +27,8 @@ from django.utils import timezone
 
 from shortlist.common.models import RateCounter
 from shortlist.emails.models import EmailContact
+from shortlist.integrations.earlybird.models import DeadLetter, LinkCode
+from shortlist.jobs.models import Job, UserJob
 from shortlist.outreach.models import OutreachDraft
 from shortlist.referrers.models import ReferrerCandidate
 from shortlist.runs.models import LlmUsageDaily, Run, RunEvent
@@ -84,6 +88,27 @@ def _emails(before: Any) -> int:
     return EmailContact.objects.filter(id__in=ids).delete()[0]
 
 
+def _earlybird_jobs(before: Any) -> int:
+    """Shared EarlyBird jobs that never reached anyone's inbox (or left every inbox)."""
+    in_an_inbox = UserJob.objects.filter(job_id=OuterRef("pk"))
+    ids = list(
+        Job.objects.filter(source=Job.Source.EARLYBIRD, owner__isnull=True, created_at__lt=before)
+        .exclude(Exists(in_an_inbox))
+        .values_list("id", flat=True)[:5000]
+    )
+    return Job.objects.filter(id__in=ids).delete()[0]
+
+
+def _processed_events(before: Any) -> int:
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "DELETE FROM processed_events WHERE ctid IN (SELECT ctid FROM processed_events "
+            "WHERE processed_at < %s LIMIT 20000)",
+            [before],
+        )
+        return cursor.rowcount
+
+
 @task
 def maintenance() -> dict[str, int]:
     now = timezone.now()
@@ -100,4 +125,8 @@ def maintenance() -> dict[str, int]:
         "llm_usage_days": LlmUsageDaily.objects.filter(
             pacific_date__lt=(now - 90 * days).date()
         ).delete()[0],
+        "earlybird_jobs": _earlybird_jobs(now - 14 * days),
+        "processed_events": _processed_events(now - 7 * days),
+        "dead_letters": DeadLetter.objects.filter(created_at__lt=now - 30 * days).delete()[0],
+        "link_codes": LinkCode.objects.filter(expires_at__lt=now - days).delete()[0],
     }

@@ -18,6 +18,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from shortlist.accounts.models import User
 from shortlist.common import ratelimit
+from shortlist.integrations.earlybird.views import card_context as earlybird_card_context
 from shortlist.jobs.models import UserJob
 from shortlist.keys import services as key_services
 from shortlist.keys.guides import GUIDES
@@ -100,6 +101,7 @@ def settings_page(request: HttpRequest) -> HttpResponse:
         ],
         "placeholders": templates.COMMON,
         "email_only": templates.ALLOWED["cold_email_body"][len(templates.COMMON) :],
+        **earlybird_card_context(user),
     }
     return render(request, "outreach/settings.html", context)
 

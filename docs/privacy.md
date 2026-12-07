@@ -35,6 +35,11 @@ The Supabase `anon` and `authenticated` roles have no access to any table (each 
 | Referrer candidates (PDL) | Public LinkedIn links of people who could refer | PDL, on the user's own key (company, filters) | 30 days if left `shown`/`left` |
 | Work emails (Hunter) | Cold emails | Hunter, on the user's own key (domain, the person's name) | 30 days unless the user applied to that job |
 | Applications, events, notifications | Tracker and reminders | Gemini writes follow-ups from the job alone; names are filled in afterwards | Until delete everything; read notifications 60 days |
+| EarlyBird link (`earlybird_links`: EarlyBird user id, linked at) | Alerts into the inbox; notifications through EarlyBird's Telegram bot | EarlyBird: each notification's text, a button link, the EarlyBird user id | Until the user disconnects or deletes everything |
+| Link codes (`link_codes`) | Linking through the bot | EarlyBird (the code, through the user's own Telegram message) | 10 minutes; rows go a day later |
+| EarlyBird jobs (shared, no owner) | Parsed once for everyone they were sent to | Gemini (the post, during someone's run) | 14 days unless in some user's inbox |
+| `processed_events`, `pending_alerts`, `dead_letters` | Applying each Kafka event once; alerts waiting for their job; unreadable events | Nobody | 7 days / 24 hours / 30 days |
+| Auto-prepare rows (`earlybird_auto_prepares`) | At most 3 background runs a day; telling the user once | Nobody | With the run |
 | API keys (Gemini, PDL, Hunter) | Calling those services | Only the key's own service | Until the key or everything is deleted |
 | `llm_usage_daily` | The app's daily budget; own-key usage counted under the user id | Nobody | 90 days |
 | Rate-limit counters | Abuse limits | Nobody | 2 days |
@@ -53,9 +58,13 @@ The nightly clean-up (`web/shortlist/tasks/maintenance.py`) enforces the retenti
 
 Both run only on the user's own key, only when the user asks (Find people, Find email). PDL data is used only to show public profile links, and is kept minimally and briefly (30 days unless acted on). Hunter's emails are kept 30 days unless the user applied.
 
+## EarlyBird
+
+Off unless `EARLYBIRD_ENABLED`. Shortlist reads EarlyBird's job and alert events from Kafka (consumer group `shortlist`); an alert only lands in an inbox when that EarlyBird user linked a Shortlist account themselves, with a one-time code. Notifications sent through EarlyBird carry only the notification's text and a link back into Shortlist, signed with the shared secret. A 404 from EarlyBird (the user blocked the bot) removes the link. Auto-prepare runs only on the user's own Gemini key, never on a free run.
+
 ## Export
 
-`POST /privacy/export` (signed in) returns one JSON file (`web/shortlist/privacy/services.py`): account, profile (phone decrypted), entries, evidence (no embeddings), jobs, runs with fit reports, resume versions (no share tokens), drafts, referrers, work emails, applications with their events, notifications, key details (provider, last 4, status), and security events. Each export is recorded as a `security_events` row of type `export`.
+`POST /privacy/export` (signed in) returns one JSON file (`web/shortlist/privacy/services.py`): account, profile (phone decrypted), entries, evidence (no embeddings), jobs, runs with fit reports, resume versions (no share tokens), drafts, referrers, work emails, applications with their events, notifications, key details (provider, last 4, status), security events, and the EarlyBird link (EarlyBird user id, linked at). Each export is recorded as a `security_events` row of type `export`.
 
 ## Delete everything
 

@@ -31,8 +31,19 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # A real broker for the EarlyBird consumer's test (spec 9); KRaft, PLAINTEXT,
+      # advertised as localhost:9092.
+      kafka:
+        image: apache/kafka:3.9.0
+        ports: ["9092:9092"]
+        options: >-
+          --health-cmd "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092"
+          --health-interval 5s
+          --health-timeout 10s
+          --health-retries 24
     env:
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/shortlist
+      KAFKA_TEST_BOOTSTRAP: localhost:9092
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2

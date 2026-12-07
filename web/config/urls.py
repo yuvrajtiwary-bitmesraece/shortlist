@@ -4,6 +4,7 @@ from django.urls import include, path
 
 from shortlist.common.views import home
 from shortlist.emails import views as emails
+from shortlist.integrations.earlybird import views as earlybird
 from shortlist.keys import views as keys
 from shortlist.ops.views import healthz
 from shortlist.outreach import views as outreach
@@ -79,7 +80,15 @@ urlpatterns = [
     path("stats", tracker.stats_page, name="stats"),
     path("internal/tasks/run", internal.run_task, name="internal_task_run"),
     path("internal/schedules/<slug:name>", internal.run_schedule, name="internal_schedule"),
+    path("internal/earlybird/link", earlybird.link, name="earlybird_link"),
+    path(
+        "internal/earlybird/prepared/<uuid:run_id>",
+        earlybird.prepared,
+        name="earlybird_prepared",
+    ),
+    path("eb/<uuid:posting_id>", earlybird.open_posting, name="earlybird_posting"),
     path("settings", outreach.settings_page, name="settings"),
+    path("settings/earlybird", earlybird.card, name="earlybird_card"),
     path("privacy", privacy.privacy_page, name="privacy"),
     path("privacy/export", privacy.export, name="privacy_export"),
     path("privacy/delete", privacy.delete, name="privacy_delete"),

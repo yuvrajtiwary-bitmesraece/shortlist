@@ -13,6 +13,14 @@
           <span class="min-w-0">
             <span class="block truncate font-medium">{{ item.job.display_title }}</span>
             <span class="block truncate text-sm text-slate-400">{{ item.job.display_company|default:"Company not read yet" }} · added {{ item.created_at|date:"j M" }}</span>
+            {% if item.origin == "earlybird" or item.job.closed_at or item.run_status %}
+              <span class="mt-1.5 flex flex-wrap gap-1.5">
+                {% if item.origin == "earlybird" %}<span class="pill pill-eb">EarlyBird{% if item.eb_score is not None %} · {{ item.eb_score }}{% endif %}</span>{% endif %}
+                {% if item.job.closed_at %}<span class="pill pill-warn">Closed</span>{% endif %}
+                {% if item.run_status == "queued" or item.run_status == "running" %}<span class="pill pill-info">Preparing…</span>
+                {% elif item.run_status == "awaiting_input" %}<span class="pill pill-proven">Ready for you</span>{% endif %}
+              </span>
+            {% endif %}
           </span>
           {% if item.fit_score is not None %}
             <span class="pill pill-missing" title="Fit score">{{ item.fit_score }}/100</span>
@@ -26,7 +34,7 @@
 {% else %}
   <section class="card mt-6 max-w-xl">
     <p class="font-medium">No jobs yet.</p>
-    <p class="mt-1 text-sm text-slate-400">Paste a job post or a link, and Shortlist checks each requirement against your own evidence.</p>
+    <p class="mt-1 text-sm text-slate-400">Paste a job post or a link, and Shortlist checks each requirement against your own evidence.{% if earlybird_available %} Or <a href="{% url 'settings' %}#earlybird-card" class="link">connect EarlyBird</a>, and its alerts land here.{% endif %}</p>
     <a href="{% url 'jobs_new' %}" class="btn btn-primary mt-4">Add your first job</a>
   </section>
 {% endif %}

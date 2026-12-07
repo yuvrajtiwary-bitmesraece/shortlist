@@ -20,6 +20,7 @@ from django_htmx.http import HttpResponseClientRedirect
 
 from shortlist.accounts.models import User
 from shortlist.emails.views import hr_context
+from shortlist.integrations.earlybird import linking
 from shortlist.outreach import brief
 from shortlist.outreach.views import messages_context
 from shortlist.profiles.models import EvidenceItem
@@ -70,13 +71,19 @@ def inbox(request: HttpRequest) -> HttpResponse:
         .order_by("-run__created_at")
         .values("score")[:1]
     )
+    latest_status = (
+        Run.objects.filter(user=user, job=OuterRef("job"), kind=Run.Kind.APPLICATION)
+        .order_by("-created_at")
+        .values("status")[:1]
+    )
     items = (
         UserJob.objects.filter(user=user)
         .select_related("job")
-        .annotate(fit_score=Subquery(latest_score))
+        .annotate(fit_score=Subquery(latest_score), run_status=Subquery(latest_status))
         .order_by("-created_at")[:100]
     )
-    return render(request, "jobs/inbox.html", {"items": items})
+    context = {"items": items, "earlybird_available": linking.available()}
+    return render(request, "jobs/inbox.html", context)
 
 
 @login_required
