@@ -90,6 +90,7 @@ class GeminiEmbedder:
                 logger.info("embed rate limited retry_after=%s", retry_delay_seconds(exc))
                 raise LLMRateLimited() from exc
             if exc.code in (401, 403) or (exc.code == 400 and key_rejected(exc)):
+                logger.warning("embed key refused model=%s %s", self.model, google_reason(exc))
                 raise LLMKeyInvalid() from exc
             logger.warning("embed request refused model=%s %s", self.model, google_reason(exc))
             raise LLMError() from exc
