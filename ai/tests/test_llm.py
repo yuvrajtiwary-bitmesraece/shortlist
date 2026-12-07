@@ -305,3 +305,28 @@ def test_google_reason_is_short_and_names_the_status() -> None:
     reason = google_reason(refused(404, body))
     assert reason.startswith("NOT_FOUND: x")
     assert len(reason) < 320
+
+
+async def test_a_503_is_logged_with_googles_message_and_retried(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from google.genai import errors
+    from langchain_google_genai.chat_models import _handle_server_error
+
+    body = {
+        "error": {
+            "code": 503,
+            "message": "The model is overloaded. Please try again later.",
+            "status": "UNAVAILABLE",
+        }
+    }
+    try:
+        _handle_server_error(errors.ServerError(503, body))
+    except Exception as exc:  # it always raises
+        overloaded = exc
+    client = gemini_answering(monkeypatch, [overloaded, "ok"])
+    caplog.set_level("INFO")
+    result = await client.structured("extract_profile", Answer, "s", "u", max_output_tokens=10)
+    assert result.model == "gemini-3.5-flash-lite"  # second try on the same model
+    logged = [r.getMessage() for r in caplog.records if "transient" in r.getMessage()]
+    assert "UNAVAILABLE: The model is overloaded" in logged[0]

@@ -251,7 +251,7 @@ class GeminiLLM(RetryingLLM):
         except (GoogleAPIError, TimeoutError) as exc:
             if key_rejected(exc):
                 raise LLMKeyInvalid() from exc
-            raise TransientError(type(exc).__name__) from exc
+            raise TransientError(google_reason(exc)) from exc
         except ChatGoogleGenerativeAIError as exc:
             # Every other client error: 400 (GoogleInvalidRequestError, which is also how
             # Google answers a bad key), 404 and the rest. langchain-google-genai 4.5
