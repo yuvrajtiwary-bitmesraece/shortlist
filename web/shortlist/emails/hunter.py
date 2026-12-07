@@ -26,6 +26,8 @@ import httpx
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 
+from shortlist.ops import provider_errors
+
 logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.hunter.io/v2"
@@ -122,6 +124,15 @@ def _error_id(response: httpx.Response) -> str:
 
 
 def _send(path: str, key: str, params: dict[str, str] | None = None) -> tuple[int, dict[str, Any]]:
+    """One GET; a failure is counted for /status (its kind only)."""
+    try:
+        return _call(path, key, params)
+    except HunterError as exc:
+        provider_errors.record("hunter", exc.kind)
+        raise
+
+
+def _call(path: str, key: str, params: dict[str, str] | None = None) -> tuple[int, dict[str, Any]]:
     """One GET, retried once after a short wait if Hunter says 403 (its rate limit)."""
     headers = {"X-API-KEY": key, "Accept": "application/json"}
 

@@ -6,7 +6,7 @@ from shortlist.common.views import home
 from shortlist.emails import views as emails
 from shortlist.integrations.earlybird import views as earlybird
 from shortlist.keys import views as keys
-from shortlist.ops.views import healthz
+from shortlist.ops.views import healthz, status_page
 from shortlist.outreach import views as outreach
 from shortlist.privacy import views as privacy
 from shortlist.referrers import views as referrers
@@ -24,6 +24,7 @@ admin.site.site_title = "Shortlist admin"
 urlpatterns = [
     path("", home, name="home"),
     path("healthz", healthz, name="healthz"),
+    path("status", status_page, name="status"),
     path("ai/token", ai_token, name="ai_token"),
     path("onboarding/", include("shortlist.profiles.urls")),
     path("jobs/", include("shortlist.jobs.urls")),

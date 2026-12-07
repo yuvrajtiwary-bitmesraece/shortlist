@@ -118,6 +118,8 @@ class ConsumerState(models.Model):
     lease_until = models.DateTimeField(null=True, blank=True)
     failures = models.PositiveIntegerField(default=0)  # in a row
     last_ok_at = models.DateTimeField(null=True, blank=True)
+    # Messages still waiting in Kafka after the last good tick (None: unknown).
+    lag = models.PositiveIntegerField(null=True, blank=True)
     last_error = models.CharField(max_length=300, blank=True)
     alerted_at = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)

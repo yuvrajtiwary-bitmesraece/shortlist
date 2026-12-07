@@ -58,7 +58,9 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
-    # First, so its total covers every other middleware.
+    # First, so every log line of the request (the timing one too) carries its id.
+    "shortlist.ops.observability.RequestIdMiddleware",
+    # Next, so its total covers every other middleware.
     "shortlist.ops.middleware.ServerTimingMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
@@ -272,12 +274,12 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 
-# --- Logging (JSON logs via structlog arrive with observability, Block 12) ---
+# --- Logging: JSON lines with the request id (shortlist/ops/observability.py) ---
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "formatters": {"plain": {"format": "%(levelname)s %(name)s %(message)s"}},
-    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "plain"}},
+    "formatters": {"json": {"()": "shortlist.ops.observability.json_formatter"}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "json"}},
     "root": {"handlers": ["console"], "level": "WARNING"},
     "loggers": {
         "shortlist": {"handlers": ["console"], "level": "INFO", "propagate": False},
@@ -287,3 +289,11 @@ LOGGING = {
         "httpcore": {"level": "WARNING"},
     },
 }
+
+# --- Errors: Sentry, only with SENTRY_DSN set (no personal data: observability.py) ---
+SENTRY_DSN = env.str("SENTRY_DSN", default="")
+SENTRY_ENVIRONMENT = env.str("SENTRY_ENVIRONMENT", default="local")
+if SENTRY_DSN:
+    from shortlist.ops.observability import init_sentry
+
+    init_sentry(SENTRY_DSN, release=GIT_SHA, environment=SENTRY_ENVIRONMENT)

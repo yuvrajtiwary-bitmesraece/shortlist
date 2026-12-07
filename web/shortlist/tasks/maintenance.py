@@ -8,8 +8,8 @@ What goes, and when:
 - work emails Hunter found, after 30 days, unless the user applied to that job (decided
   2026-12-07), with the emails written to them;
 - read notifications after 60 days;
-- rate-limit windows after 2 days; finished task rows after 30; QStash day counts
-  and AI usage counts (llm_usage_daily) after 90;
+- rate-limit windows after 2 days; finished task rows after 30; QStash day counts,
+  AI usage counts (llm_usage_daily) and PDL/Hunter error counts after 90;
 - EarlyBird: jobs nobody has in their inbox after 14 days; processed events after 7;
   dead letters after 30; link codes a day after they expire. (Pending alerts go after
   24 hours, in the consumer itself.)
@@ -29,6 +29,7 @@ from shortlist.common.models import RateCounter
 from shortlist.emails.models import EmailContact
 from shortlist.integrations.earlybird.models import DeadLetter, LinkCode
 from shortlist.jobs.models import Job, UserJob
+from shortlist.ops.models import ProviderErrorDay
 from shortlist.outreach.models import OutreachDraft
 from shortlist.referrers.models import ReferrerCandidate
 from shortlist.runs.models import LlmUsageDaily, Run, RunEvent
@@ -122,6 +123,9 @@ def maintenance() -> dict[str, int]:
         "rate_counters": RateCounter.objects.filter(window_start__lt=now - 2 * days).delete()[0],
         "task_results": TaskRecord.objects.filter(finished_at__lt=now - 30 * days).delete()[0],
         "qstash_days": QStashDay.objects.filter(day__lt=(now - 90 * days).date()).delete()[0],
+        "provider_error_days": ProviderErrorDay.objects.filter(
+            day__lt=(now - 90 * days).date()
+        ).delete()[0],
         "llm_usage_days": LlmUsageDaily.objects.filter(
             pacific_date__lt=(now - 90 * days).date()
         ).delete()[0],
