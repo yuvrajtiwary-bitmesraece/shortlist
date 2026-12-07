@@ -14,6 +14,7 @@ from django.core.validators import MaxValueValidator, MinValueValidator, URLVali
 
 from . import pdf
 from .github import clean_username
+from .models import LINE_MAX
 
 INPUT = "field"  # tailwind/input.css
 AREA = INPUT + " font-mono field-grow"
@@ -175,18 +176,18 @@ class _EntryForm(_Styled):
 
 
 class EducationForm(_Styled):
-    school = forms.CharField(max_length=200)
-    degree = forms.CharField(max_length=200, required=False)
-    field = forms.CharField(label="Field of study", max_length=200, required=False)
+    school = forms.CharField(max_length=LINE_MAX)
+    degree = forms.CharField(max_length=LINE_MAX, required=False)
+    field = forms.CharField(label="Field of study", max_length=LINE_MAX, required=False)
     start = forms.CharField(max_length=40, required=False)
     end = forms.CharField(max_length=40, required=False)
     score = forms.CharField(label="CGPA / %", max_length=40, required=False)
 
 
 class ExperienceForm(_EntryForm):
-    title = forms.CharField(label="Role", max_length=200)
-    org = forms.CharField(label="Company", max_length=200)
-    location = forms.CharField(max_length=120, required=False)
+    title = forms.CharField(label="Role", max_length=LINE_MAX)
+    org = forms.CharField(label="Company", max_length=LINE_MAX)
+    location = forms.CharField(max_length=LINE_MAX, required=False)
     start = forms.CharField(max_length=40, required=False)
     end = forms.CharField(max_length=40, required=False)
 
@@ -194,7 +195,7 @@ class ExperienceForm(_EntryForm):
 
 
 class ProjectForm(_EntryForm):
-    name = forms.CharField(max_length=200)
+    name = forms.CharField(max_length=LINE_MAX)
     tech = forms.CharField(label="Tech (comma-separated)", max_length=500, required=False)
     links = _links_field("For example the code and a live demo.")
 
@@ -214,9 +215,9 @@ class OtherForm(_EntryForm):
         max_length=80, help_text="As your resume names it, for example Open Source."
     )
     title = forms.CharField(
-        max_length=200, help_text="Your role or contribution, or the paper or award."
+        max_length=LINE_MAX, help_text="Your role or contribution, or the paper or award."
     )
-    org = forms.CharField(label="Organisation or project", max_length=200, required=False)
+    org = forms.CharField(label="Organisation or project", max_length=LINE_MAX, required=False)
     start = forms.CharField(max_length=40, required=False)
     end = forms.CharField(max_length=40, required=False)
     links = _links_field("For example the merged pull request or the paper.")

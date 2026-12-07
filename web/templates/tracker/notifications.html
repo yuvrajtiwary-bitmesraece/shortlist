@@ -10,7 +10,7 @@
           <span class="mt-1.5 size-2 shrink-0 rounded-full {% if n.id in unread %}bg-indigo-400{% else %}bg-slate-700{% endif %}" aria-hidden="true"></span>
           <span class="min-w-0">
             <span class="block text-sm {% if n.id in unread %}font-medium text-white{% else %}text-slate-300{% endif %}">{{ n.text }}</span>
-            <span class="mt-0.5 block text-xs text-slate-400">{{ n.created_at|date:"D j M, H:i" }}{% if n.id in unread %} · new{% endif %}</span>
+            <span class="mt-0.5 block text-xs text-slate-400">{{ n.created_at|date:"D j M, g:i A" }} IST{% if n.id in unread %} · new{% endif %}</span>
           </span>
         </a>
       </li>
