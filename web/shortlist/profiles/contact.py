@@ -262,6 +262,27 @@ def _classify_links(contact: ContactDetails, header_tokens: list[str], hidden: l
             break
 
 
+def place_links(text: str, anchors: list[tuple[int, str]]) -> str:
+    """Write each hidden link's target right after the words it sits on ("GitHub",
+    "Live demo"), so the model can tell which project a link belongs to; masking then
+    turns it into a [URL_n] token like any written link. Links in the header stay
+    hidden: the name is found there, and contact links are sorted out as before. A
+    target already written out in the text isn't added again."""
+    lines = text.splitlines(keepends=True)
+    body_start = sum(len(line) for line in lines[: _header_end([x.rstrip() for x in lines])])
+    lowered = text.lower()
+    placed = [
+        (offset, i, uri)
+        for i, (offset, uri) in enumerate(anchors)
+        if body_start <= offset <= len(text)
+        and re.match(r"^https?://", uri, re.IGNORECASE)
+        and _url_key(uri) not in lowered
+    ]
+    for offset, _i, uri in sorted(placed, reverse=True):  # from the end: offsets stay valid
+        text = f"{text[:offset]} {uri}{text[offset:]}"
+    return text
+
+
 def split_contact(text: str, link_targets: list[str] | None = None) -> MaskedResume:
     """Mask contact details in resume text. `link_targets` are the PDF's hyperlink
     targets (often hidden behind words like "LinkedIn"); they're recorded, not shown."""

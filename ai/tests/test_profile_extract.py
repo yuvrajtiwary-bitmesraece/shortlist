@@ -39,12 +39,13 @@ REPLY = {
             ],
         }
     ],
+    "city": "Pune, India",
     "projects": [
         {
             "name": "Habit Tracker",
             "tech": ["React", "FastAPI"],
             "bullets": ["Shipped a habit tracker PWA with offline sync and push alerts"],
-            "link": "[URL_2]",
+            "links": ["[URL_2]", "[URL_3]"],
         }
     ],
     "skills": ["Python", "TypeScript", "SQL"],
@@ -83,7 +84,8 @@ def test_extract_endpoint_returns_profile_and_flags(app: FastAPI, client: TestCl
     body = response.json()
     assert body["model"] == "fake"
     assert body["profile"]["experiences"][0]["start"] == "Jan 2025"
-    assert body["profile"]["projects"][0]["link"] == "[URL_2]"
+    assert body["profile"]["projects"][0]["links"] == ["[URL_2]", "[URL_3]"]
+    assert body["profile"]["city"] == "Pune, India"
     assert body["not_verbatim"] == ["Shipped a habit tracker PWA with offline sync and push alerts"]
     # The model saw the masked text inside the delimiters, and nothing else.
     (_task, _system, user) = fake.calls[0]

@@ -1,0 +1,9 @@
+{# One project block's fields. Used for saved entries and the "Add project" block. #}
+<div class="grid gap-4 sm:grid-cols-2">
+  {% include "profiles/_field.html" with field=form.name %}
+  {% include "profiles/_field.html" with field=form.links %}
+  {% include "profiles/_field.html" with field=form.tech wrap="sm:col-span-2" %}
+</div>
+{% include "profiles/_flagged.html" %}
+{% include "profiles/_field.html" with field=form.bullets wrap="mt-4" %}
+{{ form.flagged }}

@@ -83,7 +83,7 @@ def main() -> None:
         for e in data["experiences"]
     ]  # fmt: skip
     projects = [
-        {"name": p.get("name") or "", "tech": p.get("tech") or [], "link": "",
+        {"name": p.get("name") or "", "tech": p.get("tech") or [], "links": [],
          "bullets": p.get("bullets") or []}
         for p in data.get("projects") or []
     ]  # fmt: skip

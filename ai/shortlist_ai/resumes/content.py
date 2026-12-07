@@ -6,7 +6,8 @@
      "achievements": ["…", …]}
 
 An experience item: entry_id, org, title, location, start, end, bullets.
-A project item: entry_id, name, tech, url, bullets.
+A project item: entry_id, name, tech, url (the first link), links, bullets. Items saved
+before `links` existed have only url.
 A bullet: id (b1, b2, …), text, evidence_ids (UUIDs), source_id (the evidence item it
 started from), original_text, change ("none" | "edited" | "edited_by_you"), note.
 

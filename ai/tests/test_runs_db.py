@@ -160,9 +160,9 @@ async def _insert_entry(db: Database, user_id: uuid.UUID) -> None:
     await _execute(
         db,
         """INSERT INTO profile_entries (id, user_id, kind, org, title, field, location,
-               start_date, end_date, score, tech, url, sort_order, archived_at, created_at)
+               start_date, end_date, score, tech, url, links, sort_order, archived_at, created_at)
            VALUES (%s, %s, 'experience', 'Test Logistics', 'Backend Intern', '', 'Pune',
-               'Jan 2025', 'Jun 2025', '', '{}', '', 0, NULL, now())""",
+               'Jan 2025', 'Jun 2025', '', '{}', '', '{}', 0, NULL, now())""",
         entry_id,
         user_id,
     )

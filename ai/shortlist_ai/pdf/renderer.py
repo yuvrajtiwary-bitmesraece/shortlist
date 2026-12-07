@@ -91,13 +91,16 @@ def document(content: dict[str, Any], header: Header, phone: str) -> dict[str, A
 
     projects = []
     for p in items(content, "projects"):
-        url = plain(p.get("url") or "")
+        urls = [plain(u) for u in p.get("links") or ([p["url"]] if p.get("url") else [])]
         projects.append(
             {
                 "name": p["name"],
                 "tech": ", ".join(p.get("tech") or []),
-                "url": url if url.startswith(("https://", "http://")) else None,
-                "url_text": _link_text(url),
+                "links": [
+                    {"url": u, "text": _link_text(u)}
+                    for u in urls
+                    if u.startswith(("https://", "http://"))
+                ],
                 "bullets": [plain(b["text"]) for b in p["bullets"]],
             }
         )

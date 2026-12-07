@@ -166,6 +166,7 @@ def resolve(output: Draft, material: dict[str, Any]) -> dict[str, Any]:
                     "name": entry["title"],
                     "tech": entry["tech"],
                     "url": entry["url"],
+                    "links": entry.get("links") or ([entry["url"]] if entry["url"] else []),
                     "bullets": bullets,
                 }
             )

@@ -3,7 +3,7 @@ import time
 import pytest
 
 from shortlist.profiles import pdf
-from tests.pdfs import blank_pdf, make_pdf
+from tests.pdfs import LINKED_RESUME, blank_pdf, make_linked_pdf, make_pdf
 
 
 def test_text_and_hidden_links_are_extracted() -> None:
@@ -56,3 +56,14 @@ def test_slow_pdfs_time_out(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pdf, "_read", slow)
     with pytest.raises(pdf.ResumeFileError, match="took too long"):
         pdf.extract_text(make_pdf(), timeout_s=0.05)
+
+
+def test_each_link_knows_the_words_it_sits_on() -> None:
+    result = pdf.extract_text(make_linked_pdf(LINKED_RESUME))
+    before = {uri: result.text[:end] for end, uri in result.anchors}
+    assert before["https://github.com/ashav-test/mock"].endswith("Next.js | GitHub")
+    assert before["https://mock-demo.example.com"].endswith("GitHub  | Live")
+    assert before["https://colab.research.google.com/drive/x1"].endswith("PyTorch | Colab")
+    assert before["https://www.linkedin.com/in/asha-test"].endswith("example.com | LinkedIn")
+    # A link written out in the text has no hidden target to place.
+    assert len(result.anchors) == 4

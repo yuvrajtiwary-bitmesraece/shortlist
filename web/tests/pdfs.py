@@ -51,3 +51,30 @@ def blank_pdf() -> bytes:
     pdf.add_page()
     pdf.rect(20, 20, 100, 50)
     return bytes(pdf.output())
+
+
+def make_linked_pdf(lines: list[list[tuple[str, str | None]]]) -> bytes:
+    """A text PDF whose lines are runs of (text, link target or None), so words in the
+    middle of a line can be hyperlinks, as resume builders write "GitHub | Live demo"."""
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Helvetica", size=10)
+    for runs in lines:
+        for text, target in runs:
+            pdf.cell(text=text, link=target or "", new_x="RIGHT", new_y="TOP")
+        pdf.ln(5)
+    return bytes(pdf.output())
+
+
+LINKED_RESUME = [
+    [("ASHA VERMA", None)],
+    [("Pune, India | asha.verma@example.com | ", None),
+     ("LinkedIn", "https://www.linkedin.com/in/asha-test")],
+    [("PROJECTS", None)],
+    [("Mock Interviewer | Next.js | ", None), ("GitHub", "https://github.com/ashav-test/mock"),
+     (" | ", None), ("Live", "https://mock-demo.example.com")],
+    [("- Built an interview simulator used by 300 students in two weeks", None)],
+    [("Pixel Studio | PyTorch | ", None), ("Colab", "https://colab.research.google.com/drive/x1"),
+     (" | https://github.com/ashav-test/pixel", None)],
+    [("- Fine-tuned a diffusion model on 10k images with LoRA", None)],
+]  # fmt: skip

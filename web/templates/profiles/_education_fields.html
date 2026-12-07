@@ -1,0 +1,9 @@
+{# One education block's fields. Used for saved entries and the "Add education" block. #}
+<div class="grid gap-4 sm:grid-cols-2">
+  {% include "profiles/_field.html" with field=form.school %}
+  {% include "profiles/_field.html" with field=form.degree %}
+  {% include "profiles/_field.html" with field=form.field %}
+  {% include "profiles/_field.html" with field=form.score %}
+  {% include "profiles/_field.html" with field=form.start %}
+  {% include "profiles/_field.html" with field=form.end %}
+</div>

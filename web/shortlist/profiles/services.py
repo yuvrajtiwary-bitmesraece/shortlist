@@ -28,6 +28,9 @@ from .models import EVIDENCE_TEXT_MAX, EvidenceItem, Profile, ProfileEntry, Resu
 logger = logging.getLogger(__name__)
 
 MAX_MASKED_CHARS = 40_000  # the AI service's limit
+# Bumped when reading a resume improves, so uploading the same file again reads it again.
+# 2: hidden links placed next to their words, the city, several links per project.
+READER_VERSION = 2
 TOO_LONG = "This resume has more text than we can read. Upload a shorter version."
 UPLOAD_LIMIT = "You've uploaded 10 resumes today. Try again tomorrow."
 
@@ -92,7 +95,11 @@ def process_upload(user: User, data: bytes, github_username: str = "") -> Upload
     profile = get_profile(user)
 
     existing = ResumeUpload.objects.filter(user=user, sha256=sha256).first()
-    if existing is not None and existing.extraction:
+    if (
+        existing is not None
+        and existing.extraction
+        and existing.extraction.get("reader") == READER_VERSION
+    ):
         if github_username:
             profile.github_username = github_username
             profile.links = {**profile.links, "github": f"https://github.com/{github_username}"}
@@ -101,14 +108,15 @@ def process_upload(user: User, data: bytes, github_username: str = "") -> Upload
         return UploadResult(existing, reused=True)
 
     parsed = pdf.extract_text(data)
-    masked = contact_mod.split_contact(parsed.text, parsed.links)
+    text = contact_mod.place_links(parsed.text, parsed.anchors)
+    masked = contact_mod.split_contact(text, parsed.links)
     if len(masked.text) > MAX_MASKED_CHARS:
         raise pdf.ResumeFileError(TOO_LONG)
     if not ratelimit.hit(user.pk, ratelimit.RESUME_UPLOADS):
         raise UploadLimitReached()
 
     # Only the masked text leaves this service. The PDF and raw text are dropped here.
-    extraction = ai_client.extract_profile(masked.text)
+    extraction = {**ai_client.extract_profile(masked.text), "reader": READER_VERSION}
 
     with transaction.atomic():
         _save_contact(profile, masked.contact, github_username)
@@ -153,7 +161,7 @@ def confirm_initial(profile: Profile, upload: ResumeUpload) -> dict[str, Any]:
             "full_name": profile.full_name,
             "contact_email": profile.contact_email or profile.user.email,
             "phone": profile.phone,
-            "city": profile.city,
+            "city": profile.city or show(data.get("city"))[:100],
             "linkedin": links.get("linkedin", ""),
             "github_username": profile.github_username,
             "portfolio": links.get("portfolio", ""),
@@ -179,15 +187,24 @@ def confirm_initial(profile: Profile, upload: ResumeUpload) -> dict[str, Any]:
             {
                 "name": show(p.get("name")),
                 "tech": ", ".join(p.get("tech") or []),
-                "link": upload.url_map.get(p.get("link") or "", "")
-                if (p.get("link") or "").startswith("[URL_")
-                else "",
+                "links": "\n".join(_project_links(p, upload.url_map)),
                 "bullets": "\n".join(show(b) for b in p.get("bullets") or []),
                 "flagged": entry_flags(p.get("bullets") or []),
             }
             for p in data.get("projects") or []
         ],
     }
+
+
+def _project_links(project: dict[str, Any], url_map: dict[str, str]) -> list[str]:
+    """The project's links, from its [URL_n] tokens (`link` in readings before version 2)."""
+    tokens = project.get("links") or ([project["link"]] if project.get("link") else [])
+    links: list[str] = []
+    for token in tokens:
+        url = url_map.get(token, "") if isinstance(token, str) else ""
+        if url and url not in links:
+            links.append(url)
+    return links
 
 
 def education_text(edu: dict[str, Any]) -> str:
@@ -318,7 +335,8 @@ def save_confirmed(
             kind=ProfileEntry.Kind.PROJECT,
             title=project["name"],
             tech=project["tech"],
-            url=project.get("link") or "",
+            url=(project.get("links") or [""])[0],
+            links=project.get("links") or [],
             sort_order=i,
         )
         entries.append(entry)
