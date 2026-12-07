@@ -1154,7 +1154,7 @@ Users' own PDL, Hunter and Gemini keys are theirs: they replace or delete them i
 
 ### B. Gemini budget exhaustion
 
-There are two different "out of Gemini" situations.
+There are two different "out of Gemini" situations, and a third that only looks like one.
 
 **1. Shortlist's own daily budget is used up** (`APP_DAILY_LLM_BUDGET`, default 400 calls; `APP_DAILY_EMBED_BUDGET`, default 800, counted per Pacific day):
 - Users on a free run see "Today's free runs are used up. Add your free Gemini key (2 minutes) or try again after {time}." The time is midnight Pacific in IST: 13:30 IST in winter, 12:30 IST while the US is on daylight time. Admins are inside the same budget.
@@ -1166,6 +1166,10 @@ There are two different "out of Gemini" situations.
 - Shortlist waits out a short retry delay once, then tries the fallback model (`GEMINI_MODEL_FALLBACK`), then fails with "Our AI is busy right now. Please try again in a few minutes." A failed free run gives its trial back.
 - A user whose **own** key hits its limit sees "Your free daily limit is used; it resets at {time}." There's no switch to Shortlist's key.
 - **What to do:** compare AI Studio's limits for the prod project with `APP_DAILY_LLM_BUDGET`, and lower the budget below Google's daily limit so users get the clear message instead.
+
+**3. Google is overloaded** (503 "This model is currently experiencing high demand" in the ai logs; not a quota, and not fixed by a key from another account: every free-tier key gets the same answer):
+- Each call tries the main model, the fallback, then the spares (`GEMINI_MODELS_SPARE`), pausing after each round, for up to 45 s (`LLM_RETRY_BUDGET_S`). Users then see "Google's Gemini is overloaded right now … It isn't a quota problem."
+- **What to do:** usually nothing; it passes. If it lasts, check AI Studio's rate-limit page for other text models with free limits and add those that take thinking level `minimal` to `GEMINI_MODELS_SPARE` in the ai project (a JSON list), then redeploy ai.
 
 ### C. A Supabase pause
 

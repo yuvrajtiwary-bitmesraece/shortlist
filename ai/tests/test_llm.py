@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ from shortlist_ai.llm import (
     FakeLLM,
     GeminiLLM,
     Generation,
+    LLMBadOutput,
     LLMError,
     LLMKeyInvalid,
     LLMOverloaded,
@@ -50,15 +52,27 @@ def no_sleep(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     return slept
 
 
-def test_pipeline_tasks_use_the_main_model_with_a_fallback(router: ModelRouter) -> None:
-    assert router.model_for("draft_resume") == "gemini-3.5-flash-lite"
-    assert router.fallback_for("draft_resume") == "gemini-3.1-flash-lite"
+MAIN, FALLBACK = "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"
+SPARE_1, SPARE_2 = "gemini-3.6-flash", "gemini-3-flash-preview"
+EVERY_MODEL = [MAIN, FALLBACK, SPARE_1, SPARE_2]
+
+
+def test_pipeline_tasks_use_the_main_model_then_the_fallback_then_the_spares(
+    router: ModelRouter,
+) -> None:
+    assert router.model_for("draft_resume") == MAIN
+    assert router.models_for("draft_resume") == EVERY_MODEL
+
+
+def test_spares_can_be_turned_off() -> None:
+    settings = Settings(_env_file=None, ai_jwt_secret=SECRET, gemini_models_spare=[])
+    assert ModelRouter(settings).models_for("parse_job") == [MAIN, FALLBACK]
 
 
 def test_judge_is_a_different_model_without_fallback(router: ModelRouter) -> None:
     assert router.model_for("eval_judge") == "gemma-4-31b-it"
     assert router.model_for("eval_judge") != router.model_for("draft_resume")
-    assert router.fallback_for("eval_judge") is None
+    assert router.models_for("eval_judge") == ["gemma-4-31b-it"]
 
 
 # --- FakeLLM ---
@@ -152,42 +166,77 @@ async def test_long_retry_delay_switches_to_the_fallback_model(
 
 
 async def test_rate_limited_everywhere_fails_with_a_plain_message(router: ModelRouter) -> None:
-    sdk = ScriptedSDK(router, [RateLimitHit(None), RateLimitHit(None)])
+    sdk = ScriptedSDK(router, [RateLimitHit(None)] * 4)
     with pytest.raises(LLMRateLimited) as info:
         await call(sdk)
     assert "busy" in info.value.message
-    assert sdk.models == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+    assert sdk.models == EVERY_MODEL
 
 
-async def test_overloaded_answers_alternate_models_with_growing_pauses(
+async def test_an_overloaded_model_hands_over_to_the_next_at_once(
     router: ModelRouter, no_sleep: list[float]
 ) -> None:
     sdk = ScriptedSDK(router, [TransientError("503"), TransientError("503"), "ok"])
     result = await call(sdk)
-    assert result.model == "gemini-3.5-flash-lite"
-    assert sdk.models == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
-    assert no_sleep == [1.0, 2.0]
+    assert result.model == SPARE_1
+    assert sdk.models == [MAIN, FALLBACK, SPARE_1]
+    assert no_sleep == []  # no pause while a model is still untried
+
+
+async def test_after_a_round_of_overloaded_models_it_pauses_and_goes_round_again(
+    router: ModelRouter, no_sleep: list[float]
+) -> None:
+    sdk = ScriptedSDK(router, [TransientError("503")] * 5 + ["ok"])
+    result = await call(sdk)
+    assert result.model == FALLBACK
+    assert sdk.models == [*EVERY_MODEL, MAIN, FALLBACK]
+    assert no_sleep == [1.0]
 
 
 async def test_overloaded_for_the_whole_budget_says_so(
     router: ModelRouter, no_sleep: list[float]
 ) -> None:
-    """Production, 2026-12-07: both models answered "high demand" for seconds on end.
-    The old policy gave up after about 5 s of the 55 s web waits."""
-    sdk = ScriptedSDK(router, [TransientError("503")] * 7)
+    """Production, 2026-12-07: both Flash-Lite models answered "high demand" for 34 s
+    on end, so every model gets its turns until the budget runs out."""
+    sdk = ScriptedSDK(router, [TransientError("503")] * 28)
     with pytest.raises(LLMOverloaded) as info:
         await call(sdk)
     assert "overloaded" in info.value.message and "quota" in info.value.message
     assert no_sleep == [1.0, 2.0, 4.0, 8.0, 8.0, 8.0]  # 31 s; one more would end past 45
-    assert sdk.models == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"] * 3 + [
-        "gemini-3.5-flash-lite"
-    ]
+    assert sdk.models == EVERY_MODEL * 7
+
+
+async def test_a_spare_out_of_requests_doesnt_turn_an_overload_into_busy(
+    router: ModelRouter,
+) -> None:
+    """A spare's 20 requests a day run out fast; the user's quota is fine."""
+    overloaded: list[object] = [TransientError("503")] * 2
+    sdk = ScriptedSDK(
+        router, [*overloaded, RateLimitHit(None), RateLimitHit(None), *overloaded * 9]
+    )
+    with pytest.raises(LLMOverloaded):
+        await call(sdk)
+    assert SPARE_1 not in sdk.models[3:] and SPARE_2 not in sdk.models[4:]
+
+
+async def test_an_answer_outside_the_schema_tries_the_next_model(router: ModelRouter) -> None:
+    sdk = ScriptedSDK(router, [LLMBadOutput(), "ok"])
+    result = await call(sdk)
+    assert result.model == FALLBACK
+
+
+async def test_answers_outside_the_schema_everywhere_say_so(router: ModelRouter) -> None:
+    sdk = ScriptedSDK(router, [LLMBadOutput()] * 4)
+    with pytest.raises(LLMBadOutput):
+        await call(sdk)
+    assert sdk.models == EVERY_MODEL
 
 
 async def test_a_call_that_never_answers_is_cut_at_the_budget(
     router: ModelRouter, no_sleep: list[float], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(llm_module, "MIN_ATTEMPT_S", 0.05)  # a real timeout: keep it short
+    monkeypatch.setattr(llm_module, "_now", time.monotonic)  # and a real clock
 
     class Hanging(ScriptedSDK):
         async def _call_once(self, model, schema, system, user, max_output_tokens):
@@ -205,8 +254,9 @@ async def test_a_rate_limit_and_an_overload_still_reach_an_answer(
 ) -> None:
     sdk = ScriptedSDK(router, [RateLimitHit(3600.0), TransientError("503"), "ok"])
     result = await call(sdk)
-    assert result.model == "gemini-3.1-flash-lite"  # the rate-limited model is dropped
-    assert no_sleep == [1.0]
+    assert result.model == SPARE_1
+    assert sdk.models == [MAIN, FALLBACK, SPARE_1]  # the rate-limited model is dropped
+    assert no_sleep == []
 
 
 async def test_invalid_key_is_not_retried(router: ModelRouter) -> None:
@@ -309,7 +359,7 @@ async def test_a_bad_key_400_is_reported_as_an_invalid_key(monkeypatch: pytest.M
     assert outcomes == []  # not retried, no fallback
 
 
-async def test_another_400_is_logged_tries_the_fallback_then_fails_plainly(
+async def test_another_400_is_logged_tries_every_model_then_fails_plainly(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     body = {
@@ -319,17 +369,17 @@ async def test_another_400_is_logged_tries_the_fallback_then_fails_plainly(
             "status": "INVALID_ARGUMENT",
         }
     }
-    outcomes: list[object] = [refused(400, body), refused(400, body)]
+    outcomes: list[object] = [refused(400, body)] * 4
     client = gemini_answering(monkeypatch, outcomes)
     with pytest.raises(LLMError) as info:
         await client.structured("extract_profile", Answer, "s", "u", max_output_tokens=10)
     assert type(info.value) is LLMError  # a plain "couldn't finish", not a key problem
-    assert outcomes == []  # main once, fallback once
+    assert outcomes == []  # each model once
     logged = [r.getMessage() for r in caplog.records if "refused" in r.getMessage()]
-    assert len(logged) == 2
+    assert len(logged) == 4
     assert "INVALID_ARGUMENT: Thinking level is not supported" in logged[0]
-    assert "model=gemini-3.5-flash-lite" in logged[0]
-    assert "model=gemini-3.1-flash-lite" in logged[1]
+    for line, model in zip(logged, EVERY_MODEL, strict=True):
+        assert f"model={model} " in line
 
 
 async def test_a_400_on_the_main_model_can_succeed_on_the_fallback(
