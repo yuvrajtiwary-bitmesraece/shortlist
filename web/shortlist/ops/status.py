@@ -209,7 +209,9 @@ def provider_errors(now: datetime) -> list[dict[str, Any]]:
     )
     return [
         {
-            "provider": {"pdl": "PDL", "hunter": "Hunter"}.get(r["provider"], r["provider"]),
+            "provider": {"pdl": "PDL", "hunter": "Hunter", "exa": "Exa"}.get(
+                r["provider"], r["provider"]
+            ),
             "kind": r["kind"].replace("_", " "),
             "n": r["n"],
         }

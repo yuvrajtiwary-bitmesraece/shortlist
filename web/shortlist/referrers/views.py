@@ -19,6 +19,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from shortlist.accounts.models import User
+from shortlist.common import ratelimit
 from shortlist.emails import cards as email_cards
 from shortlist.emails import services as emails
 from shortlist.jobs.models import Job, UserJob
@@ -72,12 +73,44 @@ def key_url(job: Job) -> str:
     return f"{reverse('key_page', args=['pdl'])}?{urlencode({'next': back})}"
 
 
+def _costs(user: User, source: str, left: int | None, company: str) -> dict[str, Any]:
+    """What a search costs, as the card says it, for whoever runs the searches."""
+    company = company or "this company"
+    if source == services.EXA:
+        today = services.exa_left_today(user)
+        daily = ratelimit.EXA_PEOPLE.max_hits
+        free = "1 of your free searches today" if today is not None else "a free search"
+        return {
+            "can_find": today is None or today > 0,
+            "cost_line": "Free."
+            if today is None
+            else f"Free: {today} of {daily} searches left today.",
+            "refresh_line": "Free" if today is None else f"Free · {today} left today",
+            "refresh_confirm": f"Find new people at {company}? This uses {free}. People "
+            "you've marked as request sent or accepted stay on the list.",
+            "replace_label": "Replace",
+            "replace_confirm": f"Find someone else at {company}? This uses {free}.",
+        }
+    return {
+        "can_find": bool(left),
+        "cost_line": f"Uses up to {q.SLOTS} credits. You have {left} left this month.",
+        "refresh_line": f"Up to {q.SLOTS} credits · {left} left this month",
+        "refresh_confirm": f"Find {q.SLOTS} new people at {company}? This uses up to "
+        f"{q.SLOTS} credits. You have {left} left this month. People you've marked as "
+        "request sent or accepted stay on the list.",
+        "replace_label": "Replace (1 credit)",
+        "replace_confirm": f"Find someone else at {company}? This uses 1 credit. You have "
+        f"{left} left this month.",
+    }
+
+
 def card_context(
     user: User, job: Job, *, message: str = "", error: str = "", auto_notes: bool = True
 ) -> dict[str, Any]:
     now = timezone.now()
     cred = services.credential(user)
     has_key = services.usable(cred)
+    source = services.source(user)
     left = services.credits_left(cred, now) if cred is not None else None
     people = services.visible(user, job)
     profile = get_profile(user)
@@ -105,6 +138,8 @@ def card_context(
         "job": job,
         "company": company,
         "has_key": has_key,
+        "source": source,
+        **_costs(user, source, left, company),
         "key_invalid": cred is not None and cred.status == ApiCredential.Status.INVALID,
         "credits_left": left,
         "max_credits": q.SLOTS,
@@ -118,7 +153,7 @@ def card_context(
             city=services.job_city(job),
             school_linkedin_url=profile.college_linkedin_url,
         ),
-        "samples": samples.PEOPLE if not has_key else (),
+        "samples": samples.PEOPLE if not source else (),
         "sample_company": samples.COMPANY,
         "key_url": key_url(job),
         "message": message,

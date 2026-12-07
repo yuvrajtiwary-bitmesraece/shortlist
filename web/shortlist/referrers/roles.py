@@ -8,7 +8,7 @@ https://docs.peopledatalabs.com/docs/job-title-levels. A test checks every mappe
 value is on them.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 PDL_ROLES = frozenset(
     {
@@ -60,6 +60,32 @@ class RoleTarget:
     sub_roles: tuple[str, ...]
     words: str  # for the free LinkedIn search link, "backend engineer"
     people: str  # its label, "engineers"
+    titles: str = ""  # a regex for job titles in this role, for people found by web search
+
+
+# Job titles by role, for people found by web search (Exa), where there's no PDL role.
+# Matched case-insensitively as whole words (wrapped in \b where used).
+_SOFTWARE = (
+    r"(software|sde|swe|developer|programmer|back[- ]?end|front[- ]?end|full[- ]?stack|"
+    r"web|mobile|android|ios|member of technical staff|mts)"
+)
+_TITLES = {
+    "data_engineering": r"(data engineer\w*|etl|big data|analytics engineer\w*)",
+    "data_science_ml": (
+        r"(data scien\w*|machine learning|ml|ai|applied scien\w*|research scien\w*|"
+        r"deep learning|nlp|computer vision)"
+    ),
+    "devops_sre_cloud": r"(devops|sre|site reliability|platform|cloud|infrastructure|infra)",
+    "qa_test": r"(qa|quality|test\w*|sdet|automation)",
+    "security": r"(security|appsec|infosec|penetration|cyber\w*)",
+    "embedded": r"(embedded|firmware|hardware|electronics|vlsi|fpga)",
+    "product_management": r"(product manager|product owner|apm|head of product)",
+    "data_analysis": r"(analyst|analytics|business intelligence)",
+    "engineering_management": (
+        r"(engineering manager|manager,? engineering|head of engineering|"
+        r"director of engineering|vp,? engineering|tech(nical)? lead|team lead)"
+    ),
+}
 
 
 ROLE_MAP: dict[str, RoleTarget] = {
@@ -87,6 +113,11 @@ ROLE_MAP: dict[str, RoleTarget] = {
     "engineering_management": RoleTarget(
         ENGINEERING, (), "engineering manager", "engineering managers"
     ),
+}
+
+
+ROLE_MAP = {
+    key: replace(target, titles=_TITLES.get(key, _SOFTWARE)) for key, target in ROLE_MAP.items()
 }
 
 
