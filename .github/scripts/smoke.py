@@ -217,7 +217,8 @@ def server_times(visitor: Browser) -> None:
         totals.sort()
         p50 = totals[len(totals) // 2]
         p95 = totals[min(len(totals) - 1, round(0.95 * len(totals)) - 1)]
-        rows.append((path if path.count("/") < 3 else "/jobs/<id>", p50, p95, queries))
+        label = "/jobs/<id>" if re.fullmatch(rf"/jobs/{UUID}", path) else path
+        rows.append((label, p50, p95, queries))
     lines = ["| Page | p50 ms | p95 ms | Queries |", "|---|---|---|---|"]
     lines += [f"| `{p}` | {a:.1f} | {b:.1f} | {q} |" for p, a, b, q in rows]
     table = "\n".join(lines)

@@ -645,3 +645,36 @@ One entry per build block: what was built, why, the alternatives, what breaks fi
 
 3. **Why is p95 "wait to the first stop" and not run duration?**
    A run pauses at the review screen for as long as the user likes, and its start time resets with each resume, so wall-clock duration measures the user, not the system. What users feel is how long they wait before Shortlist needs them: the first review screen, question or end. That comes from the run's own event timeline.
+
+## Block 13: demo mode, Docker, security scans and performance (2026-12-07)
+
+### What was built
+
+- **A read-only demo.** "Try the demo" (a CSRF-protected `POST /demo`) signs a visitor in as one shared, made-up account: Asha Verma, a backend engineer in Pune, with Microsoft's fictional company names. Four jobs (an "apply" at 88, a "stretch" at 71, a "skip" capped at 40 by a years deal-breaker, one not yet checked), approved resumes, messages, five applications at different stages, and notifications. Scores come from the same formula as the AI service, and run messages and notifications reuse the app's own texts. The account is built on the first visit and rebuilt after a week.
+- **Read-only in three layers.** `DemoMiddleware` refuses every write before the view runs, with a note (a redirect with a message, a toast for HTMX, JSON for `/ai/token`). Every read runs in a transaction that's rolled back, so even "opening notifications marks them read" changes nothing. A context variable makes every outside client (AI service, PDL, Hunter, GitHub, Gemini, Storage, QStash, EarlyBird, job links) raise before sending. The PDF link goes to a static sample rendered by the AI service's real renderer.
+- **Docker, in CI only.** Multi-stage `python:3.13-slim` images built with `uv sync --locked` (a `serve` dependency group adds gunicorn and WhiteNoise, or uvicorn), non-root, with health checks. `docker-compose.yml` adds Postgres with pgvector and Adobe S3Mock. The smoke test walks the demo signed out, then makes a second fictional user through the real services and runs one fake application over HTTP: token → run → review → approve → the PDF read back from storage.
+- **Security scans:** CodeQL for Python, JavaScript and the workflows (security-extended queries), and Dependabot for both `uv` lockfiles, both Dockerfiles and the actions.
+- **Performance pass:** Django 6.1's `FETCH_PEERS` on the list pages, tests that list pages run the same number of queries for one row or many, index-path checks with `EXPLAIN ANALYZE` plans in the CI summary, and warm server times measured from the app's own `Server-Timing` header in the compose stack (p95 under 14 ms on every demo page). Expired sessions are now cleared nightly.
+
+### Alternatives considered
+
+- **A demo with its own database or schema:** fully isolated, but twice the migrations and connection settings on a free Postgres. One account plus a rolled-back transaction per request gives the same "nothing changes" guarantee with no extra infrastructure.
+- **Blocking outside calls by monkeypatching httpx in demo requests:** shorter, but it misses clients that don't use httpx (QStash's SDK, Kafka) and hides intent. A one-line `guard()` at the top of each client is explicit and testable.
+- **MinIO for storage in compose:** the usual choice, but MinIO stopped publishing community images in October 2025. S3Mock is maintained, accepts SigV4 requests as they are, and needs no setup beyond one environment variable.
+- **Driving the onboarding screens in the smoke test:** the most faithful, but fake extraction never matches an uploaded PDF word for word, so the confirm screen would flag every line. Seeding through the same service functions (`save_confirmed`, `embed_pending`, `add_job`) still crosses the web → AI boundary over HTTP.
+
+### What breaks first
+
+- **10× users:** the demo is one shared account, but visitors can't affect each other because nothing they do is saved. What grows is the session table (one row per visit), which the nightly clean-up now handles. Dependabot's weekly PRs also need someone to merge them.
+- **100× users:** the docker smoke test times pages on a runner with a local Postgres, not on Supabase through the pooler; real p95 would need production measurements (Vercel Observability) and probably caching the stats page.
+
+### Likely interview questions
+
+1. **How do you make a demo account that can't be changed?**
+   Three independent layers. Writes are refused in middleware before any view runs. Reads run inside `transaction.atomic()` with `set_rollback(True)`, so a view that writes as a side effect (marking notifications read) changes nothing. And a context variable set for demo requests makes every outside client raise before sending, so no page can spend someone's API credits or send a message. Tests check each layer, including that no HTTP request leaves during a demo page.
+
+2. **Your Docker images are only built in CI. How do you know they work?**
+   The docker workflow builds both and runs a smoke test against the composed stack on every PR: health checks, the demo, then a whole fake application across both services, ending with the PDF read back from the S3 stand-in. The same test measures warm page times and fails above the 300 ms target. Together with the Postgres integration tests, CI caught three real bugs before merge: the demo's sample jobs collided on a unique constraint, the job details panel called the AI service during a demo page, and the smoke user had no profile row yet.
+
+3. **What are Django 6.1's fetch modes, and why use them if you already use `select_related`?**
+   `select_related` covers the relations you know a template will touch. `FETCH_PEERS` covers the ones you didn't think of: when a lazy load happens on one row, Django loads that field for every row from the same queryset in one query, so an N+1 becomes 2 queries. `FETCH_RAISE` turns lazy loads into errors, which is useful in tests. The query-count tests then pin the behaviour: the same count for one row or many.

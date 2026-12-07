@@ -27,6 +27,7 @@ The Supabase `anon` and `authenticated` roles have no access to any table (each 
 | What | Why | Sent to | How long |
 |---|---|---|---|
 | Google account email and name | Sign-in | Google (OAuth) | Until delete everything |
+| Sign-in session (`django_session`) | Staying signed in | Nobody | 30 days; expired ones are deleted nightly |
 | Uploaded resume PDF | Extracting the profile | Nobody; never stored. Kept: SHA-256, page count, the masked extraction until confirmed | While it's read |
 | Profile, entries, evidence, skills, links | Fit check, tailored resume, messages | Gemini (masked) | Until the user deletes them or everything |
 | Phone number | Resume PDF header | Nobody (encrypted) | Until deleted |
@@ -66,6 +67,10 @@ Both run only on the user's own key, only when the user asks (Find people, Find 
 ## EarlyBird
 
 Off unless `EARLYBIRD_ENABLED`. Shortlist reads EarlyBird's job and alert events from Kafka (consumer group `shortlist`); an alert only lands in an inbox when that EarlyBird user linked a Shortlist account themselves, with a one-time code. Notifications sent through EarlyBird carry only the notification's text and a link back into Shortlist, signed with the shared secret. A 404 from EarlyBird (the user blocked the bot) removes the link. Auto-prepare runs only on the user's own Gemini key, never on a free run.
+
+## The demo
+
+"Try the demo" (`POST /demo`, on unless `DEMO_ENABLED=false`) signs a visitor in as one shared, made-up account, `demo@shortlist.invalid`: Asha Verma, with Microsoft's fictional company names and `example.com` links. Nothing in it belongs to a real person. For that account, `DemoMiddleware` refuses every write, runs every page in a transaction that's rolled back, and blocks every outside call (the AI service, Gemini, PDL, Hunter, GitHub, Storage, QStash, EarlyBird) before anything is sent. A visitor leaves only the session cookie and its `django_session` row, deleted the night after it expires. The account is rebuilt a week after it was built.
 
 ## Export
 

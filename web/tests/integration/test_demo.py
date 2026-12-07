@@ -107,6 +107,16 @@ def test_the_sample_reads_right(in_demo: Client) -> None:
     assert "88" in fit  # the fit score
     resume = in_demo.get(reverse("job_resume", args=[woodgrove.id])).content.decode()
     assert "Asha_Verma_Woodgrove_Bank_Backend_Engineer_Python.pdf" in resume
+    tailspin = Job.objects.get(owner=user, company="Tailspin Toys")
+    details = in_demo.get(
+        reverse("job_details", args=[tailspin.id]), headers={"HX-Request": "true"}
+    )
+    assert "Deal-breaker" in details.content.decode()  # from the stored fit report, no AI call
+    proseware = Job.objects.get(owner=user, company="Proseware")
+    unread = in_demo.get(
+        reverse("job_details", args=[proseware.id]), headers={"HX-Request": "true"}
+    )
+    assert "The demo doesn" in unread.content.decode()
     stats = in_demo.get(reverse("stats"))
     assert stats.status_code == 200
     assert Application.objects.filter(user=user).count() == 5
