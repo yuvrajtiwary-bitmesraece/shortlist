@@ -70,6 +70,8 @@
   </form>
 </section>
 
+{% if earlybird %}{% include "earlybird/_card.html" %}{% endif %}
+
 <section class="card mt-6" aria-labelledby="privacy-heading">
   <h2 id="privacy-heading" class="text-lg font-semibold">Your data</h2>
   <p class="mt-1 text-sm text-slate-400">See what Shortlist keeps and why, download all of it, or delete everything.</p>

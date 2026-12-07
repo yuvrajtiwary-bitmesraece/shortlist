@@ -1,0 +1,22 @@
+{
+  "about": "HMAC-SHA256 over '<t>.<raw body>' (UTF-8), hex; header 'X-Signature: t=<t>,v1=<hex>'. Test-only secret.",
+  "secret": "shortlist-earlybird-test-secret-not-real-0123456789",
+  "tolerance_seconds": 300,
+  "vectors": [
+    {
+      "t": 1765000000,
+      "body": "{\"code\":\"K7PQ2MXR\",\"earlybirdUserId\":4242}",
+      "header": "t=1765000000,v1=be6ffa3cb67e568b12dc999f12a7c65350a4df7d7fdacd70dcf559c1184f984a"
+    },
+    {
+      "t": 1765000123,
+      "body": "{\"notificationId\":\"0193f0a1-0000-7000-8000-000000000001\",\"earlybirdUserId\":4242,\"text\":\"Ready to review: Backend Engineer at ExampleCorp. Résumé drafted ✓\",\"buttonText\":\"Open in Shortlist\",\"buttonUrl\":\"https://shortlist-test.vercel.app/jobs/0193f0a1-0000-7000-8000-000000000002\"}",
+      "header": "t=1765000123,v1=ce10930cc37c6c21efe3690849e8174cb60e4ef169e23fbe7185626d94429752"
+    },
+    {
+      "t": 1765000456,
+      "body": "",
+      "header": "t=1765000456,v1=8bb918bdd4da618d1088fc6547e8fb4df8988e816974a07fda9ce0c5c6211072"
+    }
+  ]
+}

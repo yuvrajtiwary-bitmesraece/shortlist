@@ -172,7 +172,8 @@ def test_a_row_reads_back_as_a_django_result() -> None:
 
 
 def test_the_schedules() -> None:
-    assert set(SCHEDULES) == {"daily_followups", "maintenance"}
+    # Spec 3.13: the three schedules (the consumer's only while EarlyBird is on).
+    assert set(SCHEDULES) == {"consume_earlybird", "daily_followups", "maintenance"}
     assert SCHEDULES["daily_followups"].cron == "CRON_TZ=Asia/Kolkata 15 10 * * *"
     assert SCHEDULES["maintenance"].cron == "CRON_TZ=Asia/Kolkata 45 3 * * *"
     assert SCHEDULES["daily_followups"].schedule_id == "shortlist-daily-followups"
@@ -283,3 +284,31 @@ def test_a_task_due_later_is_delayed() -> None:
         backends.publish(record)
     delay = route.calls.last.request.headers["Upstash-Delay"]
     assert delay.endswith("s") and 7100 <= int(delay[:-1]) <= 7200
+
+
+@override_settings(**SETTINGS, EARLYBIRD_ENABLED=True)
+def test_with_earlybird_on_the_consumer_schedule_is_created_without_retries() -> None:
+    out = StringIO()
+    with respx.mock() as mock:
+        create = mock.post(url__startswith="https://qstash.upstash.io/v2/schedules/").respond(
+            json={"scheduleId": "ok"}
+        )
+        mock.get("https://qstash.upstash.io/v2/schedules").respond(json=[])
+        call_command("setup_schedules", stdout=out)
+    sent = {c.request.headers["Upstash-Schedule-Id"]: c.request for c in create.calls}
+    assert set(sent) == {
+        "shortlist-consume-earlybird",
+        "shortlist-daily-followups",
+        "shortlist-maintenance",
+    }
+    consumer = sent["shortlist-consume-earlybird"]
+    assert consumer.headers["Upstash-Cron"] == "CRON_TZ=Asia/Kolkata */15 * * * *"
+    assert consumer.headers["Upstash-Retries"] == "0"
+    assert str(consumer.url).endswith(BASE + "/internal/schedules/consume_earlybird")
+
+
+@override_settings(**SETTINGS)
+def test_with_earlybird_off_its_schedule_is_skipped_and_explained() -> None:
+    out = StringIO()
+    call_command("setup_schedules", "--dry-run", stdout=out)
+    assert "shortlist-consume-earlybird: skipped, EARLYBIRD_ENABLED is off" in out.getvalue()

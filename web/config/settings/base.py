@@ -54,6 +54,7 @@ INSTALLED_APPS = [
     "shortlist.tracker",
     "shortlist.tasks",
     "shortlist.privacy",
+    "shortlist.integrations.earlybird",
 ]
 
 MIDDLEWARE = [
@@ -225,6 +226,24 @@ QSTASH_TOKEN = env.str("QSTASH_TOKEN", default="")
 QSTASH_CURRENT_SIGNING_KEY = env.str("QSTASH_CURRENT_SIGNING_KEY", default="")
 QSTASH_NEXT_SIGNING_KEY = env.str("QSTASH_NEXT_SIGNING_KEY", default="")
 QSTASH_DAILY_BUDGET = env.int("QSTASH_DAILY_BUDGET", default=250)
+
+# --- EarlyBird (spec 3.14, 5): everything stays hidden and idle unless enabled ---
+EARLYBIRD_ENABLED = env.bool("EARLYBIRD_ENABLED", default=False)
+EARLYBIRD_BASE_URL = env.str("EARLYBIRD_BASE_URL", default="").rstrip("/")
+EARLYBIRD_SHARED_SECRET = env.str("EARLYBIRD_SHARED_SECRET", default="")
+EARLYBIRD_BOT_USERNAME = env.str("EARLYBIRD_BOT_USERNAME", default="").lstrip("@")
+# The same names and meanings as EarlyBird's own (its KafkaClients): SSL with PEM text
+# (Aiven's default), SASL_SSL, or PLAINTEXT for a test broker.
+KAFKA_BOOTSTRAP_SERVERS = env.str("KAFKA_BOOTSTRAP_SERVERS", default="")
+KAFKA_SECURITY_PROTOCOL = env.str("KAFKA_SECURITY_PROTOCOL", default="") or "SSL"
+KAFKA_SSL_CA_PEM = env.str("KAFKA_SSL_CA_PEM", default="")
+KAFKA_SSL_CERT_PEM = env.str("KAFKA_SSL_CERT_PEM", default="")
+KAFKA_SSL_KEY_PEM = env.str("KAFKA_SSL_KEY_PEM", default="")
+KAFKA_SASL_MECHANISM = env.str("KAFKA_SASL_MECHANISM", default="") or "SCRAM-SHA-256"
+KAFKA_SASL_USERNAME = env.str("KAFKA_SASL_USERNAME", default="")
+KAFKA_SASL_PASSWORD = env.str("KAFKA_SASL_PASSWORD", default="")
+KAFKA_TOPIC_PREFIX = env.str("KAFKA_TOPIC_PREFIX", default="") or "eb."
+KAFKA_GROUP_ID = env.str("KAFKA_GROUP_ID", default="") or "shortlist"
 
 # --- Profiles ---
 GITHUB_TOKEN = env.str("GITHUB_TOKEN", default="")  # fine-grained, public repos, read-only
