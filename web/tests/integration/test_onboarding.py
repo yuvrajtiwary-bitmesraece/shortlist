@@ -30,6 +30,7 @@ FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "github"
 B1 = "Built an order-tracking API in Django REST Framework serving 2,000 daily users"
 B2 = "Reduced nightly ETL runtime by 35% by batching upsert queries in PostgreSQL"
 P1 = "Shipped a habit tracker PWA with offline sync"
+O1 = "Fixed a connection-pool leak in the retry middleware; the patch was merged upstream"
 
 EXTRACTION: dict[str, Any] = {
     "profile": {
@@ -65,6 +66,17 @@ EXTRACTION: dict[str, Any] = {
         "skills": ["Python", "TypeScript", "SQL"],
         "skill_lines": ["Languages: Python, TypeScript, SQL"],
         "achievements": [],
+        "other": [
+            {
+                "section": "Open Source",
+                "title": "Contributor",
+                "org": "Example HTTP Toolkit",
+                "start": "Jan 2025",
+                "end": "Present",
+                "links": ["[URL_2]"],
+                "bullets": [O1],
+            }
+        ],
     },
     "not_verbatim": [P1],  # pretend the model changed this line
     "model": "fake",
@@ -137,6 +149,21 @@ def confirm_data(**overrides: str) -> dict[str, str]:
             ["https://habits-demo.vercel.app", "github.com/ashav-test/habits"]
         ),
         "proj-0-bullets": f"{P1}; demo at https://habits-demo.vercel.app",
+        "oth-TOTAL_FORMS": "3",
+        "oth-INITIAL_FORMS": "2",
+        "oth-MIN_NUM_FORMS": "0",
+        "oth-MAX_NUM_FORMS": "20",
+        "oth-0-section": "Open Source",
+        "oth-0-title": "Contributor",
+        "oth-0-org": "Example HTTP Toolkit",
+        "oth-0-start": "Jan 2025",
+        "oth-0-end": "Present",
+        "oth-0-links": "github.com/example/toolkit/pull/42",
+        "oth-0-bullets": f"• {O1}",
+        "oth-1-section": "Publications",
+        "oth-1-title": "A Study of Retry Storms",
+        "oth-1-org": "Example Systems Workshop",
+        "oth-1-end": "2025",
     }
     data.update(overrides)
     return data
@@ -237,6 +264,10 @@ def test_confirm_shows_real_values_and_flags_changed_lines(signed_in: Client, ai
     assert B1 in page
     assert "Not word for word in your PDF" in page
     assert 'value="2025"' in page  # graduation year from the education end date
+    # Open source has its own block, with its heading and link filled in.
+    assert 'value="Open Source"' in page
+    assert O1 in page
+    assert page.count("https://habits-demo.vercel.app</textarea>") == 2
 
 
 def test_confirm_saves_entries_and_masked_evidence(signed_in: Client, user: User, ai: Any) -> None:
@@ -246,7 +277,7 @@ def test_confirm_saves_entries_and_masked_evidence(signed_in: Client, user: User
     assert response["Location"] == "/onboarding/done"
 
     kinds = sorted(ProfileEntry.objects.filter(user=user).values_list("kind", flat=True))
-    assert kinds == ["education", "experience", "project"]
+    assert kinds == ["education", "experience", "other", "other", "project"]
 
     items = {e.source_ref: e for e in EvidenceItem.objects.filter(user=user)}
     assert set(items) == {
@@ -254,6 +285,8 @@ def test_confirm_saves_entries_and_masked_evidence(signed_in: Client, user: User
         "Experience › Northwind Labs › bullet 1",
         "Experience › Northwind Labs › bullet 2",
         "Projects › Habit Tracker › bullet 1",
+        "Open Source › Contributor › bullet 1",
+        "Publications › A Study of Retry Storms",
         "Skills › line 1",
         "Achievements › 1",
     }
@@ -272,6 +305,21 @@ def test_confirm_saves_entries_and_masked_evidence(signed_in: Client, user: User
         "B.Tech in Computer Science, Example Institute of Technology, 2021 – 2025, CGPA 8.4/10"
     )
     assert items["Skills › line 1"].source == "resume_skills"
+    # Other sections: bullets are evidence of their entry; an entry without bullets is
+    # one evidence line of its own, not tied to the entry.
+    source = ProfileEntry.objects.get(user=user, kind="other", section="Open Source")
+    assert (source.title, source.org, source.start_date, source.end_date) == (
+        "Contributor",
+        "Example HTTP Toolkit",
+        "Jan 2025",
+        "Present",
+    )
+    assert source.links == ["https://github.com/example/toolkit/pull/42"]
+    assert items["Open Source › Contributor › bullet 1"].text == O1
+    assert items["Open Source › Contributor › bullet 1"].entry_id == source.id
+    paper = items["Publications › A Study of Retry Storms"]
+    assert paper.text == "Publications: A Study of Retry Storms, Example Systems Workshop, 2025"
+    assert paper.entry_id is None
 
     profile = Profile.objects.get(user=user)
     assert profile.onboarding_state == Profile.Onboarding.DONE
@@ -318,7 +366,7 @@ def test_reconfirming_archives_old_resume_evidence_keeps_github_and_reuses_vecto
     assert active.filter(text=B2 + " (ask [EMAIL])").get().embedding_model == ""
     assert not active.filter(source_ref="Achievements › 1").exists()
     assert active.filter(id=gh.id).exists()  # GitHub evidence is kept
-    assert ProfileEntry.objects.filter(user=user, archived_at__isnull=True).count() == 3
+    assert ProfileEntry.objects.filter(user=user, archived_at__isnull=True).count() == 5
 
 
 def test_other_users_cannot_open_my_upload(client: Client, user: User, ai: Any) -> None:

@@ -1,6 +1,7 @@
 """Forms for onboarding: the resume upload and the editable confirm screen (spec 1.1, 3.4).
 
-The confirm screen is one profile form plus a formset per section. Each formset has one
+The confirm screen is one profile form plus a formset per section (education,
+experience, projects, and other sections such as open source). Each formset has one
 spare blank form, so people can add an entry without JavaScript; blank forms are skipped.
 """
 
@@ -134,6 +135,33 @@ class ProfileForm(_Styled):
         return _lines(self.cleaned_data["achievements"])[:30]
 
 
+def _clean_links(value: str) -> list[str]:
+    """One web address per line; https:// added when missing; duplicates dropped."""
+    links: list[str] = []
+    for line in _lines(value):
+        url = line if re.match(r"^https?://", line, re.IGNORECASE) else "https://" + line
+        try:
+            _URL(url)
+        except forms.ValidationError as exc:
+            raise forms.ValidationError(f"{line[:60]} isn't a web address.") from exc
+        if len(url) > MAX_LINK:
+            raise forms.ValidationError("A link can be at most 500 characters.")
+        if url not in links:
+            links.append(url)
+    if len(links) > MAX_LINKS:
+        raise forms.ValidationError(f"Up to {MAX_LINKS} links each.")
+    return links
+
+
+def _links_field(help_text: str) -> forms.CharField:
+    return forms.CharField(
+        label="Links, one per row",
+        widget=forms.Textarea(attrs={"rows": 2}),
+        required=False,
+        help_text=help_text,
+    )
+
+
 class _EntryForm(_Styled):
     """Bullets are one per line, kept word for word."""
 
@@ -168,12 +196,7 @@ class ExperienceForm(_EntryForm):
 class ProjectForm(_EntryForm):
     name = forms.CharField(max_length=200)
     tech = forms.CharField(label="Tech (comma-separated)", max_length=500, required=False)
-    links = forms.CharField(
-        label="Links, one per row",
-        widget=forms.Textarea(attrs={"rows": 2}),
-        required=False,
-        help_text="For example the code and a live demo.",
-    )
+    links = _links_field("For example the code and a live demo.")
 
     field_order = ["name", "tech", "links", "bullets"]
 
@@ -181,25 +204,33 @@ class ProjectForm(_EntryForm):
         return [t[:60] for t in _items(self.cleaned_data["tech"])][:30]
 
     def clean_links(self) -> list[str]:
-        links: list[str] = []
-        for line in _lines(self.cleaned_data["links"]):
-            url = line if re.match(r"^https?://", line, re.IGNORECASE) else "https://" + line
-            try:
-                _URL(url)
-            except forms.ValidationError as exc:
-                raise forms.ValidationError(f"{line[:60]} isn't a web address.") from exc
-            if len(url) > MAX_LINK:
-                raise forms.ValidationError("A link can be at most 500 characters.")
-            if url not in links:
-                links.append(url)
-        if len(links) > MAX_LINKS:
-            raise forms.ValidationError(f"Up to {MAX_LINKS} links per project.")
-        return links
+        return _clean_links(self.cleaned_data["links"])
+
+
+class OtherForm(_EntryForm):
+    """Open source, publications, leadership, volunteering: anything else on the resume."""
+
+    section = forms.CharField(
+        max_length=80, help_text="As your resume names it, for example Open Source."
+    )
+    title = forms.CharField(
+        max_length=200, help_text="Your role or contribution, or the paper or award."
+    )
+    org = forms.CharField(label="Organisation or project", max_length=200, required=False)
+    start = forms.CharField(max_length=40, required=False)
+    end = forms.CharField(max_length=40, required=False)
+    links = _links_field("For example the merged pull request or the paper.")
+
+    field_order = ["section", "title", "org", "start", "end", "links", "bullets"]
+
+    def clean_links(self) -> list[str]:
+        return _clean_links(self.cleaned_data["links"])
 
 
 EducationFormSet = forms.formset_factory(EducationForm, extra=1, can_delete=True, max_num=10)
 ExperienceFormSet = forms.formset_factory(ExperienceForm, extra=1, can_delete=True, max_num=20)
 ProjectFormSet = forms.formset_factory(ProjectForm, extra=1, can_delete=True, max_num=20)
+OtherFormSet = forms.formset_factory(OtherForm, extra=1, can_delete=True, max_num=20)
 
 
 def kept(formset: forms.BaseFormSet) -> list[dict[str, Any]]:

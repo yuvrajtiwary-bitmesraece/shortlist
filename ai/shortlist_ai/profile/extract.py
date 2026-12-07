@@ -49,6 +49,7 @@ def not_verbatim(extraction: ProfileExtraction, masked_text: str) -> list[str]:
     source = _canonical(masked_text)
     lines: list[str] = [b for e in extraction.experiences for b in e.bullets]
     lines += [b for p in extraction.projects for b in p.bullets]
+    lines += [b for o in extraction.other for b in o.bullets]
     lines += extraction.skill_lines + extraction.achievements
     flagged = []
     for line in lines:

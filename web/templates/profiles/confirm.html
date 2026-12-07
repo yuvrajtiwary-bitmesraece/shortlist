@@ -70,6 +70,21 @@
     {% include "profiles/_add_entry.html" with formset=projects fields="profiles/_project_fields.html" label="Add project" %}
   </section>
 
+  <section class="card space-y-4" aria-labelledby="other-heading" aria-describedby="other-help">
+    <h2 id="other-heading" class="text-lg font-semibold">Open source, publications and more</h2>
+    <p id="other-help" class="muted text-sm">Anything else your resume lists: open source, research, publications, leadership, volunteering. Each entry counts as evidence, and a tailored resume can show it under its own heading.</p>
+    {{ other.management_form }}
+    {% if other.non_form_errors %}<div class="alert-error" role="alert">{{ other.non_form_errors }}</div>{% endif %}
+    {% for form in other.initial_forms %}
+      <fieldset class="entry">
+        <legend class="sr-only">{{ form.section.value|default:"Other" }} {{ forloop.counter }}</legend>
+        {% include "profiles/_other_fields.html" %}
+        {% include "profiles/_remove.html" %}
+      </fieldset>
+    {% endfor %}
+    {% include "profiles/_add_entry.html" with formset=other fields="profiles/_other_fields.html" label="Add an entry" %}
+  </section>
+
   <section class="card space-y-4" aria-labelledby="skills-heading">
     <h2 id="skills-heading" class="text-lg font-semibold">Skills and achievements</h2>
     {% include "profiles/_field.html" with field=profile_form.skills %}

@@ -17,7 +17,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ...resumes.content import drop_lowest_bullet, iter_bullets, normalize, same_wording
 from ...verify.checks import bullet_problems
-from ...verify.critic import MAX_BULLET_CHARS, MAX_BULLETS, MAX_PROJECTS, MAX_TOTAL_BULLETS
+from ...verify.critic import (
+    MAX_BULLET_CHARS,
+    MAX_BULLETS,
+    MAX_OTHER,
+    MAX_PROJECTS,
+    MAX_TOTAL_BULLETS,
+)
 
 MAX_EDIT_CHARS = 300
 
@@ -72,8 +78,10 @@ def settle(
     for section in out["sections"]:
         if section["kind"] == "projects":
             section["items"] = section["items"][:MAX_PROJECTS]
+        elif section["kind"] == "other":
+            section["items"] = section["items"][:MAX_OTHER]
         for item in section["items"]:
-            item["bullets"] = item["bullets"][: MAX_BULLETS[section["kind"]]]
+            item["bullets"] = item["bullets"][: MAX_BULLETS.get(section["kind"], 3)]
     while sum(1 for _ in iter_bullets(out)) > MAX_TOTAL_BULLETS:
         drop_lowest_bullet(out)
     return out

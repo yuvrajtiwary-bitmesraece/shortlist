@@ -10,4 +10,6 @@ You read a resume and return its contents as structured data.
 - skills: technologies and tools only (languages, frameworks, databases, cloud, tools). No soft skills.
 - skill_lines: each line of the skills section, copied verbatim (for example "Languages: Python, Java, SQL").
 - achievements: awards, competitions, certifications, positions of responsibility; each copied verbatim.
+- other: every section that isn't one of the above, for example Open Source, Publications, Research, Leadership, Volunteering, Extracurriculars. One item per entry: section is the heading as written, title the entry's own line (a role, contribution or paper title), org the organisation, project or venue named with it, the dates, its [URL_n] tokens and its bullets. A section of plain lines with no entries is one item per line, with the line as the title.
+- Every line of the resume belongs somewhere: never leave a section out because it doesn't fit a field.
 - If a section is missing, return an empty list. If a field is missing, return null.

@@ -89,6 +89,34 @@ def test_build_shows_only_the_users_evidence_and_their_last_choices() -> None:
     assert review.evidence_ids(CONTENT) == {E1, E2, OTHER}
 
 
+def test_other_entries_are_shown_under_the_resumes_own_headings() -> None:
+    def other(section: str, title: str, org: str = "") -> dict[str, Any]:
+        bullets = [_bullet(f"b-{title}", "Fixed a leak", "Fixed a leak", [E1])]
+        return {"section": section, "title": title, "org": org, "start": "2025", "end": "",
+                "links": [], "bullets": bullets}  # fmt: skip
+
+    content = {
+        "sections": [
+            *CONTENT["sections"],
+            {
+                "kind": "other",
+                "items": [
+                    other("Open Source", "Contributor", "Example HTTP Toolkit"),
+                    other("Publications", "A Study of Retry Storms"),
+                    other("open  source", "Maintainer"),
+                ],
+            },
+        ]
+    }
+    sections = review.build(content, {}, warnings={}, decisions={})
+    assert [(s.title, [i.heading for i in s.items]) for s in sections] == [
+        ("Experience", ["Backend Intern, Acme Payments"]),
+        ("Open Source", ["Contributor, Example HTTP Toolkit", "Maintainer"]),
+        ("Publications", ["A Study of Retry Storms"]),
+    ]
+    assert sections[1].items[0].detail == "2025"
+
+
 def _review_html(**extra: Any) -> str:
     request = RequestFactory().get("/")
     evidence = {E1: SimpleNamespace(text="Evidence <b>one</b>", source_ref="Experience")}

@@ -16,6 +16,7 @@ import io
 import json
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
@@ -46,6 +47,15 @@ def unmask(text: str, header: Header, phone: str) -> str:
 
 def _link_text(url: str) -> str:
     return re.sub(r"^(?:https?://)?(?:www\.)?", "", url).rstrip("/")
+
+
+def _links(urls: list[str], plain: Callable[[str], str]) -> list[dict[str, str]]:
+    """Web links only (after `plain` puts any masked value back), shown without scheme."""
+    return [
+        {"url": u, "text": _link_text(u)}
+        for u in (plain(url) for url in urls)
+        if u.startswith(("https://", "http://"))
+    ]
 
 
 def _span(start: str, end: str) -> str:
@@ -91,17 +101,28 @@ def document(content: dict[str, Any], header: Header, phone: str) -> dict[str, A
 
     projects = []
     for p in items(content, "projects"):
-        urls = [plain(u) for u in p.get("links") or ([p["url"]] if p.get("url") else [])]
         projects.append(
             {
                 "name": p["name"],
                 "tech": ", ".join(p.get("tech") or []),
-                "links": [
-                    {"url": u, "text": _link_text(u)}
-                    for u in urls
-                    if u.startswith(("https://", "http://"))
-                ],
+                "links": _links(p.get("links") or ([p["url"]] if p.get("url") else []), plain),
                 "bullets": [plain(b["text"]) for b in p["bullets"]],
+            }
+        )
+
+    # Other sections keep the resume's own headings; entries under the same heading
+    # (case aside) share one section, in the order they first appear.
+    other: dict[str, dict[str, Any]] = {}
+    for o in items(content, "other"):
+        heading = " ".join((o.get("section") or "Other").split())
+        group = other.setdefault(heading.casefold(), {"heading": heading, "items": []})
+        group["items"].append(
+            {
+                "title": o.get("title") or "",
+                "org": o.get("org") or "",
+                "when": _span(o.get("start") or "", o.get("end") or ""),
+                "links": _links(o.get("links") or [], plain),
+                "bullets": [plain(b["text"]) for b in o["bullets"]],
             }
         )
     return {
@@ -111,6 +132,7 @@ def document(content: dict[str, Any], header: Header, phone: str) -> dict[str, A
         "education": education,
         "experience": experience,
         "projects": projects,
+        "other": list(other.values()),
         "skills": ", ".join(content.get("skills") or []),
         "achievements": [plain(a) for a in content.get("achievements") or []],
     }

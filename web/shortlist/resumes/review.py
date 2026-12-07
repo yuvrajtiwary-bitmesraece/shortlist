@@ -88,26 +88,41 @@ def evidence_ids(content: dict[str, Any]) -> set[str]:
     }
 
 
+def _section_title(kind: str, item: dict[str, Any]) -> str:
+    """Other entries (open source, publications, …) keep the resume's own heading."""
+    if kind == "other":
+        return " ".join(str(item.get("section") or "Other").split())
+    return SECTION_TITLES.get(kind, kind.title())
+
+
+def _item_heading(kind: str, item: dict[str, Any]) -> tuple[str, str]:
+    """(heading, detail) for one entry."""
+    if kind in ("experience", "other"):
+        heading = ", ".join(p for p in (item.get("title"), item.get("org")) if p)
+        when = _span(item.get("start", ""), item.get("end", ""))
+        return heading, _join(item.get("location", ""), when)
+    return item.get("name", ""), ", ".join(item.get("tech") or [])
+
+
 def build(
     content: dict[str, Any],
     evidence: dict[str, Any],
     warnings: dict[str, list[str]],
     decisions: dict[str, dict[str, Any]],
 ) -> list[SectionView]:
-    """`evidence`: the user's own evidence items by id (anything else isn't shown)."""
-    out = []
+    """`evidence`: the user's own evidence items by id (anything else isn't shown).
+    Other entries under the same heading (case aside) share one section."""
+    out: list[SectionView] = []
+    views: dict[tuple[str, str], SectionView] = {}
     for section in content.get("sections") or []:
         kind = section.get("kind", "")
-        view = SectionView(kind=kind, title=SECTION_TITLES.get(kind, kind.title()))
         for item in section.get("items") or []:
-            if kind == "experience":
-                heading = ", ".join(p for p in (item.get("title"), item.get("org")) if p)
-                detail = _join(
-                    item.get("location", ""), _span(item.get("start", ""), item.get("end", ""))
-                )
-            else:
-                heading = item.get("name", "")
-                detail = ", ".join(item.get("tech") or [])
+            title = _section_title(kind, item)
+            view = views.get((kind, title.casefold()))
+            if view is None:
+                view = views[(kind, title.casefold())] = SectionView(kind=kind, title=title)
+                out.append(view)
+            heading, detail = _item_heading(kind, item)
             item_view = ItemView(heading=heading, detail=detail)
             for bullet in item.get("bullets") or []:
                 bullet_id = str(bullet.get("id", ""))
@@ -135,5 +150,4 @@ def build(
                     )
                 )
             view.items.append(item_view)
-        out.append(view)
-    return [s for s in out if s.items]
+    return out

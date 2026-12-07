@@ -15,10 +15,13 @@ from psycopg.types.json import Jsonb
 from .. import sql
 from ..db import Database
 
+SECTION_OF = {"experience": "experience", "project": "projects", "other": "other"}
+
 
 async def material(db: Database, user_id: UUID) -> dict[str, Any]:
-    """Entries (experience, projects) with short ids x1…, every evidence item with a
-    short id e1… (entry bullets first, in resume order), education and achievements."""
+    """Entries (experience, projects, other sections) with short ids x1…, every evidence
+    item with a short id e1… (entry bullets first, in resume order), education and
+    achievements."""
     async with db.connection() as conn:
         entries = await (await conn.execute(sql.RESUME_ENTRIES, {"user_id": user_id})).fetchall()
         evidence = await (await conn.execute(sql.RESUME_EVIDENCE, {"user_id": user_id})).fetchall()
@@ -35,7 +38,7 @@ async def material(db: Database, user_id: UUID) -> dict[str, Any]:
     out_entries: list[dict[str, Any]] = []
     education: list[dict[str, Any]] = []
     evidence_out: list[dict[str, Any]] = []
-    for kind in ("experience", "project"):
+    for kind in ("experience", "project", "other"):
         for row in (e for e in entries if e["kind"] == kind):
             bullets = []
             for item in by_entry.get(row["id"], []):
@@ -46,7 +49,8 @@ async def material(db: Database, user_id: UUID) -> dict[str, Any]:
                 {
                     "short": f"x{len(out_entries) + 1}",
                     "id": str(row["id"]),
-                    "kind": "experience" if kind == "experience" else "projects",
+                    "kind": SECTION_OF[kind],
+                    "section": row.get("section") or "",
                     "org": row["org"],
                     "title": row["title"],
                     "location": row["location"],

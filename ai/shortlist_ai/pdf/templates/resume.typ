@@ -62,6 +62,22 @@
   }
 }
 
+#for s in data.other {
+  section(s.heading)
+  for o in s.items {
+    row(
+      { strong(o.title); if o.org != "" [, #o.org] },
+      {
+        o.links.map(l => link(l.url, l.text)).join([ · ])
+        if o.links.len() > 0 and o.when != "" [ · ]
+        o.when
+      },
+    )
+    if o.bullets.len() > 0 { list(..o.bullets.map(b => [#b])) }
+    v(0.2em)
+  }
+}
+
 #if data.skills != "" {
   section("Skills")
   block(data.skills)

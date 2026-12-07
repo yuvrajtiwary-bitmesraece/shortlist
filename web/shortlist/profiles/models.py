@@ -81,19 +81,23 @@ class Profile(models.Model):
 
 
 class ProfileEntry(models.Model):
-    """One experience, project or education line. Org names, titles and dates in the
-    PDF come from here, never from the model. Dates are kept exactly as written."""
+    """One experience, project, education or other line. Org names, titles and dates in
+    the PDF come from here, never from the model. Dates are kept exactly as written.
+    `other` is anything else a resume lists (open source, publications, leadership, …),
+    under the resume's own heading in `section`."""
 
     class Kind(models.TextChoices):
         EXPERIENCE = "experience"
         PROJECT = "project"
         EDUCATION = "education"
+        OTHER = "other"
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile_entries"
     )
     kind = models.CharField(max_length=20, choices=Kind.choices)
+    section = models.CharField(max_length=80, blank=True)  # other: e.g. "Open Source"
     org = models.CharField(max_length=200, blank=True)  # company or school
     title = models.CharField(max_length=200, blank=True)  # role, project name or degree
     field = models.CharField(max_length=200, blank=True)  # education: field of study
