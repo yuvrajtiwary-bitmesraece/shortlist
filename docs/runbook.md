@@ -39,7 +39,7 @@ The redirect URI for the Vercel dev site is added in Block 1, once that site exi
 3. If the project shows **Verify project**: click **Verify project** → **Verify device** → scan the QR code with your phone.
    - Projects created outside AI Studio may need this before the free tier works. Without it, calls fail with `FREE_TIER_VERIFICATION_REQUIRED`.
    - **Don't** pick the "set up billing" alternative.
-4. Go to **API Keys** → **Create API key** → choose `shortlist-dev` → copy the key into `ai/.env` as `GEMINI_API_KEY`.
+4. Go to **API Keys** → **Create API key** → choose `shortlist-dev` → copy the key into `ai/.env` as `GEMINI_API_KEY`. New keys start with `AQ.` (53 characters); older ones start with `AIza` (39). Both work: Shortlist sends the key in the `x-goog-api-key` header and never checks its format.
 5. Open [aistudio.google.com/rate-limit](https://aistudio.google.com/rate-limit) with `shortlist-dev` selected. Write down the requests per minute and per day for these models and send them to me:
    - `gemini-3.5-flash-lite`
    - `gemini-3.1-flash-lite`
@@ -895,7 +895,7 @@ Keep as they are: `WEB_BASE_URL`, `AI_BASE_URL`, `WEB_ORIGIN`, `ADMIN_EMAILS`, `
 
 ### D. First production deploy
 
-1. Redeploy **`shortlist-<x>`** first: its build runs `migrate` on the prod database. Then redeploy **`shortlist-ai-<x>`**: its build creates LangGraph's tables there.
+1. Redeploy **`shortlist-<x>`** first: its build runs `migrate` on the prod database. Then redeploy **`shortlist-ai-<x>`**: its build creates LangGraph's tables there. Vercel may first ask you to **Verify Your Identity** with a 6-digit code sent to the account's email; the redeploy starts once it's accepted (seen 2026-12-07).
 2. Check:
    - `https://shortlist-<x>.vercel.app/healthz` → `"database": "ok"`;
    - `https://shortlist-ai-<x>.vercel.app/health` → `"llm_mode": "real"`.
