@@ -1,0 +1,63 @@
+# How it works, step by step
+
+The README has the short version. This is each part in detail: what runs where, what's checked, and what's stored. The decisions behind them are in [`adr/`](adr/README.md); where the build differs from the spec, [`spec-deltas.md`](spec-deltas.md) says why.
+
+## How a resume becomes evidence
+
+The PDF is read in the web service, and the name, emails, phones and links become `[NAME]`, `[EMAIL]`, `[PHONE]`, `[URL_n]`. Only that masked text goes to the AI service, which extracts structured data with Gemini and flags any bullet that isn't word for word. The user confirms on an editable screen, and each bullet, skills line, achievement and education entry becomes an evidence item. Each item has a generated `tsvector` and a 768-dimension embedding. Search combines the vector top 20 and the full-text top 20 with reciprocal rank fusion.
+
+## How a job becomes a fit report
+
+A job is pasted, or read from its link. Greenhouse, Lever and Ashby links go through their public JSON APIs. Other pages are fetched by an SSRF-safe client: HTTPS only, every address checked as public and pinned at connect, at most 2 redirects (each re-checked), 8 s and 2 MB caps. LinkedIn and Naukri links are never fetched; the user pastes the text. The AI service parses the job once (cached on the job) and works out this user's deal-breakers from their profile. A run is a LangGraph graph: `load_context → parse_job (if needed) → retrieve_evidence → fit_check → knockout_gate`.
+- `retrieve_evidence` runs one hybrid search per requirement, from a single embedding batch.
+- `fit_check` asks Gemini to mark each requirement proven, partial or missing, citing evidence by short id (`e1`, `e2`, …). Ids it didn't get are dropped, and a "proven" with nothing cited becomes "missing". The score is computed in code, not by the model.
+- `knockout_gate` pauses with LangGraph's `interrupt()` when a deal-breaker blocks, and resumes in a new request from the Postgres checkpoint.
+
+The browser streams each step from the AI service over SSE (`fetch` with a 10-minute token). If streaming fails, it falls back to HTMX polling of `run_events`. One active run per user is enforced by a partial unique index.
+
+## How a fit report becomes a one-page resume
+
+After the gate, the agent goes on: `draft_resume → verify_claims → critic`, redrafting at most twice, then `human_review → render_pdf → finalize`.
+- `draft_resume` picks and orders the user's own entries and lines, and may reword a line. The model never writes org names, titles or dates.
+- `verify_claims` checks every number and tech term in a line against the evidence it cites (code), then asks Gemini, in one batched call, whether the evidence supports each reworded line. A line still unsupported after two redrafts goes back to the user's original.
+- `human_review` pauses for the user: each line shows the changed words and its evidence, with keep / original / edit / remove. An edit that names something the evidence lacks needs a second "keep anyway".
+- `render_pdf` compiles the resume with Typst (built-in OFL font), drops the lowest-ranked lines until it fits one page (at most 3 re-renders), and uploads it to a private bucket. Downloads and the `/r/<token>` share link redirect to a link that works for 60 seconds.
+
+## How an approved resume becomes messages
+
+`draft_outreach` fills the user's templates in code (Settings → templates; only the ones they changed are stored). In the job's own messages `{first_name}` is "there"; each person found later gets their own copy with their first name.
+- The LinkedIn note is shortened to 200 characters (300 with Premium) in a fixed order: location, brief, role, then the resume link. The page says what was left out.
+- The cold email's one "why me" line is the only model-written part. It may cite only proven must-haves, and goes in only if it passes the same number and tool checks as resume lines.
+- **Open in Gmail** is a compose link kept under 2,000 characters; nothing is ever sent for the user.
+- Application answers: the user pastes up to 5 questions; each gets its own hybrid search, and one model call drafts answers of at most 80 words. An answer that cites nothing or fails the checks is flagged for the user to answer themselves.
+
+## How a job finds people who could refer you
+
+With the user's own People Data Labs key (encrypted with Fernet, shown only by its last 4 characters, tested for free by PDL's company cleaner), web looks the company's website up once and runs a cascade of Person Search queries: alumni of the user's college (up to 3), 3+ years in the same role, the same role, HR in the job's city, then longest at the company. Every query requires a LinkedIn URL and a recent verification, and excludes everyone shown before.
+- Each step asks for exactly the empty slots (PDL charges per person returned), so a search never costs more than 5 credits; the card shows the count before any are spent, and reloading is free.
+- Results are ranked in code (PDL has no sort), each with reason tags taken from the record, and only the fields the card shows are stored. No emails or phones are ever requested.
+- Each person gets a connection note and referral request with their first name, written by the AI service from the user's templates; the user opens LinkedIn and sends them themselves.
+- Without a key, the card shows labelled sample people. Free LinkedIn search links (alumni, the role, recruiters) are always there.
+
+## How a person's email is found
+
+With the user's own Hunter key (stored and shown like the PDL key; tested for free by Hunter's account call), **Find email** on a person calls the Email Finder with their first and last name and the company's website (1 credit, only if found), and **Find HR emails** calls Domain Search for up to 3 named people in HR (1 credit per email). An address can be checked with the Email Verifier for half a credit.
+- Every button shows its cost and the credits left before anything is spent; after a paid call, the free account call says what's really left. Found addresses are kept, so asking again is free.
+- The AI service writes the cold email to each person from the user's template with their first name, reusing the job's checked "why me" line. It gets only an id and a first name, never the address.
+- **Open in Gmail** opens a compose window addressed to them with the email filled in; the user sends it. Nothing goes out from Shortlist.
+
+## How an application is tracked
+
+**I applied** on the job page creates the application with the channels used: applied on the site, asked for a referral, emailed someone. The last two are ticked for the user from what they marked sent (**Request sent** on a referrer, **I sent it** on an email), and those go into its history with their own dates.
+- A QStash schedule runs the follow-up pass at 10:15 IST. Each open application takes at most one step per run, counted in IST days from applying: day 5 asks "Any reply from {company}?" with a three-button page; days 7 and 14 write follow-ups; day 21 marks it "No response" and lists connection requests still pending.
+- Follow-ups go to the people the user reached: an email to each person they emailed (Open in Gmail, "Re:" + the first subject), a LinkedIn message to each referrer who accepted. The AI service's small follow-up graph writes them, with the model for admins (only placeholders, never a name, checked for 60 words and no pressure) and the user's template otherwise. If they can't be written, the step stays due for the next run.
+- Any status the user sets (replied, interview, offer, rejected, withdrawn) stops the automatic steps. **Stats** shows applications, callbacks and the callback rate per channel, the median days to a reply, and a "small sample" note under 20.
+- Background work uses Django 6.1's Tasks framework with a QStash backend: `enqueue()` stores a `task_results` row and, after commit, publishes only its id. QStash calls back a signed internal endpoint that runs the row once (idempotent), and every delivery is counted against a daily budget of 250 (the free plan's 1,000 a day is shared with EarlyBird). A nightly clean-up applies the retention rules.
+
+## How EarlyBird's jobs arrive
+
+Only with `EARLYBIRD_ENABLED`. Every 15 minutes a QStash schedule runs one consumer tick. It reads EarlyBird's `jobs.discovered.v1`, `alerts.requested.v1` and `jobs.closed.v1` as the consumer group `shortlist` for up to 25 s or 500 messages, applies each event in its own transaction (idempotent on `processed_events`), and commits the Kafka offsets afterwards. A database lease keeps ticks from overlapping.
+- A discovered posting becomes a shared job, keyed by EarlyBird's posting id. An alert for a linked user puts that job in their inbox with EarlyBird's match score; an alert that arrives before its posting waits up to 24 hours. A closed posting is marked closed. A message that can't be read goes to `dead_letters` and the tick goes on. Three unreachable ticks in a row notify the admins once.
+- Linking: Settings shows an 8-character code and a Telegram deep link. EarlyBird's bot posts the code back, signed with HMAC-SHA256 over `t.body` (5-minute window), and the accounts are linked. From then on every Shortlist notification also goes to the bot (signed, 3 retries with backoff; a 404 unlinks).
+- Auto-prepare (off by default, own Gemini key only, at most 3 a day): an alert at or above the user's chosen score starts a background run. Web publishes it to QStash, which calls the AI service's signed `/internal/runs/{id}/execute`; it runs until the review screen or a question, and QStash's callback tells web to notify the user. A sweep catches a callback that never came.
+- **Prepare in Shortlist ↗** on EarlyBird's alert opens `/eb/<posting id>`, which puts the job in the user's inbox. Nothing is sent on the user's behalf.
