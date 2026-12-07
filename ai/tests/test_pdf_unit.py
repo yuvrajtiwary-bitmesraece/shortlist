@@ -97,6 +97,10 @@ def test_a_project_shows_every_link() -> None:
     doc = content()
     project = items(doc, "projects")[0]
     project["links"] = ["https://github.com/example-asha/ledger", "https://ledger.example.com"]
-    text = _text(renderer.render(doc, header(), "").pdf)
-    assert "github.com/example-asha/ledger" in text
-    assert "ledger.example.com" in text
+    shown = renderer.document(doc, header(), "")["projects"][0]["links"]
+    assert shown == [
+        {"url": "https://github.com/example-asha/ledger", "text": "github.com/example-asha/ledger"},
+        {"url": "https://ledger.example.com", "text": "ledger.example.com"},
+    ]
+    words = set(_text(renderer.render(doc, header(), "").pdf).split())
+    assert {"github.com/example-asha/ledger", "ledger.example.com"} <= words

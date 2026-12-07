@@ -66,7 +66,7 @@ def make_linked_pdf(lines: list[list[tuple[str, str | None]]]) -> bytes:
     return bytes(pdf.output())
 
 
-LINKED_RESUME = [
+LINKED_RESUME: list[list[tuple[str, str | None]]] = [
     [("ASHA VERMA", None)],
     [("Pune, India | asha.verma@example.com | ", None),
      ("LinkedIn", "https://www.linkedin.com/in/asha-test")],
