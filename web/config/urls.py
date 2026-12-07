@@ -2,6 +2,7 @@ from allauth.account.decorators import secure_admin_login
 from django.contrib import admin
 from django.urls import include, path
 
+from shortlist.accounts.views import demo_start
 from shortlist.common.views import home
 from shortlist.emails import views as emails
 from shortlist.integrations.earlybird import views as earlybird
@@ -25,6 +26,7 @@ urlpatterns = [
     path("", home, name="home"),
     path("healthz", healthz, name="healthz"),
     path("status", status_page, name="status"),
+    path("demo", demo_start, name="demo"),
     path("ai/token", ai_token, name="ai_token"),
     path("onboarding/", include("shortlist.profiles.urls")),
     path("jobs/", include("shortlist.jobs.urls")),

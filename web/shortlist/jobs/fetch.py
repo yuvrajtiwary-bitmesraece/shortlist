@@ -23,6 +23,8 @@ from urllib.parse import SplitResult, urljoin, urlsplit
 import httpcore
 import httpx
 
+from shortlist.common import outside
+
 TIMEOUT_S = 8.0
 MAX_HTML_BYTES = 2 * 1024 * 1024
 # ATS APIs: Ashby has no single-job endpoint, and a large board's list is ~10 MB
@@ -126,6 +128,7 @@ def client() -> httpx.Client:
 
 
 def fetch(url: str, *, max_bytes: int = MAX_HTML_BYTES, accept: str = "text/html") -> Fetched:
+    outside.guard("a job link")
     deadline = time.monotonic() + TIMEOUT_S
     current = url
     headers = {"User-Agent": USER_AGENT, "Accept": accept}

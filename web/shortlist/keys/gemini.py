@@ -14,6 +14,8 @@ from dataclasses import dataclass
 
 import httpx
 
+from shortlist.common import outside
+
 logger = logging.getLogger(__name__)
 
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
@@ -55,6 +57,7 @@ def _reason(response: httpx.Response) -> str:
 
 def check_key(key: str) -> None:
     """Raise GeminiError unless Google accepts `key`."""
+    outside.guard("Gemini")
     try:
         response = httpx.get(
             f"{BASE_URL}/models",

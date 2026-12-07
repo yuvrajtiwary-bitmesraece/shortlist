@@ -45,6 +45,18 @@
     </div>
   </header>
 
+  {% if in_demo %}
+    <div class="border-b border-sky-500/20 bg-sky-500/10">
+      <form method="post" action="{% url 'account_logout' %}" class="page flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm text-sky-100">
+        {% csrf_token %}
+        <span class="pill pill-eb">Demo</span>
+        <span>A made-up account, read-only: nothing here is saved or sent.</span>
+        <button type="submit" class="link">Leave the demo and use your own resume</button>
+      </form>
+    </div>
+  {% endif %}
+  <div id="demo-notice" class="page mt-4 empty:hidden" aria-live="polite"></div>
+
   {% if messages %}
     <div class="page mt-4 space-y-2" role="status">
       {% for message in messages %}<p class="toast toast-{{ message.level_tag }}">{{ message }}</p>{% endfor %}
