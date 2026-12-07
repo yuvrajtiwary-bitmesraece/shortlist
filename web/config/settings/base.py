@@ -71,6 +71,8 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "allauth.account.middleware.AccountMiddleware",
+    # After authentication: the demo account is read-only (shortlist/accounts/demo.py).
+    "shortlist.accounts.middleware.DemoMiddleware",
     "django_htmx.middleware.HtmxMiddleware",
 ]
 
@@ -88,6 +90,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "shortlist.tracker.context.unread",
+                "shortlist.accounts.context.demo_flags",
             ],
         },
     },
@@ -289,6 +292,9 @@ LOGGING = {
         "httpcore": {"level": "WARNING"},
     },
 }
+
+# --- Demo: "Try the demo" signs visitors in as a read-only sample account ---
+DEMO_ENABLED = env.bool("DEMO_ENABLED", default=True)
 
 # --- Errors: Sentry, only with SENTRY_DSN set (no personal data: observability.py) ---
 SENTRY_DSN = env.str("SENTRY_DSN", default="")

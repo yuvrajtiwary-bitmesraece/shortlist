@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from shortlist.common import outside
 from shortlist.ops import provider_errors
 
 logger = logging.getLogger(__name__)
@@ -109,6 +110,7 @@ def _call(
     payload: dict[str, Any] | None = None,
 ) -> Reply:
     """One call, retried once after a short wait if PDL says 429 (spec 8)."""
+    outside.guard("People Data Labs")
     headers = {"X-Api-Key": key, "Accept": "application/json"}
 
     def call() -> httpx.Response:

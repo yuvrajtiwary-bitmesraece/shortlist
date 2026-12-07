@@ -26,6 +26,7 @@ import httpx
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 
+from shortlist.common import outside
 from shortlist.ops import provider_errors
 
 logger = logging.getLogger(__name__)
@@ -134,6 +135,7 @@ def _send(path: str, key: str, params: dict[str, str] | None = None) -> tuple[in
 
 def _call(path: str, key: str, params: dict[str, str] | None = None) -> tuple[int, dict[str, Any]]:
     """One GET, retried once after a short wait if Hunter says 403 (its rate limit)."""
+    outside.guard("Hunter")
     headers = {"X-API-KEY": key, "Accept": "application/json"}
 
     def call() -> httpx.Response:

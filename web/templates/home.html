@@ -12,6 +12,13 @@
     <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Turn a job post into an honest, tailored application.</h1>
     <p class="mt-4 text-lg text-slate-400">A fit check, a one-page resume, people to ask for a referral, and messages ready to send, in minutes. Then Shortlist tracks what happens, so you learn what gets you callbacks.</p>
     <div class="mt-6">{% include "includes/google_signin.html" %}</div>
+    {% if demo_enabled %}
+      <form method="post" action="{% url 'demo' %}" class="mt-4">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-secondary">Try the demo</button>
+        <span class="ml-2 text-sm text-slate-400">A sample account: no sign-in, nothing saved.</span>
+      </form>
+    {% endif %}
   </section>
 
   <section class="mt-12" aria-labelledby="how-it-works">

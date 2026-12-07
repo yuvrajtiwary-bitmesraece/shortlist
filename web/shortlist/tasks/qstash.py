@@ -19,6 +19,8 @@ from django.utils import timezone
 from qstash import QStash, Receiver
 from qstash.errors import SignatureError
 
+from shortlist.common import outside
+
 from .models import QStashDay
 
 logger = logging.getLogger(__name__)
@@ -31,6 +33,7 @@ SIGNATURE_HEADER = "Upstash-Signature"
 
 def client() -> QStash:
     """Publishing retries twice, quickly: a web request is waiting."""
+    outside.guard("QStash")
     return QStash(
         settings.QSTASH_TOKEN,
         base_url=settings.QSTASH_URL or None,

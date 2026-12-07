@@ -10,6 +10,8 @@ from typing import Any
 import httpx
 from django.conf import settings
 
+from shortlist.common import outside
+
 from .ai_tokens import issue_service_token
 
 logger = logging.getLogger(__name__)
@@ -26,6 +28,7 @@ class AIServiceError(Exception):
 
 
 def _post(path: str, payload: dict[str, Any], timeout_s: float) -> dict[str, Any]:
+    outside.guard("the AI service")
     url = f"{settings.AI_BASE_URL}{path}"
     headers = {"Authorization": f"Bearer {issue_service_token()}"}
     try:

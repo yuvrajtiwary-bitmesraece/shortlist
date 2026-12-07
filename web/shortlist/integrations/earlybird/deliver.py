@@ -17,6 +17,7 @@ from collections.abc import Callable
 import httpx
 from django.conf import settings
 
+from shortlist.common import outside
 from shortlist.tracker.models import Notification
 
 from . import signing
@@ -61,6 +62,7 @@ def deliver(
 ) -> str:
     """Send one notification through the bot if the user linked EarlyBird. Returns what
     happened: off, not_linked, paused, sent, unlinked, refused or failed."""
+    outside.guard("EarlyBird")
     global _paused_until
     if not configured():
         return "off"

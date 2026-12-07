@@ -22,6 +22,8 @@ from urllib.parse import quote, urlsplit
 import httpx
 from django.conf import settings
 
+from shortlist.common import outside
+
 ALGORITHM = "AWS4-HMAC-SHA256"
 SERVICE = "s3"
 LINK_SECONDS = 60
@@ -122,6 +124,7 @@ def presign_get(
 
 def download_url(key: str, now: datetime | None = None) -> str:
     """A 60-second link to the object `key` in the PDF bucket."""
+    outside.guard("Storage")
     config = StorageConfig.from_settings()
     if config is None:
         raise StorageNotConfigured
@@ -178,6 +181,7 @@ def sign_headers(
 def delete_objects(keys: list[str], now: datetime | None = None) -> None:
     """Delete each object in the PDF bucket. One that's already gone is fine. Raises
     StorageError on the first one Storage won't delete (the rest can be retried)."""
+    outside.guard("Storage")
     if not keys:
         return
     config = StorageConfig.from_settings()

@@ -12,6 +12,8 @@ from typing import Any
 
 import httpx
 
+from shortlist.common import outside
+
 logger = logging.getLogger(__name__)
 
 GRAPHQL_URL = "https://api.github.com/graphql"
@@ -79,6 +81,7 @@ def clean_username(value: str) -> str:
 
 
 def fetch(username: str, token: str) -> dict[str, Any]:
+    outside.guard("GitHub")
     if not token:
         raise GitHubError(NOT_CONFIGURED)
     try:

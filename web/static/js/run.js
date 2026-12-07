@@ -69,7 +69,16 @@
       headers: { "X-CSRFToken": csrfToken() },
       credentials: "same-origin",
     });
-    if (!response.ok) throw new RunError("Your session has ended. Reload the page and sign in again.");
+    if (!response.ok) {
+      // The demo (403) explains itself; anything else means the session ended.
+      let message = "Your session has ended. Reload the page and sign in again.";
+      if (response.status === 403) {
+        try {
+          message = (await response.json()).error || message;
+        } catch {}
+      }
+      throw new RunError(message);
+    }
     const body = await response.json();
     state.token = body.token;
     state.tokenExpires = Date.now() + body.expires_in * 1000;

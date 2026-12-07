@@ -1,0 +1,20 @@
+from django.contrib.auth import login
+from django.http import Http404, HttpRequest, HttpResponse
+from django.shortcuts import redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_http_methods
+
+from . import demo
+
+
+@require_http_methods(["GET", "POST"])
+def demo_start(request: HttpRequest) -> HttpResponse:
+    """GET: a page with the button. POST (CSRF-protected, so no other site can switch
+    someone into the demo): sign in as the read-only demo account."""
+    if not demo.enabled():
+        raise Http404
+    if request.method == "GET":
+        return render(request, "account/demo.html")
+    user = demo.ensure(timezone.now())
+    login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+    return redirect("jobs")
