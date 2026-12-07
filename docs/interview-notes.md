@@ -610,3 +610,38 @@ One entry per build block: what was built, why, the alternatives, what breaks fi
 
 3. **What stops a stale fit report from showing the wrong gaps?**
    Report rows reference requirements by position (`r1`, `r2`, …). If the job is re-parsed, those positions can point at different requirements. Each row's text must equal the current requirement's text before its skills are used. Otherwise that row adds nothing, and the link simply has no gaps.
+
+## Block 12: evals, tracing, errors and /status (2026-12-07)
+
+### What was built
+
+- **Evals** (`ai/evals/`): 3 fictional candidates and 30 labelled job posts go through the agent's own functions in the graph's order: parse, retrieve, fit check, deal-breakers, draft, verify, critic with redrafts, settle, render, "why me", messages. Only the database is left out: evidence is embedded with the real embedder and searched in memory.
+- **A different model judges.** Gemma 4 reads each claim next to its cited evidence and says what isn't supported. Its reply is parsed from text with one repair retry, and a claim it skipped counts as unsupported.
+- **Thresholds** in a YAML file: zero unsupported claims, zero injected skills, every citation real, at least 90% of proven must-haves covered, one-page PDFs, deal-breakers found correctly, messages within limits. `evals.yml` runs the quick suite (every trap) on PRs touching `ai/` and the full suite weekly; the table lands in the job summary.
+- **Langfuse:** one trace per run (trace id = the run's UUID as 32 hex characters), a span per segment, and LangChain's callback handler under it for node spans and generations with tokens. The SDK's own `mask` hook rewrites every input and output before export.
+- **Sentry** in both services, with sentry-sdk 3's new `data_collection` turned all the way down and a `before_send` scrubber. ERROR log lines become events (so a poison Kafka message alerts), and nothing goes to Sentry's Logs product.
+- **JSON logs** through structlog's formatter on the standard library's logging, with Vercel's request id bound per request and echoed in `X-Request-Id`.
+- **`/status`** for staff: today's budgets as meters, EarlyBird's consumer (last poll, the lag it now measures, failures, pending alerts, dead letters), the run failure rate and p50/p95 wait to the first stop, failed and stuck tasks, and PDL/Hunter errors by kind (a new counts-only table).
+
+### Alternatives considered
+
+- **Evals against a real database:** more faithful retrieval (Postgres's `ts_rank_cd`), but CI would need the schema and seed data, and the laptop has no Postgres. In-memory retrieval with the same fusion function keeps the evals runnable anywhere; the gap is recorded as a spec delta.
+- **The writer model as its own judge:** cheaper, but a model is lenient with its own phrasing. A different model family catches more, and Gemma is free on the same key.
+- **Masking only in our code, before calling the LLM:** contact details are already removed before Gemini. But traces also capture graph state and drafted messages (which hold the user's name), so the mask has to run inside the tracing SDK, on everything it exports.
+- **Pinning sentry-sdk 2 to keep `send_default_pii=False`:** simpler to read, but it pins an old major version. Version 3's `data_collection` is more explicit about each category, and its defaults (user info, bodies, local variables all on) are exactly why it needs setting.
+
+### What breaks first
+
+- **10× users:** Langfuse Hobby's 50k units a month. A run is roughly 30 observations, so about 1,500 runs a month fit; beyond that, sample traces (Langfuse's `sample_rate`) or trace only failures. The quick evals also share the dev key's free daily requests.
+- **100× users:** `/status` aggregates 7 days of runs and events on every load; it would want a nightly summary table. Sentry's 5k errors a month go fast if one bug repeats: rate-limit by fingerprint, or fix faster.
+
+### Likely interview questions
+
+1. **How do you know the resume doesn't invent things?**
+   Three layers. The writer can only cite evidence ids it was given, and unknown ids are dropped. A deterministic check compares numbers, technologies and scale words against the cited evidence, and a model check reviews the rest before the user sees anything. Then the evals measure it from outside: a different model judges every claim on 30 labelled jobs, and CI fails if one unsupported claim or one injected skill gets through.
+
+2. **How do you trace LLM calls without leaking personal data?**
+   Contact details never reach the model, and the tracing SDK masks everything again before export: emails, phone numbers, links and the user's own name become placeholders, user ids become a salted HMAC, and secret-looking keys are dropped. A test runs a real LangGraph graph through a real Langfuse client into an in-memory exporter and asserts that nothing personal comes out. That test caught a real bug: a phone number at the end of a sentence slipped past the regex.
+
+3. **Why is p95 "wait to the first stop" and not run duration?**
+   A run pauses at the review screen for as long as the user likes, and its start time resets with each resume, so wall-clock duration measures the user, not the system. What users feel is how long they wait before Shortlist needs them: the first review screen, question or end. That comes from the run's own event timeline.
