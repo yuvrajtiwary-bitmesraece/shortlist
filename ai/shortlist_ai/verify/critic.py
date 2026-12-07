@@ -1,8 +1,8 @@
 """The critic (spec 3.6 node 8): plain code, no model.
 
 - coverage = proven must-haves the resume mentions ÷ proven must-haves (target ≥ 0.9);
-- bullet budget: ≤ 4 per job, ≤ 3 per project, ≤ 3 projects, ≤ 16 bullets, ≤ 180
-  characters each;
+- bullet budget: ≤ 4 per job, ≤ 3 per project or other entry (open source and the
+  like), ≤ 3 projects, ≤ 3 other entries, ≤ 16 bullets, ≤ 180 characters each;
 - every bullet starts with an action verb, has no first person, and isn't a near
   duplicate of another.
 
@@ -17,8 +17,9 @@ from typing import Any
 from ..resumes.content import all_text, items, iter_bullets, normalize, word_set
 from .terms import canonical_term, terms_in
 
-MAX_BULLETS = {"experience": 4, "projects": 3}
+MAX_BULLETS = {"experience": 4, "projects": 3, "other": 3}
 MAX_PROJECTS = 3
+MAX_OTHER = 3
 MAX_TOTAL_BULLETS = 16
 MAX_BULLET_CHARS = 180
 COVERAGE_TARGET = 0.9
@@ -101,8 +102,11 @@ def critique(
     projects = items(content, "projects")
     if len(projects) > MAX_PROJECTS:
         budget.append(f"{len(projects)} projects; keep at most {MAX_PROJECTS}.")
+    other = items(content, "other")
+    if len(other) > MAX_OTHER:
+        budget.append(f"{len(other)} other entries; keep at most {MAX_OTHER}.")
     total = 0
-    for kind in ("experience", "projects"):
+    for kind in MAX_BULLETS:
         for item in items(content, kind):
             count = len(item.get("bullets") or [])
             total += count

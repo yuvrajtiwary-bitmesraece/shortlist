@@ -4,7 +4,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 
 from shortlist.common.ratelimit import RESUME_UPLOADS, Limit, window_start
 from shortlist.profiles import forms
-from shortlist.profiles.services import _year, education_text
+from shortlist.profiles.services import _year, education_text, other_text
 from tests.pdfs import make_pdf
 
 
@@ -72,6 +72,42 @@ def test_a_removed_form_may_be_invalid() -> None:
     formset = forms.EducationFormSet(data, prefix="edu")
     assert formset.is_valid()
     assert forms.kept(formset) == []
+
+
+def test_other_entries_need_a_heading_and_a_title_and_clean_their_links() -> None:
+    data = {
+        "oth-TOTAL_FORMS": "3",
+        "oth-INITIAL_FORMS": "2",
+        "oth-MIN_NUM_FORMS": "0",
+        "oth-MAX_NUM_FORMS": "20",
+        "oth-0-section": "Open Source",
+        "oth-0-title": "Contributor",
+        "oth-0-links": "github.com/example/toolkit/pull/42\nhttps://github.com/example/toolkit/pull/42",
+        "oth-0-bullets": "• Fixed a leak",
+        "oth-1-section": "Leadership",
+        "oth-1-title": "",
+        "oth-1-links": "not a link",
+    }
+    formset = forms.OtherFormSet(data, prefix="oth")
+    assert not formset.is_valid()
+    assert formset.errors[1] == {
+        "title": ["This field is required."],
+        "links": ["not a link isn't a web address."],
+    }
+    data["oth-1-title"], data["oth-1-links"] = "Mentor, coding club", ""
+    formset = forms.OtherFormSet(data, prefix="oth")
+    assert formset.is_valid(), formset.errors
+    first, second = forms.kept(formset)
+    assert first["links"] == ["https://github.com/example/toolkit/pull/42"]  # one, not two
+    assert first["bullets"] == ["Fixed a leak"]
+    assert (second["section"], second["bullets"], second["links"]) == ("Leadership", [], [])
+
+
+def test_an_other_entry_without_bullets_is_its_own_evidence_line() -> None:
+    entry = {"section": "Publications", "title": "A Study of Retry Storms", "org": "Workshop",
+             "start": "", "end": "2025"}  # fmt: skip
+    assert other_text(entry) == "Publications: A Study of Retry Storms, Workshop, 2025"
+    assert other_text({"section": "Leadership", "title": "Mentor"}) == "Leadership: Mentor"
 
 
 def test_education_evidence_text_uses_only_confirmed_fields() -> None:

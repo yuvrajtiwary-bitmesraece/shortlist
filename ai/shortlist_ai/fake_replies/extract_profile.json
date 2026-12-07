@@ -56,5 +56,18 @@
   ],
   "achievements": [
     "Finalist, Smart India Hackathon 2024 (software edition)"
+  ],
+  "other": [
+    {
+      "section": "Open Source",
+      "title": "Contributor",
+      "org": "Example HTTP Toolkit",
+      "start": "Jan 2025",
+      "end": "Present",
+      "links": [],
+      "bullets": [
+        "Fixed a connection-pool leak in the retry middleware; the patch was merged upstream"
+      ]
+    }
   ]
 }

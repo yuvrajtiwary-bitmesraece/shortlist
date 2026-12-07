@@ -1,0 +1,14 @@
+{# One other-section block's fields. Used for saved entries and the "Add an entry" block. #}
+<div class="grid gap-4 sm:grid-cols-2">
+  {% include "profiles/_field.html" with field=form.section %}
+  {% include "profiles/_field.html" with field=form.title %}
+  {% include "profiles/_field.html" with field=form.org %}
+  <div class="grid grid-cols-2 gap-4">
+    {% include "profiles/_field.html" with field=form.start %}
+    {% include "profiles/_field.html" with field=form.end %}
+  </div>
+  {% include "profiles/_field.html" with field=form.links wrap="sm:col-span-2" %}
+</div>
+{% include "profiles/_flagged.html" %}
+{% include "profiles/_field.html" with field=form.bullets wrap="mt-4" %}
+{{ form.flagged }}

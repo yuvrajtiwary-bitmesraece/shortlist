@@ -30,7 +30,8 @@ logger = logging.getLogger(__name__)
 MAX_MASKED_CHARS = 40_000  # the AI service's limit
 # Bumped when reading a resume improves, so uploading the same file again reads it again.
 # 2: hidden links placed next to their words, the city, several links per project.
-READER_VERSION = 2
+# 3: other sections (open source, publications, leadership, …).
+READER_VERSION = 3
 TOO_LONG = "This resume has more text than we can read. Upload a shorter version."
 UPLOAD_LIMIT = "You've uploaded 10 resumes today. Try again tomorrow."
 
@@ -187,24 +188,41 @@ def confirm_initial(profile: Profile, upload: ResumeUpload) -> dict[str, Any]:
             {
                 "name": show(p.get("name")),
                 "tech": ", ".join(p.get("tech") or []),
-                "links": "\n".join(_project_links(p, upload.url_map)),
+                "links": "\n".join(_entry_links(p, upload.url_map)),
                 "bullets": "\n".join(show(b) for b in p.get("bullets") or []),
                 "flagged": entry_flags(p.get("bullets") or []),
             }
             for p in data.get("projects") or []
         ],
+        "other": [
+            {
+                **{k: show(o.get(k)) for k in ("title", "org", "start", "end")},
+                "section": show(o.get("section"))[:80] or "Other",
+                "links": "\n".join(_entry_links(o, upload.url_map)),
+                "bullets": "\n".join(show(b) for b in o.get("bullets") or []),
+                "flagged": entry_flags(o.get("bullets") or []),
+            }
+            for o in data.get("other") or []
+        ],
     }
 
 
-def _project_links(project: dict[str, Any], url_map: dict[str, str]) -> list[str]:
-    """The project's links, from its [URL_n] tokens (`link` in readings before version 2)."""
-    tokens = project.get("links") or ([project["link"]] if project.get("link") else [])
+def _entry_links(entry: dict[str, Any], url_map: dict[str, str]) -> list[str]:
+    """An entry's links, from its [URL_n] tokens (a project's `link` before version 2)."""
+    tokens = entry.get("links") or ([entry["link"]] if entry.get("link") else [])
     links: list[str] = []
     for token in tokens:
         url = url_map.get(token, "") if isinstance(token, str) else ""
         if url and url not in links:
             links.append(url)
     return links
+
+
+def other_text(entry: dict[str, Any]) -> str:
+    """The evidence line for an other entry with no bullets: its own line, as confirmed."""
+    dates = " – ".join(d for d in (entry.get("start"), entry.get("end")) if d)
+    parts = [entry["title"], entry.get("org"), dates]
+    return f"{entry['section']}: " + ", ".join(p for p in parts if p)
 
 
 def education_text(edu: dict[str, Any]) -> str:
@@ -229,11 +247,12 @@ def save_confirmed(
     education: list[dict[str, Any]],
     experience: list[dict[str, Any]],
     projects: list[dict[str, Any]],
+    others: list[dict[str, Any]] | None = None,
 ) -> list[Any]:
     """Save the confirm screen: profile fields, entries, and one evidence item per bullet,
-    skills line, achievement and education entry. Previous resume entries and evidence
-    are archived (old resume versions still resolve their citations); GitHub items and
-    notes are kept. Returns the new evidence ids."""
+    skills line, achievement, education entry and other entry without bullets. Previous
+    resume entries and evidence are archived (old resume versions still resolve their
+    citations); GitHub items and notes are kept. Returns the new evidence ids."""
     now = timezone.now()
     profile = Profile.objects.select_for_update().get(user=user)
 
@@ -348,6 +367,28 @@ def save_confirmed(
                 entry,
                 url=entry.url,
             )
+
+    for i, other in enumerate(others or []):
+        entry = ProfileEntry(
+            user=user,
+            kind=ProfileEntry.Kind.OTHER,
+            section=other["section"],
+            title=other["title"],
+            org=other.get("org") or "",
+            start_date=other.get("start") or "",
+            end_date=other.get("end") or "",
+            url=(other.get("links") or [""])[0],
+            links=other.get("links") or [],
+            sort_order=i,
+        )
+        entries.append(entry)
+        ref = f"{other['section']} › {other['title']}"
+        for n, bullet in enumerate(other["bullets"], start=1):
+            evidence(EvidenceItem.Source.RESUME_BULLET, f"{ref} › bullet {n}", bullet, entry)
+        if not other["bullets"]:
+            # Not tied to the entry, so a draft doesn't print the line under itself. It's
+            # still evidence: the fit check finds it and a draft can cite it.
+            evidence(EvidenceItem.Source.RESUME_BULLET, ref, other_text(other), url=entry.url)
 
     for n, line in enumerate(profile_data["skill_lines"], start=1):
         evidence(EvidenceItem.Source.RESUME_SKILLS, f"Skills › line {n}", line)

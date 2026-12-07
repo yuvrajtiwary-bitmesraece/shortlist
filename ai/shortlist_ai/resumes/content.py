@@ -1,6 +1,6 @@
 """The tailored resume as plain JSON (resume_versions.content, spec 3.3).
 
-    {"sections": [{"kind": "experience" | "projects", "items": [item, …]}],
+    {"sections": [{"kind": "experience" | "projects" | "other", "items": [item, …]}],
      "education": [{school, degree, field, start, end, score}],
      "skills": ["Python", …],
      "achievements": ["…", …]}
@@ -8,6 +8,9 @@
 An experience item: entry_id, org, title, location, start, end, bullets.
 A project item: entry_id, name, tech, url (the first link), links, bullets. Items saved
 before `links` existed have only url.
+An other item (open source, publications, leadership, …): entry_id, section (the
+resume's heading for it), title, org, start, end, links, bullets. Content saved before
+other sections existed has no "other" section.
 A bullet: id (b1, b2, …), text, evidence_ids (UUIDs), source_id (the evidence item it
 started from), original_text, change ("none" | "edited" | "edited_by_you"), note.
 
@@ -20,7 +23,7 @@ import unicodedata
 from collections.abc import Iterator
 from typing import Any
 
-SECTION_KINDS = ("experience", "projects")
+SECTION_KINDS = ("experience", "projects", "other")
 _PUNCTUATION = str.maketrans("‘’“”–—", "''\"\"--")  # noqa: RUF001
 
 
@@ -74,10 +77,11 @@ def word_set(text: str) -> set[str]:
 
 def drop_lowest_bullet(content: dict[str, Any]) -> bool:
     """Remove the lowest-ranked bullet: the last one of the entry with the most bullets
-    (projects before experience on a tie, later entries first), never an entry's only
-    bullet. Then achievements from the end, then whole projects from the end."""
+    (other sections, then projects, then experience on a tie; later entries first), never
+    an entry's only bullet. Then achievements from the end, then whole projects from the
+    end, then whole other entries from the end."""
     candidates = []
-    for priority, kind in enumerate(("experience", "projects")):
+    for priority, kind in enumerate(SECTION_KINDS):
         for index, item in enumerate(items(content, kind)):
             if len(item["bullets"]) > 1:
                 candidates.append((len(item["bullets"]), priority, index, item))
@@ -88,8 +92,9 @@ def drop_lowest_bullet(content: dict[str, Any]) -> bool:
     if content.get("achievements"):
         content["achievements"].pop()
         return True
-    projects = items(content, "projects")
-    if projects:
-        projects.pop()
-        return True
+    for kind in ("projects", "other"):
+        found = items(content, kind)
+        if found:
+            found.pop()
+            return True
     return False

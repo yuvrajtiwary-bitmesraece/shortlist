@@ -91,7 +91,8 @@ def confirm(request: HttpRequest, upload_id: UUID) -> HttpResponse:
         education = forms.EducationFormSet(request.POST, prefix="edu")
         experience = forms.ExperienceFormSet(request.POST, prefix="exp")
         projects = forms.ProjectFormSet(request.POST, prefix="proj")
-        checks = [f.is_valid() for f in (profile_form, education, experience, projects)]
+        other = forms.OtherFormSet(request.POST, prefix="oth")
+        checks = [f.is_valid() for f in (profile_form, education, experience, projects, other)]
         if all(checks):
             services.save_confirmed(
                 user,
@@ -100,6 +101,7 @@ def confirm(request: HttpRequest, upload_id: UUID) -> HttpResponse:
                 forms.kept(education),
                 forms.kept(experience),
                 forms.kept(projects),
+                forms.kept(other),
             )
             messages.success(request, "Profile saved. Your evidence is ready to use.")
             return redirect("onboarding_done")
@@ -108,6 +110,7 @@ def confirm(request: HttpRequest, upload_id: UUID) -> HttpResponse:
         education = forms.EducationFormSet(initial=initial["education"], prefix="edu")
         experience = forms.ExperienceFormSet(initial=initial["experience"], prefix="exp")
         projects = forms.ProjectFormSet(initial=initial["projects"], prefix="proj")
+        other = forms.OtherFormSet(initial=initial["other"], prefix="oth")
 
     return render(
         request,
@@ -118,6 +121,7 @@ def confirm(request: HttpRequest, upload_id: UUID) -> HttpResponse:
             "education": education,
             "experience": experience,
             "projects": projects,
+            "other": other,
             "flagged_count": len((upload.extraction or {}).get("not_verbatim", [])),
         },
     )

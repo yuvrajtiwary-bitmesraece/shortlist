@@ -61,6 +61,29 @@ class Project(_Strict):
     )
 
 
+class Other(_Strict):
+    """An entry from a section that isn't one of the others: open source, publications,
+    research, leadership, volunteering and the like."""
+
+    section: str | None = Field(
+        default=None, description='The section heading as written, e.g. "Open Source".'
+    )
+    title: str | None = Field(
+        default=None, description="The entry's own line: role, contribution or title."
+    )
+    org: str | None = Field(
+        default=None, description="Organisation, project, programme or venue, if named."
+    )
+    start: str | None = Field(default=None, description="Start date exactly as written.")
+    end: str | None = Field(default=None, description="End date exactly as written.")
+    links: Annotated[list[str], _first(5)] = Field(
+        default_factory=list, description="Every [URL_n] token on the entry's lines."
+    )
+    bullets: Annotated[list[str], _first(30)] = Field(
+        default_factory=list, description="Each bullet copied verbatim."
+    )
+
+
 class ProfileExtraction(_Strict):
     city: str | None = Field(
         default=None, description="The city in the contact line at the top, as written."
@@ -79,4 +102,8 @@ class ProfileExtraction(_Strict):
     achievements: Annotated[list[str], _first(30)] = Field(
         default_factory=list,
         description="Achievements, awards, certifications or positions, each copied verbatim.",
+    )
+    other: Annotated[list[Other], _first(20)] = Field(
+        default_factory=list,
+        description="Entries from every other section, so that nothing is left out.",
     )

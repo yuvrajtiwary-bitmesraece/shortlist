@@ -73,12 +73,15 @@ def user_prompt(
         lines.append(f"{row['id']} ({row['kind']}-have, {status}): {_strip_tags(row['text'])}")
     lines += ["</requirements>", "<entries>"]
     for entry in material["entries"]:
-        if entry["kind"] == "experience":
-            name = f"{entry['title']}, {entry['org']}".strip(", ")
-        else:
+        kind = entry["kind"]
+        if kind == "projects":
             tech = f" ({', '.join(entry['tech'])})" if entry["tech"] else ""
             name = f"{entry['title']}{tech}"
-        lines.append(f"{entry['short']} {entry['kind']}: {_strip_tags(name)}")
+        else:
+            name = f"{entry['title']}, {entry['org']}".strip(", ")
+        if kind == "other":
+            kind = f"other ({entry.get('section') or 'Other'})"
+        lines.append(f"{entry['short']} {kind}: {_strip_tags(name)}")
         for short in entry["bullets"]:
             lines.append(f"  {short}: {_strip_tags(texts[short]['text'])}")
     lines += ["</entries>", "<evidence>"]
@@ -116,6 +119,7 @@ def resolve(output: Draft, material: dict[str, Any]) -> dict[str, Any]:
     used_entries: set[str] = set()
     experience: list[dict[str, Any]] = []
     projects: list[dict[str, Any]] = []
+    other: list[dict[str, Any]] = []
     for chosen in output.entries:
         short = chosen.id.strip().lower()
         entry = entries.get(short)
@@ -147,6 +151,7 @@ def resolve(output: Draft, material: dict[str, Any]) -> dict[str, Any]:
                     "note": "",
                 }
             )
+        links = entry.get("links") or ([entry["url"]] if entry["url"] else [])
         if entry["kind"] == "experience":
             experience.append(
                 {
@@ -159,6 +164,19 @@ def resolve(output: Draft, material: dict[str, Any]) -> dict[str, Any]:
                     "bullets": bullets,
                 }
             )
+        elif entry["kind"] == "other":
+            other.append(
+                {
+                    "entry_id": entry["id"],
+                    "section": entry.get("section") or "",
+                    "title": entry["title"],
+                    "org": entry["org"],
+                    "start": entry["start"],
+                    "end": entry["end"],
+                    "links": links,
+                    "bullets": bullets,
+                }
+            )
         else:
             projects.append(
                 {
@@ -166,7 +184,7 @@ def resolve(output: Draft, material: dict[str, Any]) -> dict[str, Any]:
                     "name": entry["title"],
                     "tech": entry["tech"],
                     "url": entry["url"],
-                    "links": entry.get("links") or ([entry["url"]] if entry["url"] else []),
+                    "links": links,
                     "bullets": bullets,
                 }
             )
@@ -179,6 +197,7 @@ def resolve(output: Draft, material: dict[str, Any]) -> dict[str, Any]:
         "sections": [
             {"kind": "experience", "items": experience},
             {"kind": "projects", "items": projects},
+            {"kind": "other", "items": other},
         ],
         "education": material["education"],
         "skills": skills[:MAX_SKILLS],
