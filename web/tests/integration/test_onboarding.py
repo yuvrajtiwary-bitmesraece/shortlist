@@ -231,11 +231,21 @@ def test_the_same_file_again_skips_the_ai(signed_in: Client, ai: Any) -> None:
 
 def test_eleventh_upload_of_the_day_is_refused(signed_in: Client, user: User, ai: Any) -> None:
     for _ in range(10):
-        ratelimit.hit(user.pk, ratelimit.RESUME_UPLOADS)
+        ratelimit.hit(user, ratelimit.RESUME_UPLOADS)
     response = upload(signed_in)
     assert response.status_code == 200
     assert "You&#x27;ve uploaded 10 resumes today" in response.content.decode()
     assert ai["extract"].call_count == 0
+
+
+def test_an_admin_uploads_past_the_daily_limit(signed_in: Client, user: User, ai: Any) -> None:
+    for _ in range(10):
+        ratelimit.hit(user, ratelimit.RESUME_UPLOADS)  # used up before becoming an admin
+    user.is_staff = True
+    user.save(update_fields=["is_staff"])
+    response = upload(signed_in)
+    assert response.status_code == 302, response.content
+    assert ai["extract"].call_count == 1
 
 
 def test_a_scanned_pdf_shows_the_spec_message(signed_in: Client, ai: Any) -> None:

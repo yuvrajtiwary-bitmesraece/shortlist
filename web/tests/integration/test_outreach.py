@@ -323,7 +323,7 @@ def test_a_failed_answer_call_isnt_counted(signed_in: Client, user: User) -> Non
 def test_answers_have_a_daily_limit(signed_in: Client, user: User) -> None:
     user_job, _, _ = _approved(user)
     for _ in range(ratelimit.APPLICATION_ANSWERS.max_hits):
-        ratelimit.hit(user.pk, ratelimit.APPLICATION_ANSWERS)
+        ratelimit.hit(user, ratelimit.APPLICATION_ANSWERS)
     with respx.mock(assert_all_called=False):
         route = respx.post(f"{AI}/v1/answers").respond(json=REPLY)
         response = signed_in.post(

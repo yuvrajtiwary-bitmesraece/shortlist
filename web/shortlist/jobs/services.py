@@ -71,7 +71,7 @@ def read_url(url: str) -> ats.JobPost:
 
 def add_job(user: Any, *, text: str = "", url: str = "") -> UserJob:
     """Save a pasted or linked job for `user`. The same text twice is the same job."""
-    if not ratelimit.hit(user.pk, ratelimit.JOB_ADDS):
+    if not ratelimit.hit(user, ratelimit.JOB_ADDS):
         raise JobInputError(TOO_MANY_ADDS)
     if text:
         post = ats.JobPost(title="", company="", location="", url=url, text=clip(tidy(text)))
@@ -123,12 +123,12 @@ def load_details(user: Any, job: Job) -> JobDetails:
         return _stored_details(user, job)
     counted = job.parsed is None
     now = datetime.now(UTC)
-    if counted and not ratelimit.hit(user.pk, ratelimit.JOB_PARSES, now):
+    if counted and not ratelimit.hit(user, ratelimit.JOB_PARSES, now):
         raise JobInputError(TOO_MANY_PARSES)
     try:
         data = ai_client.parse_job(job.pk, user.pk)
     except ai_client.AIServiceError as exc:
         if counted:
-            ratelimit.refund(user.pk, ratelimit.JOB_PARSES, now)
+            ratelimit.refund(user, ratelimit.JOB_PARSES, now)
         raise JobInputError(exc.message) from exc
     return JobDetails(parsed=data.get("parsed") or {}, knockouts=data.get("knockouts") or [])

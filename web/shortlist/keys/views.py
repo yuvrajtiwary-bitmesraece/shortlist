@@ -94,7 +94,7 @@ def key_page(request: HttpRequest, provider: str) -> HttpResponse:
         if form.is_valid():
             now = timezone.now()
             key = form.cleaned_data["key"]
-            if not ratelimit.hit(user.pk, ratelimit.KEY_VALIDATIONS, now):
+            if not ratelimit.hit(user, ratelimit.KEY_VALIDATIONS, now):
                 form.add_error("key", TOO_MANY_CHECKS)
             else:
                 result = validators.check(provider, key)

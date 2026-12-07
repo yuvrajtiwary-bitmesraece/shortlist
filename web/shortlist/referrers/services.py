@@ -229,7 +229,7 @@ def find(
     company = job.display_company
     if not company:
         return Result(error=NO_COMPANY)
-    if not ratelimit.hit(user.pk, ratelimit.REFERRER_SEARCHES, now):
+    if not ratelimit.hit(user, ratelimit.REFERRER_SEARCHES, now):
         return Result(error=TOO_MANY)
     left = credits_left(cred, now)
     if left <= 0:
