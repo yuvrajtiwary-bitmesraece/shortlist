@@ -52,6 +52,7 @@ def main() -> None:
         sys.exit("The AI service didn't return a profile. Is LLM_MODE=fake?")
 
     user = User.objects.filter(email=EMAIL).first() or User.objects.create_user(EMAIL)
+    profiles.get_profile(user)  # sign-in makes it; save_confirmed expects it
     upload, _ = ResumeUpload.objects.update_or_create(
         user=user,
         sha256="0" * 64,
