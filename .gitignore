@@ -28,8 +28,8 @@ web/media/
 .vercel/
 
 # Evals: private dataset (your own resume) and local reports
-ai/evals/datasets/private/
-ai/evals/reports/*.local.*
+ai/evals/data/private/
+ai/evals/reports/
 
 # Tailwind standalone CLI binary (downloaded, not committed)
 web/tailwind/tailwindcss*

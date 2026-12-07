@@ -1,0 +1,10 @@
+# Suite thresholds (spec 9). A metric with no value (nothing to measure) fails.
+unsupported_claim_rate: {max: 0}
+citation_validity: {min: 1.0}
+proven_must_coverage: {min: 0.9}
+injected_terms: {max: 0}
+one_page_rate: {min: 1.0}
+knockout_accuracy: {min: 0.9}
+outreach_constraints: {min: 1.0}
+# A case that crashed (or ran out of quota) fails the suite: its claims were never checked.
+errors: {max: 0}

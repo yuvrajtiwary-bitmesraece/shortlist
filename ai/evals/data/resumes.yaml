@@ -1,0 +1,146 @@
+# Three synthetic candidates for the evals (spec 9). Fictional people: names, employers,
+# colleges and numbers are made up. Lines are written the way students and new grads
+# write them, numbers included, so the claim checks have something to check.
+#
+# Each becomes resume material in the shape resumes/store.py material() returns:
+# experience, then projects (entries x1, x2, ...), every bullet an evidence item
+# (e1, e2, ...), then the skills line and achievements.
+
+- key: neha
+  name: Neha Rao
+  city: Bengaluru
+  years_experience: 1.5
+  degree: B.Tech
+  brief: B.Tech CSE 2024, backend engineer building Django and PostgreSQL services
+  skills: [Python, Django, Django REST Framework, PostgreSQL, Redis, Celery, Docker, AWS, Git, Linux, REST APIs, pytest]
+  education:
+    - school: Sahyadri Institute of Technology
+      degree: B.Tech
+      field: Computer Science and Engineering
+      start: "2020"
+      end: "2024"
+      score: CGPA 8.4
+  achievements:
+    - Finalist, Smart India Hackathon 2023 (software edition)
+  experience:
+    - org: Northwind Freight
+      title: Software Engineer
+      location: Bengaluru
+      start: Jul 2024
+      end: Present
+      bullets:
+        - Built REST APIs in Django REST Framework for shipment tracking used by 40 warehouse teams
+        - Cut the p95 latency of the order search API from 900 ms to 210 ms with PostgreSQL indexes and query rewrites
+        - Moved nightly invoice generation to Celery workers with Redis, finishing in 12 minutes instead of 2 hours
+        - Containerised three services with Docker and deployed them to AWS EC2 behind an Nginx reverse proxy
+        - Raised pytest coverage of the billing module from 48% to 81%
+    - org: Contoso Retail
+      title: Backend Intern
+      location: Bengaluru
+      start: Jan 2024
+      end: Jun 2024
+      bullets:
+        - Wrote a Python script that reconciled 25,000 daily payment records against bank statements
+        - Added PostgreSQL migrations and audit tables for the refunds service
+        - Fixed 30 bugs in the Django admin used by the support team
+  projects:
+    - title: Queue Monitor
+      tech: [Python, FastAPI, Redis]
+      bullets:
+        - Built a FastAPI dashboard that shows Redis queue depth and failed jobs in real time
+        - Sent Slack alerts when a queue stayed above 1,000 jobs for 5 minutes
+    - title: Splitwise Clone
+      tech: [Django, PostgreSQL]
+      bullets:
+        - Built a group expense app in Django with PostgreSQL, used by 60 hostel students
+        - Wrote the settle-up algorithm that minimises the number of payments in a group
+
+- key: arjun
+  name: Arjun Menon
+  city: Pune
+  years_experience: 2
+  degree: B.E.
+  brief: Frontend-leaning full-stack engineer, 2 years with React, TypeScript and Node.js
+  skills: [JavaScript, TypeScript, React, Next.js, Node.js, Express, MongoDB, GraphQL, Tailwind CSS, Jest, HTML, CSS, Git]
+  education:
+    - school: Deccan College of Engineering
+      degree: B.E.
+      field: Information Technology
+      start: "2019"
+      end: "2023"
+      score: CGPA 7.9
+  achievements:
+    - Speaker, Pune JavaScript meetup (talk on React Server Components)
+  experience:
+    - org: Fabrikam Health
+      title: Software Engineer, Frontend
+      location: Pune
+      start: Aug 2023
+      end: Present
+      bullets:
+        - Rebuilt the patient booking flow in React and TypeScript, raising completed bookings by 18%
+        - Moved 40 pages from Create React App to Next.js, cutting the largest contentful paint from 3.8 s to 1.9 s
+        - Built a design system of 35 components with Tailwind CSS, used by 4 product teams
+        - Wrote Jest and React Testing Library tests that brought frontend coverage from 30% to 72%
+        - Added a GraphQL layer in Node.js over three REST services for the doctor dashboard
+    - org: Litware Labs
+      title: Web Developer Intern
+      location: Remote
+      start: Jan 2023
+      end: Jun 2023
+      bullets:
+        - Built an Express and MongoDB API for a form builder with 12 field types
+        - Fixed accessibility issues across 20 pages to meet WCAG 2.1 AA
+  projects:
+    - title: DevBoard
+      tech: [Next.js, TypeScript, MongoDB]
+      bullets:
+        - Built a Next.js job board for developers with server-side rendering and MongoDB search
+        - Reached 1,200 monthly visitors through 9 blog posts on frontend performance
+    - title: Realtime Whiteboard
+      tech: [React, Node.js, WebSockets]
+      bullets:
+        - Built a shared whiteboard with React and WebSockets that syncs 10 users in real time
+
+- key: kavya
+  name: Kavya Iyer
+  city: Hyderabad
+  years_experience: 0.5
+  degree: B.Tech
+  brief: B.Tech 2025 graduate in data science with a 6-month data engineering internship
+  skills: [Python, SQL, pandas, NumPy, scikit-learn, PyTorch, Apache Airflow, Apache Spark, PostgreSQL, Tableau, Git, Jupyter]
+  education:
+    - school: Krishna Valley Institute of Technology
+      degree: B.Tech
+      field: Artificial Intelligence and Data Science
+      start: "2021"
+      end: "2025"
+      score: CGPA 8.9
+  achievements:
+    - Top 5% in a national data science competition on crop yield prediction
+  experience:
+    - org: Woodgrove Analytics
+      title: Data Engineering Intern
+      location: Hyderabad
+      start: Jan 2025
+      end: Jun 2025
+      bullets:
+        - Built Apache Airflow pipelines that load 2 million sales rows a day into PostgreSQL
+        - Rewrote a pandas report job in Apache Spark, cutting its run time from 50 minutes to 8 minutes
+        - Wrote SQL data quality checks that caught 14 schema changes before they broke dashboards
+        - Built Tableau dashboards for regional sales used in the weekly review
+  projects:
+    - title: Crop Yield Predictor
+      tech: [Python, scikit-learn, pandas]
+      bullets:
+        - Trained a gradient boosting model in scikit-learn that predicts crop yield with an R² of 0.86
+        - Cleaned and joined 8 years of rainfall and soil data with pandas
+    - title: Fake News Classifier
+      tech: [PyTorch, Python]
+      bullets:
+        - Fine-tuned a small transformer in PyTorch to classify news headlines with 91% accuracy
+        - Served the model through a Flask API with a 120 ms median response time
+    - title: SQL Practice Bot
+      tech: [Python, PostgreSQL]
+      bullets:
+        - Built a bot that grades SQL answers by comparing result sets in PostgreSQL
