@@ -8,6 +8,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import dateformat, timezone
 from django.views.decorators.http import require_http_methods, require_POST
 from django_htmx.http import HttpResponseClientRedirect
 
@@ -69,11 +70,22 @@ def resume(request: HttpRequest) -> HttpResponse:
             form.add_error(None, exc.message)
         else:
             if result.reused:
-                messages.info(request, "Same file as before, so we skipped reading it again.")
+                messages.warning(request, same_file_notice(result.upload))
             return _go(request, reverse("onboarding_confirm", args=[result.upload.id]))
     htmx = bool(getattr(request, "htmx", False))
     template = "profiles/_upload_form.html" if htmx else "profiles/resume.html"
     return render(request, template, {"form": form})
+
+
+def same_file_notice(upload: ResumeUpload) -> str:
+    """Says plainly that the file is byte for byte one uploaded before, and when."""
+    local = timezone.localtime(upload.created_at)
+    when = f"{dateformat.format(local, 'j M')} at {dateformat.format(local, 'g:i A')}"
+    return (
+        f"This is the same PDF you uploaded on {when}, so you're seeing that reading again. "
+        "If you changed your resume, pick the new file. On a phone, choose it from "
+        "Downloads, not Recent, which can hand over an older copy with the same name."
+    )
 
 
 @login_required

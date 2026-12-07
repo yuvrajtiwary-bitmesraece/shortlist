@@ -43,7 +43,7 @@ class UploadLimitReached(Exception):
 @dataclass(frozen=True)
 class UploadResult:
     upload: ResumeUpload
-    reused: bool  # same file as before: no PDF reading, no AI call
+    reused: bool  # same file as before: its reading is reused, no AI call
 
 
 @dataclass(frozen=True)
@@ -94,6 +94,9 @@ def process_upload(user: User, data: bytes, github_username: str = "") -> Upload
     with messages that are safe to show."""
     sha256 = hashlib.sha256(data).hexdigest()
     profile = get_profile(user)
+    parsed = pdf.extract_text(data)
+    text = contact_mod.place_links(parsed.text, parsed.anchors)
+    masked = contact_mod.split_contact(text, parsed.links)
 
     existing = ResumeUpload.objects.filter(user=user, sha256=sha256).first()
     if (
@@ -101,16 +104,13 @@ def process_upload(user: User, data: bytes, github_username: str = "") -> Upload
         and existing.extraction
         and existing.extraction.get("reader") == READER_VERSION
     ):
-        if github_username:
-            profile.github_username = github_username
-            profile.links = {**profile.links, "github": f"https://github.com/{github_username}"}
+        # The AI's reading of this file stands. Contact details are taken from it again:
+        # another resume may have replaced them since, and the confirm screen shows them.
+        _save_contact(profile, masked.contact, github_username)
         profile.onboarding_state = Profile.Onboarding.CONFIRM
         profile.save()
         return UploadResult(existing, reused=True)
 
-    parsed = pdf.extract_text(data)
-    text = contact_mod.place_links(parsed.text, parsed.anchors)
-    masked = contact_mod.split_contact(text, parsed.links)
     if len(masked.text) > MAX_MASKED_CHARS:
         raise pdf.ResumeFileError(TOO_LONG)
     if not ratelimit.hit(user, ratelimit.RESUME_UPLOADS):
