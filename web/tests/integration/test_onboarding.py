@@ -19,6 +19,7 @@ from shortlist.accounts.models import User
 from shortlist.common import ratelimit
 from shortlist.profiles import github
 from shortlist.profiles.models import EvidenceItem, Profile, ProfileEntry, ResumeUpload
+from shortlist.profiles.services import READER_VERSION
 from shortlist.runs import ai_client
 from tests.pdfs import blank_pdf, make_pdf
 
@@ -184,7 +185,7 @@ def test_upload_masks_contact_details_before_the_ai_call(
     assert upload_row.sha256 == hashlib.sha256(data).hexdigest()
     assert upload_row.page_count == 1
     assert upload_row.url_map["[URL_2]"] == "https://habits-demo.vercel.app"
-    assert upload_row.extraction == EXTRACTION
+    assert upload_row.extraction == {**EXTRACTION, "reader": READER_VERSION}
 
 
 def test_htmx_upload_redirects_with_a_header(signed_in: Client, ai: Any) -> None:
