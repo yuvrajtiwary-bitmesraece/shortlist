@@ -21,7 +21,7 @@
           <p class="text-sm text-slate-400">{{ sample.job_title }} · {{ sample_company }}</p>
           <ul class="mt-2 flex flex-wrap gap-1.5" aria-label="Why them">{% for reason in sample.reasons %}<li class="chip">{{ reason }}</li>{% endfor %}</ul>
           <div class="mt-3 flex flex-wrap gap-2">
-            <button type="button" class="btn btn-secondary" disabled>Open LinkedIn ↗</button>
+            <button type="button" class="btn btn-secondary" disabled>Open LinkedIn ↗&#xFE0E;</button>
             <button type="button" class="btn btn-secondary" disabled>Copy note</button>
             <button type="button" class="btn btn-secondary" disabled>Request sent</button>
           </div>
@@ -85,7 +85,7 @@
       <h3 class="font-medium">Free LinkedIn searches</h3>
       <p class="mt-1 text-sm text-slate-400">No credits needed. They open LinkedIn's own search in a new tab.</p>
       <ul class="mt-2 space-y-1 text-sm">
-        {% for link in free_links %}<li><a href="{{ link.url }}" class="link" target="_blank" rel="noopener noreferrer">{{ link.label }} ↗</a></li>{% endfor %}
+        {% for link in free_links %}<li><a href="{{ link.url }}" class="link" target="_blank" rel="noopener noreferrer">{{ link.label }} ↗&#xFE0E;</a></li>{% endfor %}
       </ul>
     </div>
   {% endif %}

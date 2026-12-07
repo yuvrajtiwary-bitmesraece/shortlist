@@ -19,6 +19,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from shortlist.accounts.models import User
 from shortlist.emails.models import EmailContact
+from shortlist.jobs import prep
 from shortlist.jobs.models import Job, UserJob
 from shortlist.outreach import gmail
 from shortlist.outreach.models import OutreachDraft
@@ -227,6 +228,11 @@ def _detail_context(application: Application) -> dict[str, Any]:
         "days": plan.days_of(get_profile(application.user).followup_days),
         "day_number": plan.day_number(application.applied_at, timezone.now()),
         "event_labels": dict(ApplicationEvent.Type.choices),
+        **prep.context(
+            application.job,
+            application.user_id,
+            interview=application.status == Application.Status.INTERVIEW,
+        ),
     }
 
 

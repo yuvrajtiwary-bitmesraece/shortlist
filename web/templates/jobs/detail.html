@@ -8,7 +8,7 @@
 <h1 class="mt-2 text-2xl font-semibold">{{ job.display_title }}</h1>
 <p class="mt-1 text-slate-400">
   {{ job.display_company|default:"" }}{% if job.location_raw %} · {{ job.location_raw }}{% endif %}
-  {% if job.url %} · <a href="{{ job.url }}" class="link" rel="noopener noreferrer" target="_blank">View the post ↗</a>{% endif %}
+  {% if job.url %} · <a href="{{ job.url }}" class="link" rel="noopener noreferrer" target="_blank">View the post ↗&#xFE0E;</a>{% endif %}
 </p>
 {% if user_job.origin == "earlybird" or job.closed_at %}
   <div class="mt-2 flex flex-wrap items-center gap-2">
@@ -16,6 +16,7 @@
     {% if job.closed_at %}<span class="pill pill-warn">Closed on {{ job.closed_at|date:"j M" }}</span>{% endif %}
   </div>
 {% endif %}
+{% include "jobs/_practice.html" %}
 
 <section id="details" class="card mt-6" aria-labelledby="details-heading"
          hx-get="{% url 'job_details' job.id %}" hx-trigger="load" hx-swap="innerHTML">

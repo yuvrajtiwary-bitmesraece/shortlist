@@ -40,7 +40,7 @@
     <p class="mt-1 text-sm text-slate-400">Open EarlyBird's bot in Telegram and tap Start. It sends this code for you.</p>
     <div class="mt-4 flex flex-wrap items-center gap-4">
       <span class="code-box" aria-label="Your code">{{ eb.code.code }}</span>
-      <a href="{{ eb.deep_link }}" class="btn btn-primary" target="_blank" rel="noopener">Open EarlyBird in Telegram ↗</a>
+      <a href="{{ eb.deep_link }}" class="btn btn-primary" target="_blank" rel="noopener">Open EarlyBird in Telegram ↗&#xFE0E;</a>
     </div>
     <p class="mt-3 text-sm text-slate-400">Or send <code class="chip">/link {{ eb.code.code }}</code> to <span class="font-medium">@{{ eb.bot }}</span>. The code works once, until {{ eb.code.expires_at|time:"g:i a" }} IST.</p>
     <div class="mt-4 flex flex-wrap gap-2">
