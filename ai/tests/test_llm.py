@@ -1,3 +1,7 @@
+import json
+from pathlib import Path
+from typing import Any
+
 import pytest
 from pydantic import BaseModel
 
@@ -14,6 +18,7 @@ from shortlist_ai.llm import (
     RetryingLLM,
     TransientError,
     get_llm,
+    google_reason,
     retry_delay_seconds,
 )
 from shortlist_ai.settings import Settings
@@ -214,3 +219,89 @@ def test_retry_delay_from_the_structured_error_details() -> None:
 )
 def test_retry_delay_from_error_text(message: str, expected: float | None) -> None:
     assert retry_delay_seconds(RuntimeError(message)) == expected
+
+
+# --- Google's 4xx answers through langchain-google-genai (GeminiLLM._call_once) ---
+
+FIXTURES = Path(__file__).parent / "fixtures" / "gemini"
+
+
+def refused(code: int, body: dict[str, Any]) -> Exception:
+    """What langchain-google-genai 4.5 raises for a Google 4xx: its own client-error
+    type (GoogleInvalidRequestError for a 400), chained to google.genai's ClientError."""
+    from google.genai import errors
+    from langchain_google_genai.chat_models import _handle_client_error
+
+    try:
+        _handle_client_error(errors.ClientError(code, body), {"model": "m"})
+    except Exception as exc:  # it always raises
+        return exc
+    raise AssertionError("expected an exception")
+
+
+def gemini_answering(monkeypatch: pytest.MonkeyPatch, outcomes: list[object]) -> GeminiLLM:
+    """A GeminiLLM whose chat model raises or answers from `outcomes`, without network."""
+
+    class Runnable:
+        async def ainvoke(self, _messages: Any) -> Any:
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return {"parsed": Answer(text=str(outcome)), "raw": None}
+
+    class Chat:
+        def with_structured_output(self, *_args: Any, **_kwargs: Any) -> Runnable:
+            return Runnable()
+
+    real = Settings(_env_file=None, ai_jwt_secret=SECRET, llm_mode="real", gemini_api_key="k")
+    client = GeminiLLM(real, "k")
+    monkeypatch.setattr(client, "_chat", lambda _model, _max: Chat())
+    return client
+
+
+async def test_a_bad_key_400_is_reported_as_an_invalid_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    body = json.loads((FIXTURES / "error_400_key_invalid.json").read_text("utf-8"))
+    outcomes: list[object] = [refused(400, body)]
+    client = gemini_answering(monkeypatch, outcomes)
+    with pytest.raises(LLMKeyInvalid):
+        await client.structured("extract_profile", Answer, "s", "u", max_output_tokens=10)
+    assert outcomes == []  # not retried, no fallback
+
+
+async def test_another_400_is_logged_tries_the_fallback_then_fails_plainly(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    body = {
+        "error": {
+            "code": 400,
+            "message": "Thinking level is not supported for this model.",
+            "status": "INVALID_ARGUMENT",
+        }
+    }
+    outcomes: list[object] = [refused(400, body), refused(400, body)]
+    client = gemini_answering(monkeypatch, outcomes)
+    with pytest.raises(LLMError) as info:
+        await client.structured("extract_profile", Answer, "s", "u", max_output_tokens=10)
+    assert type(info.value) is LLMError  # a plain "couldn't finish", not a key problem
+    assert outcomes == []  # main once, fallback once
+    logged = [r.getMessage() for r in caplog.records if "refused" in r.getMessage()]
+    assert len(logged) == 2
+    assert "INVALID_ARGUMENT: Thinking level is not supported" in logged[0]
+    assert "model=gemini-3.5-flash-lite" in logged[0]
+    assert "model=gemini-3.1-flash-lite" in logged[1]
+
+
+async def test_a_400_on_the_main_model_can_succeed_on_the_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    body = {"error": {"code": 400, "message": "bad parameter", "status": "INVALID_ARGUMENT"}}
+    client = gemini_answering(monkeypatch, [refused(400, body), "ok"])
+    result = await client.structured("extract_profile", Answer, "s", "u", max_output_tokens=10)
+    assert (result.value.text, result.model) == ("ok", "gemini-3.1-flash-lite")
+
+
+def test_google_reason_is_short_and_names_the_status() -> None:
+    body = {"error": {"code": 404, "message": "x" * 1000, "status": "NOT_FOUND"}}
+    reason = google_reason(refused(404, body))
+    assert reason.startswith("NOT_FOUND: x")
+    assert len(reason) < 320

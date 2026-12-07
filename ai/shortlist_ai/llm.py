@@ -98,6 +98,11 @@ class TransientError(Exception):
     """A timeout or 5xx: worth one more try on the same model."""
 
 
+class RequestRefused(Exception):
+    """A 400 or 404 that isn't about the key: the same model would refuse it again, but
+    the fallback model might not (a parameter one model doesn't support, say)."""
+
+
 class LLMClient(Protocol):
     async def structured[M: BaseModel](
         self, task: Task, schema: type[M], system: str, user: str, *, max_output_tokens: int
@@ -141,6 +146,15 @@ def key_rejected(exc: BaseException) -> bool:
     return "API_KEY_INVALID" in text or "API key not valid" in text
 
 
+def google_reason(exc: BaseException) -> str:
+    """Google's status and message for a refused request, for the logs: the field or
+    feature Google objected to. Cut to 300 characters; prompts are masked anyway."""
+    cause = exc.__cause__ or exc
+    status = getattr(cause, "status", None) or type(exc).__name__
+    message = getattr(cause, "message", None) or str(cause)
+    return f"{status}: {str(message)[:300]}"
+
+
 class RetryingLLM:
     """The retry and fallback policy, independent of any SDK. Subclasses implement
     `_call_once` and translate their SDK's errors into RateLimitHit / TransientError."""
@@ -181,6 +195,9 @@ class RetryingLLM:
                         await asyncio.sleep(TRANSIENT_WAIT_S)
                         continue
                     break
+                except RequestRefused as exc:
+                    logger.warning("llm request refused task=%s model=%s %s", task, model, exc)
+                    break  # no retry on the same model; try the fallback
         if rate_limited:
             raise LLMRateLimited()
         raise LLMError()
@@ -215,6 +232,7 @@ class GeminiLLM(RetryingLLM):
         self, model: str, schema: type[M], system: str, user: str, max_output_tokens: int
     ) -> Generation[M]:
         from langchain_google_genai.chat_models import (
+            ChatGoogleGenerativeAIError,
             GoogleAPIError,
             GoogleAuthenticationError,
             GooglePermissionDeniedError,
@@ -234,6 +252,13 @@ class GeminiLLM(RetryingLLM):
             if key_rejected(exc):
                 raise LLMKeyInvalid() from exc
             raise TransientError(type(exc).__name__) from exc
+        except ChatGoogleGenerativeAIError as exc:
+            # Every other client error: 400 (GoogleInvalidRequestError, which is also how
+            # Google answers a bad key), 404 and the rest. langchain-google-genai 4.5
+            # raises these instead of GoogleAPIError, which is 5xx only.
+            if key_rejected(exc):
+                raise LLMKeyInvalid() from exc
+            raise RequestRefused(google_reason(exc)) from exc
         parsed = out.get("parsed") if isinstance(out, dict) else None
         if not isinstance(out, dict) or not isinstance(parsed, schema):
             logger.warning("llm output failed validation model=%s", model)
