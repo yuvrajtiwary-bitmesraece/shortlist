@@ -30,6 +30,7 @@ The Supabase `anon` and `authenticated` roles have no access to any table (each 
 | Sign-in session (`django_session`) | Staying signed in | Nobody | 30 days; expired ones are deleted nightly |
 | Uploaded resume PDF | Extracting the profile | Nobody; never stored. Kept: SHA-256, page count, the masked extraction until confirmed | While it's read |
 | Profile, entries, evidence, skills, links | Fit check, tailored resume, messages | Gemini (masked) | Until the user deletes them or everything |
+| GitHub username and imported public work (merged PRs, owned repos; `web/shortlist/profiles/github.py`) | More evidence | GitHub (the username, on Shortlist's read-only `GITHUB_TOKEN`); Gemini like other evidence, with emails and phones masked (`mask_private`) | Until the user deletes them or everything |
 | Phone number | Resume PDF header | Nobody (encrypted) | Until deleted |
 | Jobs the user adds, fit reports, resume versions, drafts | Preparing applications | Gemini (job post and evidence) | Until delete everything |
 | Resume PDFs | Download (60-second presigned links) and share links | Whoever holds a share link, until it's turned off | Until delete everything |
@@ -37,6 +38,7 @@ The Supabase `anon` and `authenticated` roles have no access to any table (each 
 | LangGraph checkpoints | Resuming and retrying runs | Nobody | 7 days after a run finishes |
 | Referrer candidates (PDL) | Public LinkedIn links of people who could refer | PDL, on the user's own key (company, filters) | 30 days if left `shown`/`left` |
 | Work emails (Hunter) | Cold emails | Hunter, on the user's own key (domain, the person's name) | 30 days unless the user applied to that job |
+| Messages opened in Gmail | The user sends them | Gmail, only when the user clicks **Open in Gmail**: the browser opens a compose link carrying the draft (≤ 2,000 characters). Shortlist sends nothing | Only the draft, as above |
 | Applications, events, notifications | Tracker and reminders | Gemini writes follow-ups from the job alone; names are filled in afterwards | Until delete everything; read notifications 60 days |
 | EarlyBird link (`earlybird_links`: EarlyBird user id, linked at) | Alerts into the inbox; notifications through EarlyBird's Telegram bot | EarlyBird: each notification's text, a button link, the EarlyBird user id | Until the user disconnects or deletes everything |
 | Link codes (`link_codes`) | Linking through the bot | EarlyBird (the code, through the user's own Telegram message) | 10 minutes; rows go a day later |
@@ -44,6 +46,7 @@ The Supabase `anon` and `authenticated` roles have no access to any table (each 
 | `processed_events`, `pending_alerts`, `dead_letters` | Applying each Kafka event once; alerts waiting for their job; unreadable events | Nobody | 7 days / 24 hours / 30 days |
 | Auto-prepare rows (`earlybird_auto_prepares`) | At most 3 background runs a day; telling the user once | Nobody | With the run |
 | API keys (Gemini, PDL, Hunter) | Calling those services | Only the key's own service | Until the key or everything is deleted |
+| `security_events` (key added/removed, export, delete everything) | An audit trail of sensitive actions (included in the export) | Nobody | Until delete everything |
 | `llm_usage_daily` | The app's daily budget; own-key usage counted under the user id | Nobody | 90 days |
 | Rate-limit counters | Abuse limits | Nobody | 2 days |
 | `task_results`, `qstash_usage_daily` | Background work | QStash (ids only) | 30 / 90 days |
