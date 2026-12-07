@@ -13,7 +13,14 @@ import math
 import re
 from typing import Any, Literal, Protocol
 
-from ..llm import LLMKeyInvalid, LLMRateLimited, key_rejected, retry_delay_seconds
+from ..llm import (
+    LLMError,
+    LLMKeyInvalid,
+    LLMRateLimited,
+    google_reason,
+    key_rejected,
+    retry_delay_seconds,
+)
 from ..settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -80,7 +87,8 @@ class GeminiEmbedder:
                 raise LLMRateLimited() from exc
             if exc.code in (401, 403) or (exc.code == 400 and key_rejected(exc)):
                 raise LLMKeyInvalid() from exc
-            raise
+            logger.warning("embed request refused model=%s %s", self.model, google_reason(exc))
+            raise LLMError() from exc
         vectors = [list(e.values or []) for e in response.embeddings or []]
         if len(vectors) != len(texts) or any(len(v) != self._dim for v in vectors):
             # Guards the "one aggregated vector" trap and dimension mistakes.
