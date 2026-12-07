@@ -214,6 +214,19 @@ def test_sentry_stays_off_without_a_dsn() -> None:
     assert observability.init_sentry(settings_with()) is False
 
 
+def test_sentry_turns_errors_into_events_and_sends_no_logs() -> None:
+    from sentry_sdk.integrations.logging import LoggingIntegration
+
+    options = observability.sentry_options(
+        settings_with(sentry_dsn="https://public@o0.ingest.example/1", VERCEL_GIT_COMMIT_SHA="abc")
+    )
+    assert options["auto_enabling_integrations"] is False and options["release"] == "abc"
+    assert options["before_send"] is observability.scrub
+    handler = next(i for i in options["integrations"] if isinstance(i, LoggingIntegration))
+    assert handler._logs_handler is None
+    assert handler._event_handler is not None and handler._event_handler.level == logging.ERROR
+
+
 def test_sentry_data_collection_turns_off_everything_personal() -> None:
     from sentry_sdk.data_collection import _resolve
 

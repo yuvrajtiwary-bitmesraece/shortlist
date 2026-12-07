@@ -99,3 +99,23 @@ def test_meters_and_durations() -> None:
     assert status.duration_label(3 * 3600 + 120) == "3 h 2 min"
     assert status.RunStats().failure_percent is None
     assert status.RunStats(finished=8, failed=2).failure_percent == 25.0
+
+
+def test_sentry_turns_errors_into_events_and_sends_no_logs() -> None:
+    from sentry_sdk.integrations.django import DjangoIntegration
+    from sentry_sdk.integrations.logging import LoggingIntegration
+
+    options = observability.sentry_options(
+        "https://public@o0.ingest.example/1", release="abc", environment="test"
+    )
+    assert options["auto_enabling_integrations"] is False
+    assert options["before_send"] is observability.scrub
+    assert options["traces_sample_rate"] == 0.1 and options["release"] == "abc"
+    kinds = {type(i) for i in options["integrations"]}
+    assert kinds == {DjangoIntegration, LoggingIntegration}
+    logging_integration = next(
+        i for i in options["integrations"] if isinstance(i, LoggingIntegration)
+    )
+    assert logging_integration._logs_handler is None
+    assert logging_integration._event_handler is not None
+    assert logging_integration._event_handler.level == logging.ERROR
