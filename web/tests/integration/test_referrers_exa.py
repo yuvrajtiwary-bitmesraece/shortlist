@@ -132,7 +132,7 @@ def with_college(user: User) -> None:
 
 
 def find(client: Client, job: Job, fake: FakeExa) -> str:
-    with respx.mock() as mock:
+    with respx.mock(assert_all_called=False) as mock:
         mock.post(exa.URL).mock(side_effect=fake)
         response = client.post(f"/jobs/{job.id}/referrers/find")
     assert response.status_code == 200
@@ -192,6 +192,7 @@ def test_exa_finds_people_who_work_there_now_ranked_with_reasons(
 def test_refresh_looks_further_and_skips_people_already_shown(
     signed_in: Client, user: User
 ) -> None:
+    with_college(user)  # 7 people work there: 5 on the card, 2 left for a Refresh
     job = job_for(user)
     find(signed_in, job, FakeExa())
     first = set(
@@ -203,7 +204,8 @@ def test_refresh_looks_further_and_skips_people_already_shown(
     newest = ReferrerSearch.objects.filter(user=user, job=job).latest("created_at")
     again = set(newest.candidates.values_list("full_name", flat=True))
     assert again and not again & first
-    assert "3 free searches left today." in page
+    assert again == {"Mia Manager", "Far Away"}
+    assert "Found only 2 people" in page and "3 free searches left today." in page
 
 
 def test_five_searches_a_day_then_none(signed_in: Client, user: User) -> None:
