@@ -43,6 +43,8 @@
         <tr><th scope="row">Jobs EarlyBird found</th><td>Shared by everyone they were sent to, so each is read once</td><td>Gemini (the job post, when someone checks their fit)</td><td>14 days unless they're in someone's inbox</td></tr>
         <tr><th scope="row">Your API keys (Gemini, People Data Labs, Hunter)</th><td>Calling those services for you</td><td>Only the service the key belongs to</td><td>Until you delete the key or everything</td></tr>
         <tr><th scope="row">AI usage counts and rate-limit counters</th><td>Keeping the free tiers free</td><td>Nobody</td><td>Counts 90 days; rate-limit windows 2 days</td></tr>
+        <tr><th scope="row">Traces of AI runs</th><td>Finding out why a run went wrong</td><td>Langfuse, with your name, emails, phone numbers and links masked, and a scrambled id instead of yours</td><td>30 days</td></tr>
+        <tr><th scope="row">Error reports</th><td>Fixing what breaks</td><td>Sentry: what failed and where; never who you are, your cookies or what you typed</td><td>30 days</td></tr>
       </tbody>
     </table>
   </div>

@@ -17,6 +17,8 @@ The in-app version is at `/privacy` (public). This file is the maintainers' vers
 | Supabase Storage (private bucket `pdfs`) | Approved resume PDFs, under `<user id>/<version id>/` | `ap-south-1` |
 | Vercel functions | Nothing at rest; they process requests | `bom1` (Mumbai) |
 | Upstash QStash | Task ids only (the arguments stay in `task_results`) | Upstash's region |
+| Langfuse Cloud (only with `LANGFUSE_*` keys set) | Masked traces of runs | The region chosen at sign-up (EU by default) |
+| Sentry (only with `SENTRY_DSN` set) | Errors and 10% of request timings, scrubbed | Sentry's region (US by default) |
 
 The Supabase `anon` and `authenticated` roles have no access to any table (each migration revokes it); only the server's own connection reads them.
 
@@ -44,6 +46,9 @@ The Supabase `anon` and `authenticated` roles have no access to any table (each 
 | `llm_usage_daily` | The app's daily budget; own-key usage counted under the user id | Nobody | 90 days |
 | Rate-limit counters | Abuse limits | Nobody | 2 days |
 | `task_results`, `qstash_usage_daily` | Background work | QStash (ids only) | 30 / 90 days |
+| `provider_errors_daily` (counts by provider and kind; no user) | `/status` | Nobody | 90 days |
+| Run traces (only with Langfuse keys) | Finding why a run went wrong | Langfuse: prompts and replies with names, emails, phone numbers and links masked; a salted hash instead of the user id | 30 days (Langfuse Hobby's data access) |
+| Error reports (only with a Sentry DSN) | Fixing errors | Sentry: the error, the route and timings; no user, cookies, headers, bodies, query strings or local variables | 30 days (Sentry Developer's lookback) |
 
 The nightly clean-up (`web/shortlist/tasks/maintenance.py`) enforces the retention column.
 
@@ -76,6 +81,9 @@ Off unless `EARLYBIRD_ENABLED`. Shortlist reads EarlyBird's job and alert events
 
 The log keeps only "deleted everything user_id=…". The `delete_all` security event is deleted with the user.
 
-## Not collected
+## Tracing, errors and logs
 
-- Error tracking (Sentry) and AI tracing (Langfuse) aren't wired up. If they're added, add a row above and to `/privacy` (masked data only).
+- **Langfuse** (`ai/shortlist_ai/tracing.py`): one trace per run. The SDK's mask runs before anything is exported: emails, phone numbers and links become `[email]`, `[phone]`, `[link]`; the name of every user with a run in progress becomes `[name]`; `user_id` values become `u_` + an HMAC (keyed from `AI_JWT_SECRET`); values under keys like `share_token`, `phone`, `email`, `api_key`, `secret` are dropped. Contact details never reach Gemini anyway (see Principles); the mask is the second line. Without both `LANGFUSE_*` keys the SDK isn't even imported.
+- **Sentry** (`web/shortlist/ops/observability.py`, `ai/shortlist_ai/observability.py`): sentry-sdk 3 replaced `send_default_pii` with `data_collection`; every category that could hold personal data is off. Only the Django and FastAPI integrations run, so outgoing calls (which carry provider keys) aren't recorded. `before_send` drops the user, request body, cookies, headers and query string, and masks emails, phone numbers and share-link tokens in messages.
+- **Logs**: JSON lines with a request id; the code logs ids, routes and counts, never names, emails, resume text or keys. Vercel keeps runtime logs for its plan's period.
+- **Delete everything** doesn't reach Langfuse or Sentry: they hold no names, emails or raw user ids, and they expire after 30 days.

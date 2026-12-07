@@ -141,25 +141,41 @@ def scrub(event: Any, _hint: Any) -> Any:
     return event
 
 
+def sentry_options(settings: Settings) -> dict[str, Any]:
+    """sentry_sdk.init's arguments. Logging: ERROR lines become events (a run that
+    failed, a database that's down), INFO lines only breadcrumbs (scrubbed), and nothing
+    goes to Sentry's separate Logs product, which sentry-sdk 3 turns on by default."""
+    from sentry_sdk.integrations.fastapi import FastApiIntegration
+    from sentry_sdk.integrations.logging import LoggingIntegration
+    from sentry_sdk.integrations.starlette import StarletteIntegration
+
+    if settings.sentry_dsn is None:
+        raise ValueError("SENTRY_DSN isn't set")
+    return {
+        "dsn": settings.sentry_dsn.get_secret_value(),
+        "release": settings.git_sha,
+        "environment": settings.sentry_environment,
+        "traces_sample_rate": TRACES_SAMPLE_RATE,
+        "data_collection": DATA_COLLECTION,
+        "auto_enabling_integrations": False,
+        "integrations": [
+            StarletteIntegration(),
+            FastApiIntegration(),
+            LoggingIntegration(
+                level=None, event_level=logging.ERROR, breadcrumb_level=logging.INFO
+            ),
+        ],
+        "before_send": scrub,
+        "max_request_body_size": "never",
+    }
+
+
 def init_sentry(settings: Settings) -> bool:
     """Starts Sentry if SENTRY_DSN is set (once per process). True if it's on."""
     if settings.sentry_dsn is None:
         return False
     import sentry_sdk
-    from sentry_sdk.integrations.fastapi import FastApiIntegration
-    from sentry_sdk.integrations.starlette import StarletteIntegration
 
-    if sentry_sdk.is_initialized():
-        return True
-    sentry_sdk.init(
-        dsn=settings.sentry_dsn.get_secret_value(),
-        release=settings.git_sha,
-        environment=settings.sentry_environment,
-        traces_sample_rate=TRACES_SAMPLE_RATE,
-        data_collection=DATA_COLLECTION,  # type: ignore[arg-type]
-        auto_enabling_integrations=False,
-        integrations=[StarletteIntegration(), FastApiIntegration()],
-        before_send=scrub,
-        max_request_body_size="never",
-    )
+    if not sentry_sdk.is_initialized():
+        sentry_sdk.init(**sentry_options(settings))
     return True

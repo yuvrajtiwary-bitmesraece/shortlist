@@ -118,24 +118,37 @@ def scrub(event: Any, _hint: Any) -> Any:
     return event
 
 
+def sentry_options(dsn: str, *, release: str, environment: str) -> dict[str, Any]:
+    """sentry_sdk.init's arguments. Logging: ERROR lines become events (a poison Kafka
+    message, an unreachable broker), INFO lines only breadcrumbs (scrubbed), and nothing
+    goes to Sentry's separate Logs product, which sentry-sdk 3 turns on by default."""
+    from sentry_sdk.integrations.django import DjangoIntegration
+    from sentry_sdk.integrations.logging import LoggingIntegration
+
+    return {
+        "dsn": dsn,
+        "release": release,
+        "environment": environment,
+        "traces_sample_rate": TRACES_SAMPLE_RATE,
+        "data_collection": DATA_COLLECTION,
+        "auto_enabling_integrations": False,
+        "integrations": [
+            DjangoIntegration(),
+            LoggingIntegration(
+                level=None, event_level=logging.ERROR, breadcrumb_level=logging.INFO
+            ),
+        ],
+        "before_send": scrub,
+        "max_request_body_size": "never",
+    }
+
+
 def init_sentry(dsn: str, *, release: str, environment: str) -> bool:
     """Starts Sentry if a DSN is set (once per process). True if it's on."""
     if not dsn:
         return False
     import sentry_sdk
-    from sentry_sdk.integrations.django import DjangoIntegration
 
-    if sentry_sdk.is_initialized():
-        return True
-    sentry_sdk.init(
-        dsn=dsn,
-        release=release,
-        environment=environment,
-        traces_sample_rate=TRACES_SAMPLE_RATE,
-        data_collection=DATA_COLLECTION,  # type: ignore[arg-type]
-        auto_enabling_integrations=False,
-        integrations=[DjangoIntegration()],
-        before_send=scrub,
-        max_request_body_size="never",
-    )
+    if not sentry_sdk.is_initialized():
+        sentry_sdk.init(**sentry_options(dsn, release=release, environment=environment))
     return True
