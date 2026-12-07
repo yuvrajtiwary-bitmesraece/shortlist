@@ -7,7 +7,7 @@ in .env falls back to the default instead of becoming an empty model id.
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -68,6 +68,23 @@ class Settings(BaseSettings):
     # Short git SHA of this deployment (Vercel sets VERCEL_GIT_COMMIT_SHA).
     git_sha: str = Field(default="local", validation_alias="VERCEL_GIT_COMMIT_SHA")
 
+    # Langfuse tracing of runs (spec 3.18). Both keys unset: nothing is traced or sent.
+    # LANGFUSE_HOST is the SDK's older name for the base URL and is still read.
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_base_url: str = Field(
+        default="https://cloud.langfuse.com",
+        validation_alias=AliasChoices("LANGFUSE_BASE_URL", "LANGFUSE_HOST", "langfuse_base_url"),
+    )
+
+    # Sentry (spec 3.18). Unset: errors go to the logs only.
+    sentry_dsn: SecretStr | None = None
+    sentry_environment: str = "local"
+
+    @property
+    def tracing_enabled(self) -> bool:
+        return bool(self.langfuse_public_key and self.langfuse_secret_key)
+
     @field_validator("ai_jwt_secret")
     @classmethod
     def _secret_long_enough(cls, value: SecretStr) -> SecretStr:
@@ -75,7 +92,7 @@ class Settings(BaseSettings):
             raise ValueError("AI_JWT_SECRET must be at least 32 bytes.")
         return value
 
-    @field_validator("web_origin", "ai_base_url")
+    @field_validator("web_origin", "ai_base_url", "langfuse_base_url")
     @classmethod
     def _no_trailing_slash(cls, value: str) -> str:
         return value.rstrip("/")

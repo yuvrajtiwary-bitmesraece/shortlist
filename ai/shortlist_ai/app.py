@@ -10,6 +10,7 @@ from .api import answers, evidence, followups, internal, jobs, outreach, profile
 from .db import Database
 from .embed.embedder import get_embedder
 from .llm import get_llm
+from .observability import RequestIdMiddleware, configure_logging, init_sentry
 from .settings import Settings, get_settings
 from .storage import get_storage
 
@@ -23,6 +24,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     resolved = settings or get_settings()
+    configure_logging()
+    init_sentry(resolved)
     # Interactive API docs only for local development, never on a deployed service.
     local = resolved.web_origin.startswith("http://localhost")
     app = FastAPI(
@@ -53,9 +56,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_origins=[resolved.web_origin],
         allow_methods=["GET", "POST"],
         allow_headers=["Authorization", "Content-Type", "Last-Event-ID"],
+        expose_headers=["X-Request-Id"],
         allow_credentials=False,
         max_age=600,
     )
+    # Added last, so it's the outermost: every response carries X-Request-Id.
+    app.add_middleware(RequestIdMiddleware)
     app.include_router(system.router)
     app.include_router(profile.router)
     app.include_router(evidence.router)

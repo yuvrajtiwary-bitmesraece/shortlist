@@ -9,6 +9,7 @@ dependencies = [
     "google-genai>=3.7.0",
     "httpx>=0.29.0",
     "langchain-google-genai>=4.5.4",
+    "langfuse>=3",
     "langgraph>=1.2.25",
     "langgraph-checkpoint-postgres>=3.2.1",
     "psycopg[binary,pool]>=3.3.9",
@@ -18,6 +19,8 @@ dependencies = [
     "pypdf>=7.3.0",
     "pyyaml>=6.0.4",
     "qstash>=3.5.0",
+    "sentry-sdk[fastapi]>=2",
+    "structlog>=25",
     "typst>=0.15.2",
     "uuid-utils>=0.20.0",
 ]
