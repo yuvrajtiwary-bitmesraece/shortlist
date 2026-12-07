@@ -12,6 +12,7 @@ sample account. No Google sign-in, no keys, no API calls.
   QStash, EarlyBird, job links) refuse before it sends anything.
 """
 
+import hashlib
 import re
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -49,8 +50,12 @@ def ensure(now: datetime) -> User:
             if user is not None:
                 user.delete()
             return build(now)
-    except IntegrityError:  # another first visit built it at the same moment
-        return User.objects.get(email=DEMO_EMAIL)
+    except IntegrityError:
+        # Another first visit built it at the same moment. Anything else is a real error.
+        built = User.objects.filter(email=DEMO_EMAIL).first()
+        if built is None:
+            raise
+        return built
 
 
 # --- The sample data ----------------------------------------------------------------
@@ -198,6 +203,11 @@ def _file_name(name: str, *, company: str, role: str) -> str:
     return "_".join(p for p in parts if p) + ".pdf"
 
 
+def _sha256(text: str) -> str:
+    """Jobs are unique per owner and text (jobs_owner_text_unique), as add_job saves them."""
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def _description(job: dict[str, Any]) -> str:
     lines = [f"{job['title']} at {job['company']} ({job['location']}).", "", "What you'll need:"]
     lines += [f"- {text}" for text, _, _ in job.get("musts", [])]
@@ -331,6 +341,7 @@ def build(now: datetime) -> User:
             company=spec["company"],
             location_raw=spec["location"],
             description=_description(spec),
+            description_sha256=_sha256(_description(spec)),
             parsed=_parsed(spec) if "musts" in spec else None,
             parsed_model="demo" if "musts" in spec else "",
             parsed_at=created if "musts" in spec else None,
@@ -529,7 +540,10 @@ def build(now: datetime) -> User:
             title=title,
             company=company,
             location_raw="Pune, India",
-            description=f"{title} at {company}. This is a sample job in Shortlist's demo.",
+            description=(
+                text := f"{title} at {company}. This is a sample job in Shortlist's demo."
+            ),
+            description_sha256=_sha256(text),
         )
         UserJob.objects.create(
             user=user, job=job, origin=UserJob.Origin.PASTE, status=UserJob.Status.APPLIED
