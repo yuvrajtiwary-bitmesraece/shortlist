@@ -119,6 +119,21 @@ def card(request: HttpRequest, job_id: UUID) -> HttpResponse:
 
 @login_required
 @require_GET
+def ready(request: HttpRequest, job_id: UUID) -> HttpResponse:
+    """HTMX partial: "Your application is ready" under a finished run, with the PDF and
+    its share link. Only for the resume the latest run made: a run stopped at a
+    deal-breaker made none, and an older resume isn't what it just prepared."""
+    user = _user(request)
+    user_job = get_object_or_404(UserJob, user=user, job_id=job_id)
+    version = latest_approved(user, user_job.job_id)
+    latest = Run.objects.filter(user=user, job_id=user_job.job_id).order_by("-created_at").first()
+    if version is not None and (latest is None or version.run_id != latest.id):
+        version = None
+    return render(request, "resumes/_ready.html", card_context(request, version))
+
+
+@login_required
+@require_GET
 def download(request: HttpRequest, version_id: UUID) -> HttpResponse:
     version = get_object_or_404(
         ResumeVersion, id=version_id, user=_user(request), status=ResumeVersion.Status.APPROVED

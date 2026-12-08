@@ -15,19 +15,28 @@
 (() => {
   "use strict";
 
-  // The resume card's Copy button (the card is outside #run).
+  // Copy buttons for the share link: the resume card's (copies its input) and the
+  // "ready" strip's (copies data-copy). Either may be outside #run.
   document.addEventListener("click", async (event) => {
     const button = event.target.closest('button[data-action="copy-link"]');
     if (!button) return;
-    const input = document.getElementById(button.dataset.target);
-    const status = button.closest("section")?.querySelector("[data-copy-status]");
-    if (!input) return;
+    const input = button.dataset.target ? document.getElementById(button.dataset.target) : null;
+    const value = button.dataset.copy || input?.value || "";
+    const status = button.closest("section, .run-ready")?.querySelector("[data-copy-status]");
+    const label = button.querySelector("[data-copy-label]");
+    if (!value) return;
     try {
-      await navigator.clipboard.writeText(input.value);
+      await navigator.clipboard.writeText(value);
       if (status) status.textContent = "Copied.";
+      if (label) {
+        label.textContent = "Copied";
+        window.setTimeout(() => (label.textContent = "Copy link"), 1800);
+      }
     } catch {
-      input.select();
-      if (status) status.textContent = "Press Ctrl+C to copy.";
+      // No clipboard (an old browser, or permission refused).
+      if (input) input.select();
+      if (status) status.textContent = input ? "Press Ctrl+C to copy." : "Copy it from the card below.";
+      if (label) label.textContent = "Copy it below";
     }
   });
 
@@ -43,6 +52,8 @@
   const retryButton = root.querySelector('[data-action="retry"]');
   const PLACEHOLDER_ID = "00000000-0000-0000-0000-000000000000";
 
+  const readyBox = document.getElementById("run-ready");
+
   const state = {
     runId: root.dataset.runId || null,
     lastSeq: Number(root.dataset.lastSeq || 0),
@@ -50,8 +61,72 @@
     tokenExpires: 0,
     busy: false,
     reviewing: false,
+    // A run started or resumed on this page: the page follows it (to the review, back
+    // to the stages after Approve, to the result at the end). A run found on load isn't.
+    following: false,
   };
   const MAX_EDIT_CHARS = 300;
+
+  // --- Moving the page with the run ------------------------------------------
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  // Bring `el` to the top of the screen (under the sticky header: its scroll-margin).
+  function reveal(el) {
+    if (!el) return;
+    el.scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "start" });
+  }
+
+  // Calls `done` once the page has stopped gliding (or at once if it isn't moving).
+  function afterScroll(done) {
+    let called = false;
+    let timer = 0;
+    const finish = () => {
+      if (called) return;
+      called = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("scrollend", finish);
+      done();
+    };
+    window.addEventListener("scrollend", finish);
+    timer = window.setTimeout(finish, 900); // no scrollend (Safari) or nothing to scroll
+  }
+
+  // After Approve: the review fades, the page glides up to the stages, and only then is
+  // the review taken away, its space closing smoothly. Taking a long review away at once
+  // shortened the page under the reader and dropped them at the bottom (2026-12-09).
+  function closeReview() {
+    const shown = [...questionBox.children];
+    for (const field of questionBox.querySelectorAll("button, input, textarea")) field.disabled = true;
+    if (!shown.length || calm.matches) {
+      reveal(stepsBox);
+      questionBox.replaceChildren();
+      return;
+    }
+    questionBox.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: "ease-out", fill: "forwards" });
+    reveal(stepsBox);
+    afterScroll(() => {
+      // A refused resume puts the review back (loadReview): leave that one alone.
+      if (!shown.every((node) => node.parentNode === questionBox)) return;
+      const height = questionBox.offsetHeight;
+      questionBox.replaceChildren();
+      for (const animation of questionBox.getAnimations()) animation.cancel();
+      questionBox.animate([{ height: height + "px" }, { height: "0px" }], {
+        duration: 360,
+        easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+      });
+    });
+  }
+
+  // The review arrived (HTMX swap into #question): show it whole, and bring it into
+  // view if the reader is following the run and it opened below the screen.
+  document.body.addEventListener("htmx:afterSwap", (event) => {
+    if (event.detail.target !== questionBox) return;
+    for (const animation of questionBox.getAnimations()) animation.cancel();
+    const top = questionBox.getBoundingClientRect().top;
+    if (state.following && questionBox.children.length && top > window.innerHeight * 0.6) {
+      reveal(questionBox);
+    }
+  });
 
   class RunError extends Error {
     constructor(message, status = 0) {
@@ -437,7 +512,13 @@
   }
 
   function loadFit() {
-    if (window.htmx) window.htmx.ajax("GET", root.dataset.fitUrl, { target: "#fit", swap: "innerHTML" });
+    if (!window.htmx) return Promise.resolve();
+    return window.htmx.ajax("GET", root.dataset.fitUrl, { target: "#fit", swap: "innerHTML" });
+  }
+
+  function loadReady() {
+    if (!window.htmx || !readyBox || !root.dataset.readyUrl) return Promise.resolve();
+    return window.htmx.ajax("GET", root.dataset.readyUrl, { target: "#run-ready", swap: "innerHTML" });
   }
 
   function stopped(status) {
@@ -452,8 +533,17 @@
     startButton.hidden = false;
     startButton.textContent = "Check again";
     retryButton.hidden = status !== "failed";
-    loadFit();
-    if (status === "completed") refreshResume();
+    const shown = [loadFit()];
+    if (status === "completed") {
+      refreshResume();
+      shown.push(loadReady());
+    }
+    // The reader watched it happen: end on the result (the stages fold to one line,
+    // then "Your application is ready", then the fit), once it's on the page.
+    if (state.following && status === "completed") {
+      Promise.allSettled(shown).then(() => window.requestAnimationFrame(() => reveal(stepsBox)));
+    }
+    state.following = false;
   }
 
   function startPolling() {
@@ -580,10 +670,12 @@
     const button = event.target.closest("button[data-action]");
     if (!button || state.busy) return;
     const action = button.dataset.action;
+    if (["start", "decide", "approve", "retry"].includes(action)) state.following = true;
     if (action === "start") {
       timeline.replaceChildren();
       if (stepsBox) delete stepsBox.dataset.open;
       questionBox.replaceChildren();
+      readyBox?.replaceChildren();
       document.getElementById("fit").replaceChildren();
       state.runId = null;
       state.lastSeq = 0;
@@ -593,7 +685,7 @@
       stream(`/v1/runs/${state.runId}/resume`, { decision: button.dataset.decision });
     } else if (action === "approve" && state.runId) {
       const review = reviewAnswer();
-      questionBox.replaceChildren();
+      closeReview();
       stream(`/v1/runs/${state.runId}/resume`, { review });
     } else if (action === "retry" && state.runId) {
       stream(`/v1/runs/${state.runId}/resume`, {});
