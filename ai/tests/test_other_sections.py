@@ -179,11 +179,11 @@ def test_the_pdf_prints_each_heading_once_with_its_entries() -> None:
     assert (contributor["name"], contributor["sub"]) == ("Example HTTP Toolkit", ["Contributor"])
     assert contributor["dates"] == "Jan 2025 – Present"
     assert contributor["links"] == [
-        {"url": "https://github.com/example/toolkit/pull/42", "label": "GitHub"}
+        {"url": "https://github.com/example/toolkit/pull/42", "label": "PR #42"}
     ]
     # Without: one line as the resume wrote it, its link labelled.
     assert "".join(r["t"] for r in maintainer["line"]) == (
-        "Maintainer, Example HTTP Toolkit (Jan 2025 – Present) | GitHub"
+        "Maintainer, Example HTTP Toolkit (Jan 2025 – Present) | PR #42"
     )
     pdf = renderer.render(doc, header(), "").pdf
     text = " ".join(" ".join(p.extract_text().split()) for p in PdfReader(io.BytesIO(pdf)).pages)

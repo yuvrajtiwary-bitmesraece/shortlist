@@ -113,3 +113,59 @@ def test_a_project_shows_every_link() -> None:
     ]
     text = _text(renderer.render(doc, header(), "").pdf)
     assert "Ledger CLI | GitHub | Live" in text  # its tech is in the bullet already
+
+
+def _read(runs: list[dict[str, Any]]) -> tuple[str, list[tuple[str, str]]]:
+    """What a line reads as, and each link's text and address."""
+    return "".join(r["t"] for r in runs), [(r["t"], r["url"]) for r in runs if r["url"]]
+
+
+def test_a_skills_line_shows_each_profile_as_its_site_in_link_blue() -> None:
+    cc, lc = "https://www.codechef.com/users/asha", "https://leetcode.com/u/asha/"
+    text, links = _read(renderer.rich(f"{cc}, {lc}", labels=True))
+    assert text == "CodeChef, LeetCode"
+    assert links == [("CodeChef", cc), ("LeetCode", lc)]
+    # A word that already names the site gets the link, wherever it sits in its clause.
+    text, links = _read(renderer.rich(f"CodeChef 4★ (max 1854) ({cc}), Codeforces", labels=True))
+    assert text == "CodeChef 4★ (max 1854), Codeforces"
+    assert links == [("CodeChef", cc)]
+
+
+def test_pull_requests_papers_and_unknown_sites_read_cleanly() -> None:
+    pr1 = "https://github.com/example/toolkit/pull/851"
+    pr2 = "https://github.com/example/toolkit/pull/756"
+    text, _ = _read(renderer.rich(f"Merged pull requests {pr1} {pr2}", labels=True))
+    assert text == "Merged pull requests #851 #756"
+    text, links = _read(renderer.rich(f"Merged PR 851 {pr1} into the toolkit"))
+    assert text == "Merged PR 851 into the toolkit" and links == [("851", pr1)]
+    text, _ = _read(
+        renderer.rich("Research: https://doi.org/10.1145/3600 https://asha.dev", labels=True)
+    )
+    assert text == "Research: Paper asha.dev"
+    # In a sentence a site's name reads well; a common noun ("at Paper") doesn't.
+    text, _ = _read(renderer.rich("Ranked top 2% on https://leetcode.com/u/asha"))
+    assert text == "Ranked top 2% on LeetCode"
+    text, _ = _read(renderer.rich("Published at https://doi.org/10.1145/3600"))
+    assert text == "Published at doi.org/10.1145/3600"
+
+
+def test_the_pdf_prints_no_raw_address_in_skills() -> None:
+    doc = content()
+    doc["skill_lines"] = [
+        "Languages: Python, Go",
+        "Competitive Programming: CodeChef (3 star) https://www.codechef.com/users/asha, "
+        "https://leetcode.com/u/asha",
+    ]
+    data = renderer.document(doc, header(), "")
+    assert [s["label"] for s in data["skills"]] == ["Languages", "Competitive Programming"]
+    text = _text(renderer.render(doc, header(), "").pdf)
+    assert "Competitive Programming: CodeChef (3 star), LeetCode" in text
+    assert "https://" not in text and "codechef.com" not in text
+
+
+def test_a_pull_request_after_a_word_naming_it_reads_as_its_number() -> None:
+    pr = "https://github.com/example/toolkit/pull/"
+    text, _ = _read(renderer.rich(f"Open source: PRs {pr}851 {pr}756", labels=True))
+    assert text == "Open source: PRs #851 #756"
+    text, _ = _read(renderer.rich(f"Open source: {pr}851, {pr}756", labels=True))
+    assert text == "Open source: PR #851, PR #756"

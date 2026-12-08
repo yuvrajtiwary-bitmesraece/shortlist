@@ -10,8 +10,11 @@ model saw carry tokens such as [URL_2], and the header comes from the profile.
 Links never print as raw addresses. A resume's hyperlinks come out of the PDF as the
 link text followed by the address ("#870 https://github.com/…/pull/870"), so `rich()`
 turns the address back into a link on that text: on the matching "#123" for a pull
-request or issue, else on the word just before it. An address that is part of the
-sentence ("at https://…") shows short, without its scheme or query.
+request or issue, on a word naming its site ("CodeChef … https://codechef.com/…"),
+else on the word just before it. An address that is part of the sentence
+("on https://…") reads as its site's name when that is a name ("on LeetCode",
+"PR #851"), else short, without its scheme or query. In a skills line every address
+reads as its site's name ("Competitive Programming: CodeChef, LeetCode").
 
 If the resume runs over one page, the type and spacing tighten (up to `MAX_DENSITY`
 steps), and only then the lowest-ranked bullets are dropped, two at a time, until it
@@ -51,7 +54,8 @@ _STOPWORDS = frozenset({
 _URL_TOKEN = re.compile(r"^([(\[]?)(https?://\S+?)([.,;:!?)\]]*)$")
 _WORD = re.compile(r"^([(\[\"'\u201c\u2018]*)(.*?)([.,;:!?)\]\"'\u201d\u2019]*)$")
 _PUNCT_RUN = re.compile(r"[.,;:]{2,}")
-_LABELS = {
+_LABELS = {  # the first that matches wins: a subdomain before its domain
+    "gist.github.com": "Gist",
     "github.com": "GitHub",
     "gitlab.com": "GitLab",
     "colab.research.google.com": "Colab",
@@ -69,7 +73,61 @@ _LABELS = {
     "apps.apple.com": "App Store",
     "npmjs.com": "npm",
     "pypi.org": "PyPI",
+    # Competitive programming profiles.
+    "codechef.com": "CodeChef",
+    "leetcode.com": "LeetCode",
+    "leetcode.cn": "LeetCode",
+    "codeforces.com": "Codeforces",
+    "hackerrank.com": "HackerRank",
+    "hackerearth.com": "HackerEarth",
+    "atcoder.jp": "AtCoder",
+    "geeksforgeeks.org": "GeeksforGeeks",
+    "topcoder.com": "Topcoder",
+    "interviewbit.com": "InterviewBit",
+    "spoj.com": "SPOJ",
+    "codolio.com": "Codolio",
+    # Papers and publications.
+    "doi.org": "Paper",
+    "ieeexplore.ieee.org": "Paper",
+    "dl.acm.org": "Paper",
+    "link.springer.com": "Paper",
+    "sciencedirect.com": "Paper",
+    "researchgate.net": "Paper",
+    "semanticscholar.org": "Paper",
+    "openreview.net": "Paper",
+    "ssrn.com": "Paper",
+    "aclanthology.org": "Paper",
+    "scholar.google.com": "Scholar",
+    # Writing, certificates and design.
+    "dev.to": "Article",
+    "hashnode.dev": "Article",
+    "substack.com": "Article",
+    "credly.com": "Certificate",
+    "coursera.org": "Certificate",
+    "udemy.com": "Certificate",
+    "behance.net": "Behance",
+    "dribbble.com": "Dribbble",
+    "figma.com": "Figma",
 }
+# A pull request or issue on GitHub reads "PR #851" / "Issue #12", not "GitHub".
+_GITHUB_ITEM = re.compile(r"^/[^/]+/[^/]+/(pull|issues)/(\d+)")
+_ITEM_WORDS = frozenset({"pr", "pull", "request", "issue"})
+# In a sentence these keep the short address: common nouns ("at Paper" doesn't read),
+# and code hosts, whose path names the project ("at github.com/asha/ledger").
+_SHORT_IN_SENTENCES = frozenset(
+    {
+        "Video",
+        "Drive",
+        "Doc",
+        "Paper",
+        "Article",
+        "Certificate",
+        "Scholar",
+        "GitHub",
+        "GitLab",
+        "Gist",
+    }
+)
 
 
 @cache
@@ -111,13 +169,23 @@ def short_url(url: str) -> str:
     return text if len(text) <= MAX_SHORT_URL else text[: MAX_SHORT_URL - 1] + "\u2026"
 
 
-def label(url: str, kind: str) -> str:
-    """What a link reads as on an entry's line: "GitHub", "Colab", "Live", …"""
-    host = (urlsplit(url).hostname or "").removeprefix("www.")
+def _site(url: str) -> str:
+    """The site's name for a link ("PR #851", "CodeChef", "Paper"), or "" if unknown."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").removeprefix("www.")
+    if host == "github.com":
+        m = _GITHUB_ITEM.match(parts.path)
+        if m:
+            return f"{'PR' if m.group(1) == 'pull' else 'Issue'} #{m.group(2)}"
     for domain, name in _LABELS.items():
         if host == domain or host.endswith("." + domain):
             return name
-    return "Live" if kind == "projects" else "Link"
+    return ""
+
+
+def label(url: str, kind: str) -> str:
+    """What a link reads as on an entry's line: "GitHub", "PR #851", "Live", …"""
+    return _site(url) or ("Live" if kind == "projects" else "Link")
 
 
 @dataclass
@@ -155,8 +223,59 @@ def _anchor(word: _Word) -> bool:
     )
 
 
-def rich(text: str, bold_words: int = 0) -> list[dict[str, Any]]:
-    """`text` as runs {t, url, bold} for the template, addresses turned into links."""
+def _numbered(words: list[_Word], url: str) -> _Word | None:
+    """The "#870" (or the "870" of "PR 870") a pull request or issue link belongs on."""
+    number = re.search(r"/(\d+)/?$", urlsplit(url).path)
+    if not number:
+        return None
+    n = number.group(1)
+    for i, w in enumerate(words):
+        if w.url is not None:
+            continue
+        if w.core == f"#{n}" or (w.core == n and i and words[i - 1].core.casefold() in _ITEM_WORDS):
+            return w
+    return None
+
+
+def _named(words: list[_Word], url: str) -> _Word | None:
+    """An unlinked word earlier in the same clause that names the link's site, so
+    "CodeChef (max 1650) https://codechef.com/…" links "CodeChef", not "1650)"."""
+    host = (urlsplit(url).hostname or "").removeprefix("www.")
+    names = {n for n in (_site(url).casefold(), host.split(".")[0]) if n}
+    for i in range(len(words) - 1, -1, -1):
+        w = words[i]
+        if w.url is None and w.core.casefold() in names:
+            return w
+        if i < len(words) - 1 and any(p in w.post for p in ",;:"):
+            return None  # an earlier clause: "Programming:", "LeetCode,"
+    return None
+
+
+def _after_item(word: _Word) -> bool:
+    """A word a pull request's number can follow alone: "PRs", "issues", or "#851"."""
+    core = word.core.casefold()
+    return (
+        core in _ITEM_WORDS
+        or core.rstrip("s") in _ITEM_WORDS
+        or (word.url is not None and core.startswith("#"))
+    )
+
+
+def _shown(url: str, labels: bool) -> str:
+    """How an address with no word of its own reads. In a list (`labels`) every known
+    site reads as its name; in a sentence only names and pull requests do ("on LeetCode",
+    "in PR #851"), and other addresses show short ("at github.com/asha/ledger")."""
+    site = _site(url)
+    if site and (labels or site not in _SHORT_IN_SENTENCES):
+        return site
+    return short_url(url)
+
+
+def rich(text: str, bold_words: int = 0, *, labels: bool = False) -> list[dict[str, Any]]:
+    """`text` as runs {t, url, bold} for the template, addresses turned into links.
+
+    `labels`: the text is a list (a skills line), so an address never links the word
+    before it unless that word names its site; it reads as the site's name instead."""
     words: list[_Word] = []
     for token in text.split():
         m = _URL_TOKEN.match(token)
@@ -164,17 +283,18 @@ def rich(text: str, bold_words: int = 0) -> list[dict[str, Any]]:
             words.append(_word(token))
             continue
         lead, url, trail = m.groups()
-        target = None
-        number = re.search(r"/(\d+)/?$", urlsplit(url).path)
-        if number:
-            tag = f"#{number.group(1)}"
-            target = next((w for w in words if w.url is None and w.core == tag), None)
-        if target is None and words and not lead and _anchor(words[-1]):
+        target = _numbered(words, url) or _named(words, url)
+        if target is None and not labels and words and not lead and _anchor(words[-1]):
             target = words[-1]
         if target is None:
-            words.append(_Word(lead, short_url(url), trail, url))
+            shown = _shown(url, labels)
+            if shown.startswith(("PR #", "Issue #")) and words and _after_item(words[-1]):
+                shown = shown[shown.index("#") :]  # "PRs #851 #756", not "PRs PR #851 PR #756"
+            words.append(_Word(lead, shown, trail, url))
             continue
         target.url = url
+        if lead and trail[:1] in (")", "]"):
+            trail = trail[1:]  # "(https://…)" goes with both its brackets
         if trail and words:
             words[-1].post = _tidy(words[-1].post + trail)
     for w in words[:bold_words]:
@@ -250,13 +370,17 @@ def _lead(title: str, org: str) -> int:
     return 0
 
 
-def _skills(lines: list[str]) -> list[dict[str, str]]:
+def _skills(lines: list[str]) -> list[dict[str, Any]]:
+    """ "Label: the rest" lines, links in the rest read as their site's name
+    ("Competitive Programming: CodeChef, LeetCode", in link blue)."""
     out = []
     for line in lines:
         text = " ".join(line.split())
-        m = re.match(r"([^:]{1,40}):\s*(.+)", text)
-        out.append({"label": m.group(1), "text": m.group(2)} if m else {"label": "", "text": text})
-    return [line for line in out if line["text"]]
+        m = re.match(r"([^:]{1,40}):(?!//)\s*(.+)", text)  # not the colon of "https://"
+        name, rest = (m.group(1), m.group(2)) if m else ("", text)
+        if rest:
+            out.append({"label": name, "runs": rich(rest, labels=True)})
+    return out
 
 
 def document(
@@ -364,7 +488,9 @@ def document(
     lines_of_skills = [plain(s) for s in content.get("skill_lines") or []]
     skills = _skills(lines_of_skills)
     if not skills and content.get("skills"):
-        skills = [{"label": "", "text": ", ".join(plain(s) for s in content["skills"])}]
+        skills = [
+            {"label": "", "runs": rich(", ".join(plain(s) for s in content["skills"]), labels=True)}
+        ]
     return {
         "paper": PAPER,
         "density": max(0, min(density, MAX_DENSITY)),
