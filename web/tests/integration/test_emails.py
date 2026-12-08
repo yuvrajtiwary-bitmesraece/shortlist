@@ -34,6 +34,7 @@ from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 
 from .test_jobs import AI
 from .test_referrers import FULL, MEERA, ROHAN, FakePDL, find, job_for, with_key
+from .test_referrers_exa import stored
 
 pytestmark = pytest.mark.django_db
 
@@ -246,6 +247,25 @@ def test_the_email_to_a_person_opens_in_gmail(
     contact = EmailContact.objects.get(user=user, job=job, candidate=meera)
     draft = OutreachDraft.objects.get(user=user, kind="cold_email", candidate_id=meera.id)
     assert draft.meta["email_contact_id"] == str(contact.id)
+
+
+def test_only_the_20_on_the_card_get_an_address(
+    signed_in: Client, user: User, lookup: FakeLookup
+) -> None:
+    job = domain_job(user)
+    with_key(user)  # a real card, not the samples
+    people = stored(user, job, {"same": 15, "hr": 5, "lead": 5})  # 25 found, 20 shown
+    page = for_people(signed_in, job)
+    given = EmailContact.objects.filter(user=user, job=job, candidate__isnull=False)
+    assert given.count() == 20
+    assert "so 20 more people have a likely address" in page
+    # Someone leaves: the next one moves up, and a press gives them theirs from the cache.
+    shown = {c.candidate_id for c in given}
+    gone = next(p for p in people if p.id in shown)
+    ReferrerCandidate.objects.filter(pk=gone.pk).update(status=ReferrerCandidate.Status.LEFT)
+    assert "Find their work emails" in signed_in.get(f"/jobs/{job.id}/referrers").content.decode()
+    for_people(signed_in, job)
+    assert given.count() == 21 and len(lookup.calls) == 1
 
 
 def test_a_domain_that_takes_no_email_gets_no_guesses(
