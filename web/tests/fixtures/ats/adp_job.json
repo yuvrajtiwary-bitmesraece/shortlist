@@ -1,0 +1,140 @@
+{
+  "itemID": "9201261902325_55",
+  "postingInstructions": [],
+  "links": [],
+  "clientRequisitionID": "1070",
+  "customFieldGroup": {
+    "dateFields": [
+      {
+        "dateValue": "2026-12-02T05:39Z",
+        "nameCode": {
+          "codeValue": "PostingDate"
+        }
+      },
+      {
+        "dateValue": "2026-12-08T06:10Z",
+        "nameCode": {
+          "codeValue": "CurrentServerDateTime"
+        }
+      }
+    ],
+    "indicatorFields": [
+      {
+        "indicatorValue": false,
+        "nameCode": {
+          "codeValue": "PriortyStatusFlag"
+        }
+      },
+      {
+        "indicatorValue": false,
+        "nameCode": {
+          "codeValue": "InternalPostingFlag"
+        }
+      },
+      {
+        "indicatorValue": true,
+        "nameCode": {
+          "codeValue": "MinValue"
+        }
+      },
+      {
+        "indicatorValue": true,
+        "nameCode": {
+          "codeValue": "IsVsidApplicable"
+        }
+      },
+      {
+        "indicatorValue": false,
+        "nameCode": {
+          "codeValue": "IsSassDlReqForExtPostFlag"
+        }
+      },
+      {
+        "indicatorValue": false,
+        "nameCode": {
+          "codeValue": "IsSassDlReqForIntPostFlag"
+        }
+      },
+      {
+        "indicatorValue": false,
+        "nameCode": {
+          "codeValue": "IsMonetaryFlag"
+        }
+      },
+      {
+        "indicatorValue": false,
+        "nameCode": {
+          "codeValue": "IsNonMonetaryFlag"
+        }
+      }
+    ],
+    "numberFields": [
+      {
+        "categoryCode": {
+          "codeValue": "ApplicantCount"
+        },
+        "numberValue": 1437.0
+      },
+      {
+        "categoryCode": {
+          "codeValue": "AwardAmount"
+        }
+      }
+    ],
+    "stringFields": [
+      {
+        "nameCode": {
+          "codeValue": "ExternalJobID"
+        },
+        "stringValue": "594166"
+      },
+      {
+        "nameCode": {
+          "codeValue": "CareerCenterRefId"
+        }
+      },
+      {
+        "nameCode": {
+          "codeValue": "GuidelineOid"
+        }
+      },
+      {
+        "nameCode": {
+          "codeValue": "CurrencySymbolOrCode"
+        }
+      },
+      {
+        "nameCode": {
+          "codeValue": "SassStatus"
+        },
+        "stringValue": "null"
+      },
+      {
+        "nameCode": {
+          "codeValue": "JobClass"
+        }
+      }
+    ]
+  },
+  "organizationalUnits": [],
+  "postDate": "2026-12-02T16:09:00",
+  "requisitionDescription": "<p><span style=\"font-family:Trebuchet MS;font-size:12pt;white-space:pre-wrap;font-weight:bold;color:#7030A0;\" data-pasted=\"true\">&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; Job Description - Software Engineer</span></p><p><br></p><p><span style=\"font-family:Trebuchet MS;font-size:12pt;white-space:pre-wrap;font-weight:bold;color:#7030A0;\" data-pasted=\"true\">About Rightsline:</span></p><p><br></p><p><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">At&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">Rightsline,&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">we&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">are&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">redefining&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">how&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">the&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">global&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">media&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">and&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">entertainment&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">industry&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">manages&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">and&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">monetizes&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">intellectual&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">property.&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">Since&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">2012,&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">Rightsline&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">has&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">been&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">trusted&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">by&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">some&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">of&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">the&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">world&rsquo;s&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">most&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">influential&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">studios,&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">broadcasters,&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">and&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">content owners to simplify the complex world of rights and royalties through powerful, intelligent technology.</span></p><p><br></p><p><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">Our&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">cloud-based,&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">fully&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">integrated&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">platform&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">provides&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">a&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">single&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">source&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">of&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">truth&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">for&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">managing&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">rights,&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">royalties,&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">contracts,&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">and&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">financial&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">workflows&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">across&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">markets,&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">territories,&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">and&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">distribution&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">channels.&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">By&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">bringing&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">together&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">data,&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">automation,&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">and&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">collaboration&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">in&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">one&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">configurable&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">ecosystem,&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">we&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">enable&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">organizations&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">to&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">unlock&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">the&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">full&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">value&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">of&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">their&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">content&nbsp;</span><span style=\"font-family:Trebuchet MS;font-size:10pt;white-space:pre-wrap;\">portfolios while operating with greater transparency, efficiency, and control.</span></p>",
+  "requisitionLocations": [
+    {
+      "address": {
+        "cityName": "Noida",
+        "countrySubdivisionLevel1": {
+          "codeValue": "Uttar Pradesh"
+        },
+        "postalCode": "201301"
+      },
+      "aliasNames": [],
+      "nameCode": {
+        "shortName": " Noida, Uttar Pradesh, IN"
+      }
+    }
+  ],
+  "requisitionTitle": "Software Engineer",
+  "screeningRequirements": [],
+  "sponsoredVisaTypeCodes": []
+}

@@ -1,4 +1,4 @@
-"""Greenhouse, Lever and Ashby job links → their public JSON APIs (spec 3.5).
+"""Greenhouse, Lever, Ashby and ADP job links → their public JSON (spec 3.5).
 
 The same endpoints EarlyBird reads (checked with real requests, 2026-12-06):
 - Greenhouse: GET boards-api.greenhouse.io/v1/boards/{board}/jobs/{id}; 404
@@ -7,6 +7,15 @@ The same endpoints EarlyBird reads (checked with real requests, 2026-12-06):
   404 {"ok":false,"error":"Document not found"}. No company name in the reply.
 - Ashby: no single-job endpoint; GET api.ashbyhq.com/posting-api/job-board/{board} lists
   every job with its description, and we pick ours by id. No company name either.
+
+- ADP Workforce Now career pages (workforcenow.adp.com/…/recruitment.html?cid=…&jobId=…)
+  are drawn by JavaScript, so the page itself holds no job text. The page reads
+  GET /mascsr/default/careercenter/public/events/staffing/v1/job-requisitions/{jobId}?cid=
+  without signing in; a job that's gone comes back 200 with no title, an unknown cid
+  404 (checked 2026-12-08). No company name. Only that host: workforcenow.cloud.adp.com
+  answered 500 for the same job. ADP's terms (adp.com/legal, section 3) limit access to
+  what a person could do by hand and forbid harvesting personal information; one read per
+  link a user saves is within that (delta 2026-12-08).
 
 Greenhouse's EU boards have no public API host (boards-api.eu.greenhouse.io doesn't
 resolve), so those links are read as ordinary pages.
@@ -17,7 +26,7 @@ import json
 import re
 from dataclasses import dataclass
 from typing import Any, Literal
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from . import fetch
 from .text import clip, html_to_text, tidy
@@ -28,14 +37,18 @@ UNREADABLE = "We couldn't read that job board. Paste the job text instead."
 _NUMERIC = re.compile(r"^\d{1,20}$")
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 _SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+_LANG = re.compile(r"^[a-z]{2}_[A-Z]{2}$")
+ADP_HOST = "workforcenow.adp.com"
+ADP_PAGE = "/mdf/recruitment/recruitment.html"
+ADP_API = "/mascsr/default/careercenter/public/events/staffing/v1/job-requisitions"
 
 
 @dataclass(frozen=True)
 class AtsRef:
-    provider: Literal["greenhouse", "lever", "ashby"]
-    board: str
+    provider: Literal["greenhouse", "lever", "ashby", "adp"]
+    board: str  # ADP: the client's cid
     job_id: str
-    region: str = ""  # "eu" for Lever's EU sites
+    region: str = ""  # "eu" for Lever's EU sites; ADP: the posting's language, e.g. en_US
 
 
 @dataclass(frozen=True)
@@ -66,6 +79,12 @@ def parse_ats_url(url: str) -> AtsRef | None:
         return AtsRef("lever", first, second.lower(), region)
     if host == "jobs.ashbyhq.com" and known_id:
         return AtsRef("ashby", first, second.lower())
+    if host == ADP_HOST and parts.path.endswith(ADP_PAGE):
+        query = parse_qs(parts.query)
+        cid, job = query.get("cid", [""])[0], query.get("jobId", [""])[0]
+        lang = query.get("lang", [""])[0]
+        if _UUID.match(cid) and _NUMERIC.match(job):
+            return AtsRef("adp", cid.lower(), job, lang if _LANG.match(lang) else "en_US")
     return None
 
 
@@ -75,6 +94,9 @@ def api_url(ref: AtsRef) -> str:
     if ref.provider == "lever":
         host = "api.eu.lever.co" if ref.region == "eu" else "api.lever.co"
         return f"https://{host}/v0/postings/{ref.board}/{ref.job_id}"
+    if ref.provider == "adp":
+        query = urlencode({"cid": ref.board, "lang": ref.region or "en_US"})
+        return f"https://{ADP_HOST}{ADP_API}/{ref.job_id}?{query}"
     return f"https://api.ashbyhq.com/posting-api/job-board/{ref.board}"
 
 
@@ -129,6 +151,20 @@ def from_ashby(data: dict[str, Any], job_id: str, url: str) -> JobPost:
     raise fetch.FetchError(GONE, 404)
 
 
+def from_adp(data: dict[str, Any], url: str) -> JobPost:
+    title = _text(data.get("requisitionTitle"))
+    if not title:  # ADP answers a job that's gone with an empty requisition
+        raise fetch.FetchError(GONE, 404)
+    places = [
+        _text((place.get("nameCode") or {}).get("shortName"))
+        for place in data.get("requisitionLocations") or []
+        if isinstance(place, dict)
+    ]
+    location = "; ".join(p for p in places if p)
+    body = html_to_text(_text(data.get("requisitionDescription")))
+    return JobPost(title, "", location, url, _assemble(title, [location], body))
+
+
 def read(ref: AtsRef, url: str) -> JobPost:
     try:
         got = fetch.fetch(api_url(ref), max_bytes=fetch.MAX_API_BYTES, accept="application/json")
@@ -146,4 +182,6 @@ def read(ref: AtsRef, url: str) -> JobPost:
         return from_greenhouse(data, url)
     if ref.provider == "lever":
         return from_lever(data, url)
+    if ref.provider == "adp":
+        return from_adp(data, url)
     return from_ashby(data, ref.job_id, url)

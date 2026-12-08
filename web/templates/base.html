@@ -7,9 +7,11 @@
   <title>{% block head_title %}Shortlist{% endblock head_title %}</title>
   <meta name="description" content="Turn a job post into an honest, tailored application in minutes, then track what gets you callbacks.">
   {# No eval, no inline styles or scripts from htmx: keeps the strict CSP intact. #}
-  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
+  {# Reply handling: HTMX's usual, plus a 422 (a form with errors) is drawn like a 200. #}
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   <script src="{% static 'js/htmx.min.js' %}" defer></script>
+  <script src="{% static 'js/app.js' %}" defer></script>
   {% block extra_head %}{% endblock extra_head %}
 </head>
 <body class="flex min-h-screen flex-col bg-slate-950 text-slate-100 antialiased" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
@@ -71,6 +73,12 @@
     <p class="page py-6 text-sm text-slate-400">Shortlist prepares; you send. Nothing goes out on your behalf.{% if user.is_authenticated %} <span class="hidden sm:inline">Signed in as {{ user.email }}.</span>{% endif %}
       <a href="{% url 'privacy' %}" class="link ml-1">Privacy</a></p>
   </footer>
+  <div id="request-error" class="request-error" role="alert" hidden>
+    <span data-request-error-text></span>
+    <button type="button" class="request-error-close" data-action="dismiss-request-error" aria-label="Dismiss">
+      <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
   {% block extra_body %}{% endblock extra_body %}
 </body>
 </html>
