@@ -1,6 +1,7 @@
 """Work emails on the job page (spec 3.10, delta 2026-12-08): "Find work emails" on the
-referrers card and the Email HR card, "Search the web for their email" under one person,
-the emails to the company's inboxes, and "I sent it". HTMX partials. A lookup updates
+referrers card and the Email HR card, "Search the web for their email" and "Guess their
+address" under one person, the emails to the company's inboxes, "I sent it", and
+"It bounced" / "It went through". HTMX partials. A lookup updates
 both cards: the one it was pressed on, and the other "out of band".
 
 Every lookup goes through the user's own `user_jobs` row and contacts, so nobody can
@@ -171,3 +172,31 @@ def mark_sent(request: HttpRequest, job_id: UUID, contact_id: UUID) -> HttpRespo
     if request.POST.get("card") == "referrers":
         return _referrers_card(request, job, message=message)
     return _hr_card(request, job, message=message)
+
+
+@login_required
+@require_POST
+def guess_for_person(request: HttpRequest, job_id: UUID, candidate_id: UUID) -> HttpResponse:
+    """ "Guess their address" (or "Try another guess") under one person on the referrers
+    card: the next common form, for the user to test with one email."""
+    job = _job(request, job_id)
+    result = services.guess(_user(request), job, candidate_id)
+    return _referrers_card(request, job, message=result.message, error=result.error)
+
+
+OUTCOMES = {"bounced": EmailContact.Outcome.BOUNCED, "went": EmailContact.Outcome.WENT, "": ""}
+
+
+@login_required
+@require_POST
+def mark_outcome(request: HttpRequest, job_id: UUID, contact_id: UUID) -> HttpResponse:
+    """ "It bounced", "It went through" or "Undo" on an address the user sent to."""
+    user = _user(request)
+    job = _job(request, job_id)
+    contact = get_object_or_404(EmailContact, pk=contact_id, user=user, job=job)
+    outcome = OUTCOMES.get(request.POST.get("outcome", ""))
+    if outcome is None:
+        return HttpResponse(status=400)
+    result = services.tell(user, job, contact, outcome)
+    main = "referrers" if request.POST.get("card") == "referrers" else "emails"
+    return _both(request, job, main, message=result.message, error=result.error)

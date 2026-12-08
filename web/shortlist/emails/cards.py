@@ -26,7 +26,7 @@ from shortlist.referrers import services as referrers
 from shortlist.referrers.models import ReferrerCandidate
 from shortlist.referrers.ranking import first_name
 
-from . import services
+from . import finder, services
 from .models import CompanyMail, EmailContact
 
 
@@ -71,6 +71,9 @@ class Lookup:
     searched: frozenset[UUID] = frozenset()  # people already searched for
     search_free: bool = False  # a search now runs on Shortlist's key
     search_ready: bool = False  # it runs at all: on Shortlist's key or the user's own
+    # "Guess their address": a common form to test with one email (free)
+    can_guess: bool = False
+    provider: str = ""  # who runs the company's mail: "Google Workspace", …
     # Once the free share is used up, the user's own Exa key (delta 2026-12-08)
     own_exa: bool = False
     key_url: str = ""
@@ -94,7 +97,7 @@ def for_people(
 ) -> Lookup:
     """The referrers card: the people shown on it, and who already has an address."""
     can_look, left, mail, fresh, mine = _base(user, job)
-    without = sum(1 for c in people if c.id not in has)
+    without = sum(1 for c in people if c.id not in services.working(has))
     if not without:
         waiting = 0
     elif mail is None or not fresh:
@@ -120,6 +123,8 @@ def for_people(
         searched=frozenset(services.searched_for(user, job)) if can_search else frozenset(),
         search_free=search_free,
         search_ready=search_free or (can_search and mine),
+        can_guess=bool(without) and not waiting and services.can_guess(mail),
+        provider=finder.PROVIDER_NAMES.get(mail.provider, "") if mail else "",
         own_exa=mine,
         key_url=_key_url(job),
     )

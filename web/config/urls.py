@@ -59,6 +59,11 @@ urlpatterns = [
         emails.find_for_person,
         name="referrer_email_search",
     ),
+    path(
+        "jobs/<uuid:job_id>/referrers/<uuid:candidate_id>/email-guess",
+        emails.guess_for_person,
+        name="referrer_email_guess",
+    ),
     path("jobs/<uuid:job_id>/emails", emails.hr_card, name="emails_card"),
     path("jobs/<uuid:job_id>/emails/hr", emails.find_hr, name="emails_find_hr"),
     path("jobs/<uuid:job_id>/emails/drafts", emails.write_drafts, name="emails_drafts"),
@@ -66,6 +71,11 @@ urlpatterns = [
         "jobs/<uuid:job_id>/emails/<uuid:contact_id>/sent",
         emails.mark_sent,
         name="email_sent",
+    ),
+    path(
+        "jobs/<uuid:job_id>/emails/<uuid:contact_id>/outcome",
+        emails.mark_outcome,
+        name="email_outcome",
     ),
     path("applications", tracker.applications, name="applications"),
     path("applications/<uuid:application_id>", tracker.application, name="application"),

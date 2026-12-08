@@ -19,7 +19,7 @@ from django.utils import timezone
 
 from shortlist.accounts.models import User
 from shortlist.common.models import RateCounter
-from shortlist.emails.models import CompanyMail, EmailContact
+from shortlist.emails.models import CompanyMail, EmailContact, MailForm
 from shortlist.outreach.models import OutreachDraft
 from shortlist.referrers.models import ReferrerCandidate
 from shortlist.runs.models import LlmUsageDaily, Run, RunEvent
@@ -305,6 +305,13 @@ def test_the_nightly_clean_up(user: User) -> None:
         domain="old.example", company_key="old", checked_at=now - timedelta(days=31)
     )
     CompanyMail.objects.create(domain="new.example", company_key="new", checked_at=now)
+    # What users' emails showed about a domain: a year after the last change.
+    MailForm.objects.create(
+        domain="old.example", form="first", went=1, updated_at=now - timedelta(days=366)
+    )
+    MailForm.objects.create(
+        domain="new.example", form="first", went=1, updated_at=now - timedelta(days=200)
+    )
     services.apply(user, job, ["email"])
     # Read notifications after 60 days; unread ones stay.
     Notification.objects.create(
@@ -355,6 +362,7 @@ def test_the_nightly_clean_up(user: User) -> None:
     ]
     assert counts["referrer_candidates"] == 1 and counts["email_contacts"] == 1
     assert list(CompanyMail.objects.values_list("domain", flat=True)) == ["new.example"]
+    assert list(MailForm.objects.values_list("domain", flat=True)) == ["new.example"]
     assert fresh.pk and asked.pk
     # Safe to run twice.
     assert maintenance.call()["referrer_candidates"] == 0

@@ -19,6 +19,11 @@ can't get a key. Shortlist finds addresses itself, only from public sources:
    *likely* address: shown as likely, because nothing checks it and it can bounce.
 4. On request, one person: pages that mention their name and "@domain" (one Exa "lite"
    search, about $0.012). What turns up also helps work out the pattern.
+5. When nothing public shows the pattern, a guess for one person, on request: the
+   common forms one at a time (`next_guess`). The user sends one email and tells
+   Shortlist whether it bounced; one that goes through shows the pattern for everyone
+   (emails/services.py, delta 2026-12-08). The domain's mail provider, from its MX
+   records, says how fast a bounce comes back.
 
 Nothing is sent to anyone. Names and addresses are never logged, only counts.
 
@@ -203,8 +208,9 @@ def fits(local: str, first: str, last: str) -> set[str]:
 @dataclass(frozen=True)
 class Pattern:
     form: str
-    support: int  # people whose public address fits it
-    samples: int  # people with a known full name and address
+    support: int  # people whose public address fits it (or, if `sent`, emails that went)
+    samples: int  # people with a known full name and address (or emails sent and told)
+    sent: bool = False  # shown by emails users sent, not by public addresses
 
     def address(self, name: object, domain: str) -> str:
         first, last = name_parts(name)
@@ -288,6 +294,43 @@ def match(name: str, seen: Sequence[Seen], pattern: Pattern | None, domain: str)
         guess = pattern.address(name, domain)
         if guess:
             return Match(guess, LIKELY)
+    return None
+
+
+# --- Guessing, when nothing public shows the pattern ---
+
+# The order guesses start in until Shortlist knows better: firstname@ first, since most
+# jobs Shortlist users look at are at startups, where one name is usually enough, then
+# the forms bigger companies use. Not a measured statistic: `guess_order` puts the forms
+# Shortlist has seen work at other companies first.
+GUESS_ORDER = ("first", "first.last", "flast", "firstlast", "f.last", "first_last", "firstl")
+
+
+def guess_order(learned: Counter[str] | None = None) -> list[str]:
+    """The forms to guess in: the ones known to work at more companies first (`learned`:
+    form → companies), then the starting order."""
+    counts = learned or Counter()
+    start = list(GUESS_ORDER)
+    return sorted(start, key=lambda f: (-counts.get(f, 0), start.index(f)))
+
+
+def next_guess(
+    name: object,
+    domain: str,
+    order: Sequence[str],
+    *,
+    tried: Iterable[str] = (),
+    bounced_here: Iterable[str] = (),
+) -> tuple[str, str] | None:
+    """(form, address) to try next for this person: the first form in `order` that fits
+    their name and wasn't tried for them; forms that bounced for someone else at this
+    domain come last, since that person may simply have left."""
+    first, last = name_parts(name)
+    done, later = set(tried), set(bounced_here)
+    ranked = sorted((f for f in order if f not in done), key=lambda f: f in later)
+    for form in ranked:
+        if usable(form, first, last):
+            return form, f"{FORMATS[form](first, last)}@{domain}"
     return None
 
 
@@ -696,9 +739,32 @@ def person(key: str, name: str, domain: str) -> tuple[list[Seen], float]:
     return _on_pages(answer.results, domain), answer.cost_usd
 
 
-def mail_server(domain: str) -> bool | None:
-    """Whether the domain takes email (it has an MX record), by Google's public DNS.
-    None if that couldn't be checked."""
+GOOGLE = "google"
+MICROSOFT = "microsoft"
+ZOHO = "zoho"
+# Who runs a domain's mail, by its MX hosts' names.
+_PROVIDERS = (
+    (GOOGLE, ("google.com", "googlemail.com")),
+    (MICROSOFT, ("outlook.com",)),  # *.mail.protection.outlook.com
+    (ZOHO, ("zoho.com", "zoho.in", "zoho.eu", "zohomail.com")),
+)
+PROVIDER_NAMES = {GOOGLE: "Google Workspace", MICROSOFT: "Microsoft 365", ZOHO: "Zoho Mail"}
+
+
+def provider_of(hosts: Iterable[str]) -> str:
+    """ "aspmx.l.google.com." → "google"; "" if none of the big ones (or a mix)."""
+    found = set()
+    for host in hosts:
+        name = host.strip().lower().rstrip(".")
+        for provider, suffixes in _PROVIDERS:
+            if any(name == s or name.endswith(f".{s}") for s in suffixes):
+                found.add(provider)
+    return found.pop() if len(found) == 1 else ""
+
+
+def mail_server(domain: str) -> tuple[bool | None, str]:
+    """Whether the domain takes email (it has an MX record), and who runs it, by Google's
+    public DNS. (None, "") if that couldn't be checked."""
     outside.guard("DNS")
     try:
         response = httpx.get(
@@ -708,10 +774,12 @@ def mail_server(domain: str) -> bool | None:
         )
         data = response.json()
     except (httpx.HTTPError, ValueError):
-        return None
+        return None, ""
     if not isinstance(data, dict) or data.get("Status") not in (0, 3):
-        return None
-    return any(isinstance(a, dict) and a.get("type") == 15 for a in data.get("Answer") or [])
+        return None, ""
+    records = [a for a in data.get("Answer") or [] if isinstance(a, dict) and a.get("type") == 15]
+    hosts = [(str(a.get("data") or "").split() or [""])[-1] for a in records]
+    return bool(records), provider_of(hosts)
 
 
 @dataclass
@@ -720,6 +788,7 @@ class Found:
 
     domain: str
     mx: bool | None = None
+    provider: str = ""
     seen: list[Seen] = field(default_factory=list)
     cost_usd: float = 0.0
     counts: dict[str, int] = field(default_factory=dict)
@@ -748,10 +817,11 @@ def discover(domain: str, company: str, *, exa_key: str) -> Found:
         return seen, cost, ""
 
     jobs: list[Callable[[], Any]] = [partial(site, domain), on_web, partial(mail_server, domain)]
-    on_site, (on_web_seen, cost, exa_error), mx = _in_threads(jobs, 3)
+    on_site, (on_web_seen, cost, exa_error), (mx, provider) = _in_threads(jobs, 3)
     found = Found(
         domain=domain,
         mx=mx,
+        provider=provider,
         seen=dedupe([*on_site, *on_web_seen])[:300],
         cost_usd=cost,
         counts={"site": len(on_site), "web": len(on_web_seen)},

@@ -73,6 +73,8 @@ def todo(
         if note is None or (note.meta or {}).get("basis") != current:
             kinds += KINDS
         contact = contacts.get(c.id)
+        if contact is not None and contact.outcome == EmailContact.Outcome.BOUNCED:
+            contact = None  # no email to an address that bounced
         if contact is not None and not personal.email_is_current(emails.get(contact.id), current):
             kinds.append(EMAIL)
         if kinds:
