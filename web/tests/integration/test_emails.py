@@ -28,6 +28,7 @@ from shortlist.emails.finder import Seen
 from shortlist.emails.models import CompanyMail, EmailContact
 from shortlist.emails.views import DRAFTS_FAILED
 from shortlist.jobs.models import Job, UserJob
+from shortlist.keys import services as keys
 from shortlist.outreach.models import OutreachDraft
 from shortlist.profiles.models import Profile
 from shortlist.profiles.services import get_profile
@@ -413,14 +414,19 @@ def test_searches_for_one_person_have_limits(
     fake = FakePerson([])
     monkeypatch.setattr(finder, "person", fake)
     page = search_for(signed_in, job, meera)
-    # Today's searches are used up: Rohan's button can't be pressed, and the server says no.
-    assert "disabled>Search the web for Rohan's email" in page and "0 left today" in page
+    # Today's searches are used up: Rohan's button can't be pressed, the card offers the
+    # user's own Exa key, and the server says no.
+    assert "disabled>Search the web for Rohan's email" in page
+    assert "add your free Exa key</a> to keep going" in page
     assert escape(services.PEOPLE_DAILY) in search_for(signed_in, job, rohan)
     assert len(fake.calls) == 1
-    # The monthly Exa budget used up: no button, and no search.
+    # The monthly Exa budget used up (with searches left today): still no search.
+    monkeypatch.setattr(
+        ratelimit, "EMAIL_PEOPLE", ratelimit.Limit("email_person", 5, timedelta(days=1))
+    )
     settings.EXA_MONTHLY_BUDGET_USD = 0.0
     card = signed_in.get(f"/jobs/{job.id}/referrers").content.decode()
-    assert "Search the web for" not in card
+    assert "disabled>Search the web for Rohan's email" in card
     assert escape(services.NO_BUDGET) in search_for(signed_in, job, rohan)
     # Nobody can search for someone on another user's card.
     signed_in.force_login(other)
@@ -665,3 +671,51 @@ def test_email_actions_need_sign_in_and_post(client: Client, user: User) -> None
         f"/jobs/{job.id}/referrers/{someone}/email-search",
     ):
         assert client.get(url).status_code == 405
+
+
+# --- The user's own Exa key, once the free lookups are used (delta 2026-12-08) ---
+
+OWN_KEY = "exa-own-key-not-real-9876"
+
+
+def test_after_todays_free_lookups_your_own_exa_key_keeps_going(
+    signed_in: Client, user: User, lookup: FakeLookup, settings: Any
+) -> None:
+    settings.EXA_API_KEY = "exa-test"
+    lookup.found = replace(FOUND, cost_usd=0.034)
+    job = domain_job(user)
+    for _ in range(ratelimit.EMAIL_SEARCHES.max_hits):
+        ratelimit.hit(user, ratelimit.EMAIL_SEARCHES)
+    page = for_hr(signed_in, job)
+    assert escape(services.DAILY) in page and not lookup.calls
+    assert "add your free Exa key</a> to keep going" in page
+    keys.save(user, "exa", OWN_KEY, credits_left=None, now=timezone.now())
+    page = for_hr(signed_in, job)
+    assert lookup.calls == [(DOMAIN, "Northwind Labs", OWN_KEY)]
+    assert "This search used your own Exa key." in page
+    search = ReferrerSearch.objects.get(user=user, job=job, steps__kind=services.LOOKED)
+    assert search.provider == "exa_own" and search.cost_usd_micros == 34_000
+
+
+def test_a_person_search_on_your_own_exa_key(
+    signed_in: Client,
+    user: User,
+    lookup: FakeLookup,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Any,
+) -> None:
+    settings.EXA_API_KEY = "exa-test"
+    monkeypatch.setattr(
+        ratelimit, "EMAIL_PEOPLE", ratelimit.Limit("email_person", 0, timedelta(days=1))
+    )
+    job, meera, _ = looked(signed_in, user, lookup)
+    keys.save(user, "exa", OWN_KEY, credits_left=None, now=timezone.now())
+    card = signed_in.get(f"/jobs/{job.id}/referrers").content.decode()
+    assert "so it uses your Exa key" in card
+    assert "disabled>Search the web for Meera" not in card
+    fake = FakePerson([])
+    monkeypatch.setattr(finder, "person", fake)
+    search_for(signed_in, job, meera)
+    assert fake.calls == [(OWN_KEY, meera.full_name, DOMAIN)]
+    search = ReferrerSearch.objects.get(user=user, job=job, steps__kind=services.LOOKED_FOR)
+    assert search.provider == "exa_own"

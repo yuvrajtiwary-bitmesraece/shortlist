@@ -20,8 +20,10 @@ from shortlist.accounts.models import User
 from shortlist.common import ratelimit
 from shortlist.integrations.earlybird.views import card_context as earlybird_card_context
 from shortlist.jobs.models import UserJob
+from shortlist.keys import own
 from shortlist.keys import services as key_services
 from shortlist.keys.guides import GUIDES
+from shortlist.keys.models import ApiCredential
 from shortlist.profiles.models import Profile
 from shortlist.profiles.services import get_profile
 from shortlist.resumes.views import latest_approved
@@ -33,7 +35,10 @@ from . import brief, gmail, templates
 from .forms import AnswersForm, MessageSettingsForm
 from .models import OutreachDraft
 
-TOO_MANY_ANSWERS = "You've drafted answers 10 times today. Try again tomorrow."
+TOO_MANY_ANSWERS = (
+    "You've drafted answers 10 times today for free. Add your free Gemini key to keep "
+    "going, or try again tomorrow."
+)
 LINKEDIN_NOTE_LIMIT = (
     "Free LinkedIn allows only 5 notes a month. Use them for your top picks; for others, "
     "send the request without a note and message after they accept."
@@ -214,7 +219,9 @@ def answers(request: HttpRequest, job_id: UUID) -> HttpResponse:
     error = ""
     if form.is_valid():
         now = datetime.now(UTC)
-        if not ratelimit.hit(user, ratelimit.APPLICATION_ANSWERS, now):
+        # The user's own Gemini key pays for its own answers: no daily cap then.
+        counted = not own.has_own(user, ApiCredential.Provider.GEMINI)
+        if counted and not ratelimit.hit(user, ratelimit.APPLICATION_ANSWERS, now):
             error = TOO_MANY_ANSWERS
         else:
             try:
@@ -222,7 +229,8 @@ def answers(request: HttpRequest, job_id: UUID) -> HttpResponse:
                     user.pk, user_job.job_id, form.cleaned_data["questions"]
                 )
             except ai_client.AIServiceError as exc:
-                ratelimit.refund(user, ratelimit.APPLICATION_ANSWERS, now)
+                if counted:
+                    ratelimit.refund(user, ratelimit.APPLICATION_ANSWERS, now)
                 error = exc.message
             else:
                 _save_answers(user, user_job.job_id, data.get("answers") or [])

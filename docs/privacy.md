@@ -37,7 +37,7 @@ The Supabase `anon` and `authenticated` roles have no access to any table (each 
 | Run events | Timeline after reload | Nobody | 30 days |
 | LangGraph checkpoints | Resuming and retrying runs | Nobody | 7 days after a run finishes |
 | Referrer candidates (PDL) | Public LinkedIn links of people who could refer | PDL, on the user's own key (company, filters) | 30 days if left `shown`/`left` |
-| Work emails (`email_contacts`) | Cold emails | Nobody gets user data: Shortlist reads the company's public pages (as its robots.txt allows), asks Exa (Shortlist's key) for public pages naming the company, and asks Google's public DNS for its MX record. Only the company's name and domain are sent; for "Search the web for their email", also that one person's name | 30 days unless the user applied to that job |
+| Work emails (`email_contacts`) | Cold emails | Nobody gets user data: Shortlist reads the company's public pages (as its robots.txt allows), asks Exa (Shortlist's key, or the user's own once today's free lookups are used) for public pages naming the company, and asks Google's public DNS for its MX record. Only the company's name and domain are sent; for "Search the web for their email", also that one person's name | 30 days unless the user applied to that job |
 | What public sources say about a company's email (`company_mail`: domain, MX, addresses seen and where; no user) | Sharing a lookup between users for 7 days | Nobody | 30 days |
 | Messages opened in Gmail | The user sends them | Gmail, only when the user clicks **Open in Gmail**: the browser opens a compose link carrying the draft (≤ 2,000 characters). Shortlist sends nothing | Only the draft, as above |
 | Applications, events, notifications | Tracker and reminders | Gemini writes follow-ups from the job alone; names are filled in afterwards | Until delete everything; read notifications 60 days |
@@ -46,7 +46,7 @@ The Supabase `anon` and `authenticated` roles have no access to any table (each 
 | EarlyBird jobs (shared, no owner) | Parsed once for everyone they were sent to | Gemini (the post, during someone's run) | 14 days unless in some user's inbox |
 | `processed_events`, `pending_alerts`, `dead_letters` | Applying each Kafka event once; alerts waiting for their job; unreadable events | Nobody | 7 days / 24 hours / 30 days |
 | Auto-prepare rows (`earlybird_auto_prepares`) | At most 3 background runs a day; telling the user once | Nobody | With the run |
-| API keys (Gemini, PDL) | Calling those services | Only the key's own service | Until the key or everything is deleted |
+| API keys (Gemini, PDL, Exa) | Calling those services | Only the key's own service | Until the key or everything is deleted |
 | `security_events` (key added/removed, export, delete everything) | An audit trail of sensitive actions (included in the export) | Nobody | Until delete everything |
 | `llm_usage_daily` | The app's daily budget; own-key usage counted under the user id | Nobody | 90 days |
 | Rate-limit counters | Abuse limits | Nobody | 2 days |
@@ -66,7 +66,7 @@ The nightly clean-up (`web/shortlist/tasks/maintenance.py`) enforces the retenti
 
 ## PDL, Exa and work emails
 
-PDL runs only on the user's own key, only when the user asks (Find people). Its data is used only to show public profile links, and is kept minimally and briefly (30 days unless acted on). Without a PDL key, Shortlist's own Exa key searches public profiles (the company, role, city and college name only).
+PDL runs only on the user's own key, only when the user asks (Find people). Its data is used only to show public profile links, and is kept minimally and briefly (30 days unless acted on). Without a PDL key, Shortlist's own Exa key searches public profiles (the company, role, city and college name only). Once the user's free searches for the day (or Shortlist's budget for the month) are used, the same searches run on the user's own Exa key if they added one; the same data goes to Exa either way.
 
 Work emails come only from public sources, when the user clicks: addresses the company publishes on its site (only the pages its robots.txt allows), and pages that mention its domain. Never GitHub: its Acceptable Use Policies forbid using its information for unsolicited email; LinkedIn's pages are left out too. A person's likely address is worked out on Shortlist's side from the company's pattern, and labelled as such. A person's name leaves Shortlist only when the user presses "Search the web for their email" under them: then their name and the company's domain go to Exa as a search query. Names found next to addresses on public pages are kept with the company's cached addresses (30 days), to tell whose address is whose. Emails found are kept 30 days unless the user applied. Hunter was used until 2026-12-08 on the user's own key; those keys were deleted when it was removed.
 

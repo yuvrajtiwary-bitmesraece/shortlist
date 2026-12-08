@@ -10,10 +10,12 @@ import pytest
 import respx
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
 from shortlist.accounts.models import User
 from shortlist.common import ratelimit
 from shortlist.common.models import RateCounter
+from shortlist.keys import services as keys
 from shortlist.outreach import brief, templates
 from shortlist.outreach.models import OutreachDraft
 from shortlist.profiles.models import EvidenceItem, Profile, ProfileEntry
@@ -331,6 +333,18 @@ def test_answers_have_a_daily_limit(signed_in: Client, user: User) -> None:
         )
         assert not route.called
     assert "drafted answers 10 times today" in response.content.decode()
+    assert "Add your free Gemini key" in response.content.decode()
+
+
+def test_your_own_gemini_key_lifts_the_daily_answers_limit(signed_in: Client, user: User) -> None:
+    user_job, _, _ = _approved(user)
+    for _ in range(ratelimit.APPLICATION_ANSWERS.max_hits):
+        ratelimit.hit(user, ratelimit.APPLICATION_ANSWERS)
+    keys.save(user, "gemini", "gemini-own-key-not-real-1234", credits_left=None, now=timezone.now())
+    with respx.mock(assert_all_called=False):
+        route = respx.post(f"{AI}/v1/answers").respond(json=REPLY)
+        signed_in.post(reverse("job_answers", args=[user_job.job_id]), {"questions": "Why?"})
+        assert route.called
 
 
 def test_a_bad_form_doesnt_reach_the_ai_service(signed_in: Client, user: User) -> None:

@@ -23,7 +23,7 @@ a double click can't spend credits twice.
 import contextlib
 import contextvars
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -37,6 +37,7 @@ from django.utils import timezone
 from shortlist.accounts.models import User
 from shortlist.common import locks, ratelimit
 from shortlist.jobs.models import Job
+from shortlist.keys import own
 from shortlist.keys import services as keys
 from shortlist.keys.models import ApiCredential
 from shortlist.ops import provider_errors
@@ -61,10 +62,18 @@ NOT_LEFT = "Mark them as having left the company first."
 UNNAMED = "Name not shown"  # PDL gave no name
 
 EXA = "exa"
+EXA_OWN = "exa_own"  # a search on the user's own Exa key: not on Shortlist's budget
 EXA_DAILY = (
-    "You've used today's free people searches. More tomorrow; the free LinkedIn links "
-    "below still work."
+    "You've used today's free people searches. Add your own free Exa key to keep going, "
+    "or come back tomorrow; the free LinkedIn links below still work."
 )
+EXA_MONTH = (
+    "Shortlist's free people searches are used up for this month. Add your own free Exa "
+    "key to keep going; the free LinkedIn links below still work."
+)
+EXA_OWN_REFUSED = "Exa didn't accept your key. Add it again to keep going."
+EXA_OWN_USED_UP = "Your Exa key's free credit is used up for this month. It comes back on the 1st."
+EXA_USED_OWN = "This search used your own Exa key."
 EXA_NOTHING = "We found nobody at {company} whose public profile says they work there now."
 EXA_NOTHING_NEW = "We found nobody new at {company}."
 EXA_PARTLY = "Some searches didn't answer, so try Find more people later."
@@ -302,7 +311,7 @@ def find(
     more people") or "replace" (1 person for someone who left). With the user's own PDL
     key (it comes first) a find is `slots` people, as each one costs a credit; with
     Shortlist's Exa key, everyone the searches turn up who works there now."""
-    if usable(credential(user)) or not exa_ready():
+    if usable(credential(user)) or not exa_ready(user):
         return _find_pdl(user, job, slots=slots, kind=kind, fetch=fetch)
     return _find_exa(user, job, slots=slots, kind=kind, search=search or exa.search)
 
@@ -401,15 +410,52 @@ ExaSearch = Callable[..., exa.SearchResult]
 
 
 def source(user: User) -> str:
-    """Who finds people for this user: "pdl" (their own key), "exa" (Shortlist's key)
-    or "" (nobody: the card shows samples and the free links)."""
+    """Who finds people for this user: "pdl" (their own key), "exa" (Shortlist's key,
+    then their own Exa key) or "" (nobody: the card shows samples and the free links)."""
     if usable(credential(user)):
         return str(PROVIDER)
-    return EXA if exa_ready() else ""
+    return EXA if exa_ready(user) else ""
 
 
-def exa_ready() -> bool:
-    return bool(settings.EXA_API_KEY)
+def exa_ready(user: User | None = None) -> bool:
+    """Whether Exa can search: Shortlist has a key, or the user saved their own."""
+    if settings.EXA_API_KEY:
+        return True
+    return user is not None and own.has_own(user, ApiCredential.Provider.EXA)
+
+
+def exa_turn(user: User, limit: ratelimit.Limit, now: datetime) -> own.Turn:
+    """Shortlist's Exa key while the user's free share of `limit` and the monthly budget
+    last, then the user's own key (delta 2026-12-08)."""
+    return own.turn(
+        user,
+        ApiCredential.Provider.EXA,
+        limit,
+        shortlist_key=settings.EXA_API_KEY,
+        budget_left=exa_budget_left(now),
+        now=now,
+    )
+
+
+def exa_trouble(paid: own.Turn, kinds: Sequence[str], now: datetime) -> str:
+    """After Exa refused a search: on the user's own key, what to tell them (and the key
+    is set aside); on Shortlist's, it's recorded for the admins and "" is returned."""
+    if not paid.own or paid.credential is None:
+        for kind in kinds:
+            provider_errors.record(EXA, kind)
+        return ""
+    if exa.INVALID in kinds:
+        own.refused(paid.credential)
+        return EXA_OWN_REFUSED
+    if exa.OUT_OF_CREDITS in kinds:
+        own.used_up(paid.credential, now)
+        return EXA_OWN_USED_UP
+    return ""
+
+
+def exa_ledger(paid: own.Turn) -> str:
+    """The ledger row's provider: only Shortlist's own searches count against its budget."""
+    return EXA_OWN if paid.own else EXA
 
 
 def exa_left_today(user: User, now: datetime | None = None) -> int | None:
@@ -418,7 +464,8 @@ def exa_left_today(user: User, now: datetime | None = None) -> int | None:
 
 
 def exa_spent_micros(now: datetime) -> int:
-    """What Shortlist's Exa key has spent this calendar month (UTC), in $0.000001."""
+    """What Shortlist's Exa key has spent this calendar month (UTC), in $0.000001. Searches
+    on users' own keys are recorded as EXA_OWN, so they don't count."""
     month = now.astimezone(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     total = ReferrerSearch.objects.filter(provider=EXA, created_at__gte=month).aggregate(
         total=Sum("cost_usd_micros")
@@ -470,11 +517,10 @@ def _ask_cost(ask: Ask, answer: exa.SearchResult, size: int) -> float:
 
 
 def _run_asks(
-    asks: list[Ask], size: int, search: ExaSearch
+    asks: list[Ask], size: int, search: ExaSearch, key: str
 ) -> list[tuple[Ask, exa.SearchResult | exa.ExaError]]:
     """Every search at once (Exa allows 10 a second on the free plan). The threads only
     call Exa; anything touching the database happens back here."""
-    key = settings.EXA_API_KEY
 
     def one(ask: Ask) -> exa.SearchResult | exa.ExaError:
         try:
@@ -525,13 +571,12 @@ def _find_exa(user: User, job: Job, *, slots: int, kind: str, search: ExaSearch)
         return Result(error=NO_COMPANY)
     if not ratelimit.hit(user, ratelimit.REFERRER_SEARCHES, now):
         return Result(error=TOO_MANY)
-    if not exa_budget_left(now):
-        return Result(error=exa.MESSAGES[exa.OUT_OF_CREDITS])
-    if not ratelimit.hit(user, ratelimit.EXA_PEOPLE, now):
-        return Result(error=EXA_DAILY)
+    paid = exa_turn(user, ratelimit.EXA_PEOPLE, now)
+    if not paid.key:
+        return Result(error=EXA_DAILY if paid.why == own.DAILY else EXA_MONTH)
     with transaction.atomic():
         if not locks.try_xact_lock("referrers", user.pk, job.pk):
-            ratelimit.refund(user, ratelimit.EXA_PEOPLE, now)
+            own.give_back(user, ratelimit.EXA_PEOPLE, paid, now)
             return Result(error=ALREADY_RUNNING)
         profile = get_profile(user)
         role, city = job_role(job), job_city(job)
@@ -544,13 +589,12 @@ def _find_exa(user: User, job: Job, *, slots: int, kind: str, search: ExaSearch)
         again = bool(seen_ids)
         size = 20 if again else 10  # "Find more people" looks further down the results
         asks = exa_asks(company, profile.college_name.strip()[:200], role, city)
-        answers = _run_asks(asks, size, search)
+        answers = _run_asks(asks, size, search, paid.key)
         errors = [a for _, a in answers if isinstance(a, exa.ExaError)]
-        for error in errors:
-            provider_errors.record(EXA, error.kind)
+        trouble = exa_trouble(paid, [e.kind for e in errors], now)
         if len(errors) == len(answers):
-            ratelimit.refund(user, ratelimit.EXA_PEOPLE, now)
-            return Result(error=errors[0].message)
+            own.give_back(user, ratelimit.EXA_PEOPLE, paid, now)
+            return Result(error=trouble or errors[0].message)
 
         target = people.Company.of(company, job.company_domain)
         college = people.College.of(profile.college_name, profile.college_canonical)
@@ -588,7 +632,7 @@ def _find_exa(user: User, job: Job, *, slots: int, kind: str, search: ExaSearch)
                 "steps": steps,
                 "stopped": "error" if errors else "",
             },
-            provider=EXA,
+            provider=exa_ledger(paid),
             cost_usd_micros=round(cost * 1_000_000),
         )
         mine = _my_companies(user)
@@ -626,9 +670,12 @@ def _find_exa(user: User, job: Job, *, slots: int, kind: str, search: ExaSearch)
         for n, row in enumerate(rows):
             row.rank = n
         ReferrerCandidate.objects.bulk_create(rows)
-    message = _exa_summary(len(rows), limit, company, exa_left_today(user, now), again=again)
+    left = None if paid.own else exa_left_today(user, now)
+    message = _exa_summary(len(rows), limit, company, left, again=again)
+    if paid.own:
+        message += f" {EXA_USED_OWN}"
     if errors:
-        message += f" {EXA_PARTLY}"
+        message += f" {trouble or EXA_PARTLY}"
     return Result(message=message, new=rows)
 
 

@@ -13,6 +13,8 @@ from typing import Any
 from django.db import transaction
 
 from shortlist.common import outside, ratelimit
+from shortlist.keys import own
+from shortlist.keys.models import ApiCredential
 from shortlist.runs import ai_client
 from shortlist.runs.models import FitReport
 
@@ -24,7 +26,10 @@ from .text import MIN_JOB_CHARS, NO_JOB_TEXT, clip, page_to_text, tidy
 PASTE_ONLY_SITES = {"linkedin.com": "LinkedIn", "lnkd.in": "LinkedIn", "naukri.com": "Naukri"}
 PASTE_ONLY = "{site} doesn't let other sites read its job posts. Open the post, copy the job text and paste it here."  # noqa: E501
 TOO_MANY_ADDS = "That's a lot of jobs in a minute. Wait a moment and try again."
-TOO_MANY_PARSES = "You've reached today's limit of 10 new jobs. Try again tomorrow."
+TOO_MANY_PARSES = (
+    "You've read today's 10 free new jobs. Add your free Gemini key to keep going, or try "
+    "again tomorrow."
+)
 _PAGE_TYPES = ("text/html", "application/xhtml+xml", "text/plain")
 
 
@@ -117,11 +122,12 @@ def _stored_details(user: Any, job: Job) -> JobDetails:
 
 
 def load_details(user: Any, job: Job) -> JobDetails:
-    """Parsed job + this user's deal-breakers. A new parse counts against 10 a day; one
-    that fails is given back, so "Try again" during an outage doesn't use up the day."""
+    """Parsed job + this user's deal-breakers. A new parse counts against 10 a day, unless
+    the user's own Gemini key pays for it (delta 2026-12-08); one that fails is given
+    back, so "Try again" during an outage doesn't use up the day."""
     if outside.blocked():
         return _stored_details(user, job)
-    counted = job.parsed is None
+    counted = job.parsed is None and not own.has_own(user, ApiCredential.Provider.GEMINI)
     now = datetime.now(UTC)
     if counted and not ratelimit.hit(user, ratelimit.JOB_PARSES, now):
         raise JobInputError(TOO_MANY_PARSES)

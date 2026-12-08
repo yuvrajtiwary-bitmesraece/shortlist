@@ -11,6 +11,7 @@ from typing import Any, cast
 from urllib.parse import urlencode
 from uuid import UUID
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, render
@@ -23,6 +24,7 @@ from shortlist.common import ratelimit
 from shortlist.emails import cards as email_cards
 from shortlist.emails import services as emails
 from shortlist.jobs.models import Job, UserJob
+from shortlist.keys import own
 from shortlist.keys.models import ApiCredential
 from shortlist.outreach import personal
 from shortlist.outreach.models import OutreachDraft
@@ -89,31 +91,48 @@ def _candidate(request: HttpRequest, job: Job, candidate_id: UUID) -> ReferrerCa
     return get_object_or_404(ReferrerCandidate, pk=candidate_id, user=_user(request), job=job)
 
 
-def key_url(job: Job) -> str:
+def key_url(job: Job, provider: str = "pdl") -> str:
     back = reverse("job_detail", args=[job.id]) + "#referrers"
-    return f"{reverse('key_page', args=['pdl'])}?{urlencode({'next': back})}"
+    return f"{reverse('key_page', args=[provider])}?{urlencode({'next': back})}"
 
 
 def _costs(user: User, source: str, left: int | None, company: str) -> dict[str, Any]:
     """What a search costs, as the card says it, for whoever runs the searches."""
     company = company or "this company"
     if source == services.EXA:
-        today = services.exa_left_today(user)
+        now = timezone.now()
+        today = services.exa_left_today(user, now)
         daily = ratelimit.EXA_PEOPLE.max_hits
-        free = "1 of your free searches today" if today is not None else "a free search"
+        month = bool(settings.EXA_API_KEY) and services.exa_budget_left(now)
+        free_now = month and (today is None or today > 0)
+        mine = own.has_own(user, ApiCredential.Provider.EXA)
+        if free_now:
+            free = "1 of your free searches today" if today is not None else "a free search"
+            cost_line = (
+                "Free." if today is None else f"Free: {today} of {daily} searches left today."
+            )
+            refresh_line = "Free" if today is None else f"Free · {today} left today"
+        else:
+            free = "your own Exa key" if mine else "a search"
+            used = (
+                f"You've used today's {daily} free searches"
+                if month
+                else "Shortlist's free searches are used up for this month"
+            )
+            cost_line = f"{used}, so searches now use your own Exa key." if mine else f"{used}."
+            refresh_line = "Uses your Exa key" if mine else "No free searches left"
         return {
             "intro": f"The best {services.SHOWN} people Shortlist can find at {company}, "
             f"{services.PAGE_SIZE} a page, grouped by why they could help, each with a note "
             "to send.",
-            "can_find": today is None or today > 0,
-            "cost_line": "Free."
-            if today is None
-            else f"Free: {today} of {daily} searches left today.",
-            "refresh_line": "Free" if today is None else f"Free · {today} left today",
+            "can_find": free_now or mine,
+            "cost_line": cost_line,
+            "refresh_line": refresh_line,
             "refresh_confirm": f"Look further for more people at {company}? This uses "
             f"{free}. Everyone already on the list stays.",
             "replace_label": "Replace",
             "replace_confirm": f"Find someone else at {company}? This uses {free}.",
+            "exa_needs_key": not free_now and not mine,
         }
     return {
         "intro": f"Up to {q.SLOTS} people at a time at {company}, with why each one is a "
@@ -208,6 +227,7 @@ def card_context(
         "samples": samples.PEOPLE if not source else (),
         "sample_company": samples.COMPANY,
         "key_url": key_url(job),
+        "exa_key_url": key_url(job, "exa"),
         "message": message,
         "error": error,
         "linkedin_note_limit": LINKEDIN_NOTE_LIMIT,

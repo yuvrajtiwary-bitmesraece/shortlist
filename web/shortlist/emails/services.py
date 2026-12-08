@@ -26,14 +26,13 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
 from shortlist.accounts.models import User
 from shortlist.common import locks, ratelimit
 from shortlist.jobs.models import Job
-from shortlist.ops import provider_errors
+from shortlist.keys import own
 from shortlist.referrers import exa
 from shortlist.referrers import services as referrers
 from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
@@ -61,14 +60,23 @@ NOTHING = (
 IN_POST = "In the job post"
 ALREADY_RUNNING = "A lookup for this job is already running. Give it a few seconds."
 TOO_MANY = "That's a lot of lookups in one minute. Try again in a minute."
-DAILY = "You've used today's free email lookups. More tomorrow."
+DAILY = (
+    "You've used today's free email lookups. Add your own free Exa key to keep going, or "
+    "come back tomorrow."
+)
 # A web search for one person's address
 NOT_ON_CARD = "That person isn't on the card any more."
 LOOK_FIRST = "Press “Find their work emails” first: it looks at the company's public addresses."
 HAS_ONE = "{first} already has an address."
 SEARCHED = "We already searched the web for {first}'s address at {domain}."
-NO_BUDGET = "Shortlist's free web searches are used up for this month. They come back on the 1st."
-PEOPLE_DAILY = "You've used today's free web searches for addresses. More tomorrow."
+NO_BUDGET = (
+    "Shortlist's free web searches are used up for this month. Add your own free Exa key "
+    "to keep going; Shortlist's come back on the 1st."
+)
+PEOPLE_DAILY = (
+    "You've used today's free web searches for addresses. Add your own free Exa key to "
+    "keep going, or come back tomorrow."
+)
 WEB_FAILED = "The web search didn't answer. Try again in a minute."
 PERSON_FOUND = "Found {first}'s address, published on {where}."
 PERSON_LIKELY = (
@@ -223,10 +231,13 @@ def _record(
     cost: float,
     counts: dict[str, int],
     candidate: ReferrerCandidate | None = None,
+    *,
+    paid: own.Turn,
 ) -> None:
     """What Exa's part cost: it goes on the same ledger as people searches, so one
-    monthly budget covers both. A search for one person also says who, so the card
-    doesn't offer it twice."""
+    monthly budget covers both (a search on the user's own key is recorded, but not
+    against it). A search for one person also says who, so the card doesn't offer it
+    twice."""
     steps: dict[str, Any] = {"kind": LOOKED, "counts": counts}
     if candidate is not None:
         steps = {"kind": LOOKED_FOR, "candidate": str(candidate.id), "counts": counts}
@@ -235,7 +246,7 @@ def _record(
         job=job,
         company_domain=domain[:200],
         steps=steps,
-        provider=referrers.EXA,
+        provider=referrers.exa_ledger(paid),
         cost_usd_micros=round(cost * 1_000_000),
     )
 
@@ -262,24 +273,25 @@ def _domain(job: Job, company: str, exa_key: str) -> tuple[str, float, str]:
     return domain, cost, ""
 
 
-def _look(job: Job, company: str, now: datetime, exa_key: str) -> tuple[CompanyMail | None, float]:
+def _look(
+    job: Job, company: str, now: datetime, paid: own.Turn
+) -> tuple[CompanyMail | None, float, str]:
     """What the public sources say about the job's company, fresh or from the last 7
-    days, and what asking cost now. Outside services are called in threads; the
-    database is only touched here."""
-    domain, cost, exa_error = _domain(job, company, exa_key)
-    if exa_error:
-        provider_errors.record(referrers.EXA, exa_error)
+    days, what asking cost now, and what to tell the user if their own Exa key failed.
+    Outside services are called in threads; the database is only touched here."""
+    domain, cost, exa_error = _domain(job, company, paid.key)
+    trouble = referrers.exa_trouble(paid, [exa_error], now) if exa_error else ""
     if not domain:
-        return None, cost
+        return None, cost, trouble
     if not job.company_domain:
         job.company_domain = domain[:200]
         Job.objects.filter(pk=job.pk).update(company_domain=job.company_domain)
     known = CompanyMail.objects.filter(domain=domain).first()
     if fresh(known, now):
-        return known, cost
-    found = finder.discover(domain, company, exa_key=exa_key)
+        return known, cost, trouble
+    found = finder.discover(domain, company, exa_key="" if trouble else paid.key)
     if found.exa_error:
-        provider_errors.record(referrers.EXA, found.exa_error)
+        trouble = referrers.exa_trouble(paid, [found.exa_error], now) or trouble
     mail, _ = CompanyMail.objects.update_or_create(
         domain=domain,
         defaults={
@@ -290,7 +302,7 @@ def _look(job: Job, company: str, now: datetime, exa_key: str) -> tuple[CompanyM
             "checked_at": now,
         },
     )
-    return mail, cost + found.cost_usd
+    return mail, cost + found.cost_usd, trouble
 
 
 def _save(
@@ -423,34 +435,36 @@ def find(user: User, job: Job, now: datetime | None = None) -> Result:
         return Result(error=NO_COMPANY)
     if not ratelimit.hit(user, ratelimit.EMAIL_LOOKUPS, when):
         return Result(error=TOO_MANY)
-    if not ratelimit.hit(user, ratelimit.EMAIL_SEARCHES, when):
+    # Shortlist's Exa key while today's free lookups and the month's budget last, then
+    # the user's own; with neither (budget used up), the lookup goes on without Exa.
+    paid = referrers.exa_turn(user, ratelimit.EMAIL_SEARCHES, when)
+    if not paid.key and paid.why == own.DAILY:
         return Result(error=DAILY)
-    exa_key = settings.EXA_API_KEY if referrers.exa_budget_left(when) else ""
     with transaction.atomic():
         if not locks.try_xact_lock("emails", user.pk, job.pk):
-            ratelimit.refund(user, ratelimit.EMAIL_SEARCHES, when)
+            own.give_back(user, ratelimit.EMAIL_SEARCHES, paid, when)
             return Result(error=ALREADY_RUNNING)
-        mail, cost = _look(job, company, when, exa_key)
+        mail, cost, trouble = _look(job, company, when, paid)
         if cost:
-            _record(user, job, mail.domain if mail else "", cost, mail.counts if mail else {})
+            domain, counts = (mail.domain, mail.counts) if mail else ("", {})
+            _record(user, job, domain, cost, counts, paid=paid)
         if mail is None:
-            return Result(error=NO_DOMAIN.format(company=company))
+            return Result(error=trouble or NO_DOMAIN.format(company=company))
         given = _give(user, job, mail)
-    return Result(message=summary(mail, given), contacts=hr(user, job))
+    text = summary(mail, given)
+    if paid.own and cost:
+        text += f" {referrers.EXA_USED_OWN}"
+    return Result(message=text, error=trouble, contacts=hr(user, job))
 
 
 # --- One person ---
 
 
-def can_search_person(mail: CompanyMail | None, now: datetime | None = None) -> bool:
+def can_search_person(user: User, mail: CompanyMail | None) -> bool:
     """Whether "Search the web for their email" makes sense: the company's addresses
-    were looked at, it takes email, and Shortlist's Exa budget has room."""
-    return (
-        mail is not None
-        and mail.mx is not False
-        and bool(settings.EXA_API_KEY)
-        and referrers.exa_budget_left(now or timezone.now())
-    )
+    were looked at, it takes email, and there's an Exa key to search with (Shortlist's,
+    or the user's own)."""
+    return mail is not None and mail.mx is not False and referrers.exa_ready(user)
 
 
 def _merge(mail: CompanyMail, seen: Sequence[finder.Seen]) -> None:
@@ -481,23 +495,23 @@ def find_person(user: User, job: Job, candidate_id: UUID, now: datetime | None =
         return Result(message=HAS_ONE.format(first=first))
     if person.id in searched_for(user, job):
         return Result(message=SEARCHED.format(first=first, domain=mail.domain))
-    if not can_search_person(mail, when):
-        return Result(error=NO_BUDGET)
     if not ratelimit.hit(user, ratelimit.EMAIL_LOOKUPS, when):
         return Result(error=TOO_MANY)
-    if not ratelimit.hit(user, ratelimit.EMAIL_PEOPLE, when):
-        return Result(error=PEOPLE_DAILY)
+    paid = referrers.exa_turn(user, ratelimit.EMAIL_PEOPLE, when)
+    if not paid.key:
+        own.give_back(user, ratelimit.EMAIL_PEOPLE, paid, when)
+        return Result(error=PEOPLE_DAILY if paid.why == own.DAILY else NO_BUDGET)
     with transaction.atomic():
         if not locks.try_xact_lock("emails", user.pk, job.pk):
-            ratelimit.refund(user, ratelimit.EMAIL_PEOPLE, when)
+            own.give_back(user, ratelimit.EMAIL_PEOPLE, paid, when)
             return Result(error=ALREADY_RUNNING)
         try:
-            seen, cost = finder.person(settings.EXA_API_KEY, person.full_name, mail.domain)
+            seen, cost = finder.person(paid.key, person.full_name, mail.domain)
         except exa.ExaError as exc:
-            provider_errors.record(referrers.EXA, exc.kind)
-            ratelimit.refund(user, ratelimit.EMAIL_PEOPLE, when)
-            return Result(error=WEB_FAILED)
-        _record(user, job, mail.domain, cost, {"person": len(seen)}, candidate=person)
+            own.give_back(user, ratelimit.EMAIL_PEOPLE, paid, when)
+            return Result(error=referrers.exa_trouble(paid, [exc.kind], when) or WEB_FAILED)
+        counts = {"person": len(seen)}
+        _record(user, job, mail.domain, cost, counts, candidate=person, paid=paid)
         before = len(for_people(user, job, [c.id for c in people]))
         _merge(mail, seen)
         _give(user, job, mail)

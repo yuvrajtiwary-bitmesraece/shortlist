@@ -4,6 +4,7 @@ everyone who works at the company now. Exa is mocked with respx; every person he
 made up. Needs Postgres (CI)."""
 
 import json
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -11,10 +12,13 @@ import pytest
 import respx
 from django.test import Client
 from django.utils import timezone
+from django.utils.html import escape
 
 from shortlist.accounts.models import User
 from shortlist.common import ratelimit
 from shortlist.jobs.models import Job
+from shortlist.keys import services as keys
+from shortlist.keys.models import ApiCredential
 from shortlist.profiles.models import Profile, ProfileEntry
 from shortlist.profiles.services import get_profile
 from shortlist.referrers import exa, services
@@ -93,14 +97,15 @@ DEEPER = [person(12, "Neel Newhire", "Backend Engineer", start="2026-06")]
 class FakeExa:
     """Answers each search by what it asks for, like Exa would, and records them."""
 
-    def __init__(self, *, fail: int | None = None) -> None:
+    def __init__(self, *, fail: int | None = None, key: str = KEY) -> None:
         self.bodies: list[dict[str, Any]] = []
         self.fail = fail
+        self.key = key
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         self.bodies.append(body)
-        assert request.headers["x-api-key"] == KEY
+        assert request.headers["x-api-key"] == self.key
         if self.fail:
             return httpx.Response(self.fail, json={"error": "nope"})
         query = body["query"]
@@ -385,3 +390,89 @@ def test_a_person_being_worked_with_stays_even_past_20(signed_in: Client, user: 
     ReferrerCandidate.objects.filter(pk=late.pk).update(status="request_sent")
     shown = services.shortlist(user, job).shown
     assert late.id in {c.id for c in shown} and len(shown) == 21
+
+
+# --- The user's own Exa key, once the free searches are used (delta 2026-12-08) ---
+
+OWN_KEY = "exa-own-key-not-real-9876"
+
+
+def own_key(user: User) -> None:
+    keys.save(user, "exa", OWN_KEY, credits_left=None, now=timezone.now())
+
+
+def test_after_the_free_searches_your_own_exa_key_keeps_going(
+    signed_in: Client, user: User
+) -> None:
+    job = job_for(user)
+    for _ in range(5):
+        ratelimit.hit(user, ratelimit.EXA_PEOPLE)
+    page = signed_in.get(f"/jobs/{job.id}").content.decode()
+    assert "Add your free Exa key (2 minutes)" in page and "/keys/exa?next=" in page
+    own_key(user)
+    page = signed_in.get(f"/jobs/{job.id}").content.decode()
+    assert "Add your free Exa key" not in page
+    assert "so searches now use your own Exa key." in page
+    fake = FakeExa(key=OWN_KEY)  # it checks every search carries the user's key
+    page = find(signed_in, job, fake)
+    assert fake.bodies and "This search used your own Exa key." in page
+    search = ReferrerSearch.objects.get(user=user, job=job)
+    assert search.provider == services.EXA_OWN
+    assert services.exa_spent_micros(timezone.now()) == 0  # not on Shortlist's budget
+
+
+def test_shortlists_free_searches_come_first(signed_in: Client, user: User) -> None:
+    own_key(user)
+    job = job_for(user)
+    fake = FakeExa()  # Shortlist's key
+    page = find(signed_in, job, fake)
+    assert fake.bodies and "This search used your own Exa key." not in page
+    assert services.exa_left_today(user) == 4
+    assert ReferrerSearch.objects.get(user=user, job=job).provider == services.EXA
+
+
+def test_when_shortlists_budget_is_used_your_own_key_still_works(
+    signed_in: Client, user: User
+) -> None:
+    job = job_for(user)
+    ReferrerSearch.objects.create(
+        user=user, job=job, company_domain="", provider="exa", cost_usd_micros=9_000_000
+    )
+    own_key(user)
+    fake = FakeExa(key=OWN_KEY)
+    page = find(signed_in, job, fake)
+    assert fake.bodies and "This search used your own Exa key." in page
+    assert services.exa_left_today(user) == 5  # the free share wasn't touched
+
+
+def test_an_own_key_exa_refuses_is_set_aside(signed_in: Client, user: User) -> None:
+    job = job_for(user)
+    for _ in range(5):
+        ratelimit.hit(user, ratelimit.EXA_PEOPLE)
+    own_key(user)
+    page = find(signed_in, job, FakeExa(key=OWN_KEY, fail=401))
+    assert escape(services.EXA_OWN_REFUSED) in page
+    assert ApiCredential.objects.get(user=user, provider="exa").status == "invalid"
+    assert "Add your free Exa key (2 minutes)" in signed_in.get(f"/jobs/{job.id}").content.decode()
+
+
+def test_an_own_key_out_of_credit_waits_for_the_1st(signed_in: Client, user: User) -> None:
+    job = job_for(user)
+    for _ in range(5):
+        ratelimit.hit(user, ratelimit.EXA_PEOPLE)
+    own_key(user)
+    page = find(signed_in, job, FakeExa(key=OWN_KEY, fail=402))
+    assert escape(services.EXA_OWN_USED_UP) in page
+    credential = ApiCredential.objects.get(user=user, provider="exa")
+    assert credential.status == "quota_exhausted"
+    fake = FakeExa(key=OWN_KEY)
+    find(signed_in, job, fake)
+    assert not fake.bodies  # set aside for the rest of the month
+    # Next month, it's tried again.
+    ApiCredential.objects.filter(pk=credential.pk).update(
+        credits_checked_at=timezone.now() - timedelta(days=40)
+    )
+    find(signed_in, job, fake)
+    assert fake.bodies
+    credential.refresh_from_db()
+    assert credential.status == "ok"
