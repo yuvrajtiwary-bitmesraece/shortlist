@@ -21,6 +21,7 @@ from django.views.decorators.http import require_GET, require_POST
 from shortlist.accounts.models import User
 from shortlist.jobs.models import UserJob
 from shortlist.profiles.models import EvidenceItem
+from shortlist.profiles.services import owner_contact
 from shortlist.runs.models import Run, RunEvent
 
 from . import review as review_view
@@ -87,6 +88,7 @@ def review(request: HttpRequest, run_id: UUID) -> HttpResponse:
         "reworded": review_view.reworded(sections),
         "skills": content.get("skills") or [],
         "warnings": warnings,
+        "contact": owner_contact(_user(request)),
     }
     return render(request, "resumes/_review.html", context)
 

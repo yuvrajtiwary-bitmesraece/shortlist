@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block head_title %}Notifications · Shortlist{% endblock head_title %}
 {% block content %}
-<h1 class="text-2xl font-semibold text-white">Notifications</h1>
+<p class="eyebrow">Your reminders</p>
+<h1 class="mt-2 text-3xl font-semibold">Notifications</h1>
 {% if items %}
   <ul class="mt-6 space-y-2">
     {% for n in items %}
@@ -17,9 +18,10 @@
     {% endfor %}
   </ul>
 {% else %}
-  <section class="card mt-6 text-center">
-    <p class="font-medium text-white">Nothing yet</p>
-    <p class="mt-1 text-sm text-ink-400">Reminders to check for replies and "follow-up ready" notes show up here.</p>
+  <section class="card empty">
+    <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>
+    <p class="mt-5 text-lg font-semibold text-white">Nothing yet</p>
+    <p class="mx-auto mt-2 max-w-sm text-sm text-ink-400">Reminders to check for replies and "follow-up ready" notes show up here.</p>
   </section>
 {% endif %}
 {% endblock content %}

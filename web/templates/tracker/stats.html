@@ -2,10 +2,19 @@
 {% block head_title %}Stats · Shortlist{% endblock head_title %}
 {% block content %}
 {% with s=stats %}
-<h1 class="text-2xl font-semibold text-white">What gets you callbacks</h1>
-<p class="mt-1 text-ink-400">A callback is a reply, an interview or an offer. An application counts under every channel it used.</p>
+<p class="eyebrow">Your stats</p>
+<h1 class="mt-2 text-3xl font-semibold">What gets you callbacks</h1>
+<p class="mt-2 max-w-2xl text-sm text-ink-400">A callback is a reply, an interview or an offer. An application counts under every channel it used.</p>
 
-<div class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+{% if not s.total.applications %}
+  <section class="card empty">
+    <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></span>
+    <p class="mt-5 text-lg font-semibold text-white">Nothing to count yet</p>
+    <p class="mx-auto mt-2 max-w-sm text-sm text-ink-400">Press <span class="font-medium text-ink-200">I applied</span> on a job, and you&rsquo;ll see what brings you replies: applying on their site, asking for a referral or emailing someone.</p>
+    <a href="{% url 'jobs' %}" class="btn btn-primary mt-6">Go to your jobs</a>
+  </section>
+{% else %}
+<div class="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
   <div class="stat"><p class="text-sm text-ink-400">Applications</p><p class="stat-value">{{ s.total.applications }}</p></div>
   <div class="stat"><p class="text-sm text-ink-400">Callbacks</p><p class="stat-value">{{ s.total.callbacks }}</p></div>
   <div class="stat"><p class="text-sm text-ink-400">Callback rate</p><p class="stat-value">{% if s.total.percent is not None %}{{ s.total.percent }}%{% else %}—{% endif %}</p></div>
@@ -14,7 +23,6 @@
 
 <section class="card mt-6" aria-labelledby="channels-heading">
   <h2 id="channels-heading" class="heading">By channel</h2>
-  {% if s.total.applications %}
     <table class="mt-4 w-full text-sm">
       <thead class="text-left text-ink-400">
         <tr><th scope="col" class="pb-2 font-medium">Channel</th><th scope="col" class="pb-2 text-right font-medium">Applications</th><th scope="col" class="pb-2 text-right font-medium">Callbacks</th><th scope="col" class="w-2/5 pb-2 pl-4 font-medium">Rate</th></tr>
@@ -39,9 +47,7 @@
         {% endfor %}
       </tbody>
     </table>
-  {% else %}
-    <p class="mt-2 text-sm text-ink-400">Nothing to count yet. Press “I applied” on a job and the numbers start here.</p>
-  {% endif %}
 </section>
+{% endif %}
 {% endwith %}
 {% endblock content %}

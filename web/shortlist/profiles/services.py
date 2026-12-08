@@ -73,6 +73,18 @@ def contact_for(profile: Profile, upload: ResumeUpload | None) -> ContactDetails
     )
 
 
+def owner_contact(user: User) -> ContactDetails:
+    """The user's own hidden values, from their latest confirmed resume, to put back in
+    text shown to them (evidence is stored masked; this never goes to the AI)."""
+    upload = (
+        ResumeUpload.objects.filter(user=user, confirmed_at__isnull=False)
+        .only("url_map")
+        .order_by("-confirmed_at")
+        .first()
+    )
+    return contact_for(get_profile(user), upload)
+
+
 def _save_contact(profile: Profile, found: ContactDetails, github_username: str) -> None:
     """A new resume is the latest truth: overwrite what it states, keep the rest."""
     if found.name:

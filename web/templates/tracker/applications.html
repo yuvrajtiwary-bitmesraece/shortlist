@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% block head_title %}Applications · Shortlist{% endblock head_title %}
 {% block content %}
-<div class="flex flex-wrap items-end justify-between gap-3">
+<div class="flex flex-wrap items-end justify-between gap-4">
   <div>
-    <h1 class="text-2xl font-semibold text-white">Applications</h1>
-    <p class="mt-1 text-ink-400">Everything you applied for, and what happens next.</p>
+    <p class="eyebrow">Your tracker</p>
+    <h1 class="mt-2 text-3xl font-semibold">Applications</h1>
+    <p class="mt-2 text-sm text-ink-400">Everything you applied for, and what happens next.</p>
   </div>
   <a href="{% url 'stats' %}" class="btn btn-secondary">See what works →</a>
 </div>
@@ -29,10 +30,11 @@
     {% endfor %}
   </ul>
 {% else %}
-  <section class="card mt-6 text-center">
-    <p class="text-lg font-medium text-white">No applications yet</p>
+  <section class="card empty">
+    <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7Z"/></svg></span>
+    <p class="mt-5 text-lg font-semibold text-white">No applications yet</p>
     <p class="mx-auto mt-2 max-w-md text-sm text-ink-400">When you apply for a job, press <span class="font-medium text-ink-200">I applied</span> on its page. Shortlist then asks whether they replied and has your follow-ups ready on time.</p>
-    <a href="{% url 'jobs' %}" class="btn btn-primary mt-4">Go to your jobs</a>
+    <a href="{% url 'jobs' %}" class="btn btn-primary mt-6">Go to your jobs</a>
   </section>
 {% endif %}
 {% endblock content %}

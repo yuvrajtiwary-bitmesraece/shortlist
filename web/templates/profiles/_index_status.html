@@ -5,8 +5,8 @@
     <span class="text-amber-300">{{ error }} Your evidence still works for keyword search.</span>
     <button type="button" class="link ml-2" hx-post="{% url 'onboarding_index' %}" hx-target="#index-status" hx-swap="outerHTML">Try again</button>
   {% elif pending %}
-    <span class="inline-flex items-center gap-2 text-ink-400"><span class="spinner" aria-hidden="true"></span> Indexing {{ pending }} item{{ pending|pluralize }} for search…</span>
+    <span class="pill pill-iris"><span class="sift" aria-hidden="true"><i></i><i></i><i></i></span> Indexing {{ pending }} item{{ pending|pluralize }} for search…</span>
   {% else %}
-    <span class="text-emerald-300">✓ Search index ready.</span>
+    <span class="pill pill-proven"><span class="dot" aria-hidden="true"></span> Search index ready</span>
   {% endif %}
 </div>

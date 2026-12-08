@@ -70,7 +70,9 @@ One dark theme, "Iris", lives in `web/tailwind/input.css`: ink (near-black with 
 
 A run shows as a timeline of seven stages (read the job, match your evidence, check for deal-breakers, tailor your resume, your review, make the PDF, write your messages), each pending, working, done, waiting for you, stopped or skipped, with one plain line under it. `static/js/run.js` draws it from the run's events alone, so the live stream, the polling fallback and a reload look the same; every event, word for word, stays in a fold below it. A finished run folds its stages behind "Show the steps".
 
-Smoothness rules: no backdrop blur on cards or large areas (it repaints on every scroll frame); looping motion only moves transform and opacity; the background glow and grain are one fixed layer painted once; pages cross-fade where the browser supports cross-document view transitions; and with reduced motion nothing loops or slides.
+Long pages fold: **Evidence** lists each entry (a job, a project, Skills) as one row with its line count, and opens to its lines; Settings keeps the five message templates behind one fold; an empty page shows one icon, one line and the next step instead of zeros. Evidence is stored masked, so on the owner's pages a `[URL_n]` goes back in as a small link named by its site ("codechef.com ↗"), and the other tokens as their values; the model still only ever sees the tokens.
+
+Smoothness rules: no backdrop blur on cards or large areas (it repaints on every scroll frame; the header's short strip is the one exception); looping motion only moves transform and opacity; the background glow and grain are one fixed layer painted once; pages cross-fade where the browser supports cross-document view transitions; and with reduced motion nothing loops or slides.
 
 ## How an application is tracked
 

@@ -3,20 +3,28 @@
 {% block head_title %}Settings · Shortlist{% endblock head_title %}
 {% block extra_head %}<script src="{% static 'js/outreach.js' %}" defer></script>{% endblock extra_head %}
 {% block content %}
-<h1 class="text-2xl font-semibold">Settings</h1>
+<p class="eyebrow">Your account</p>
+<h1 class="mt-2 text-3xl font-semibold">Settings</h1>
 
-<section class="card mt-6" aria-labelledby="keys-heading">
+<section class="card mt-8" aria-labelledby="keys-heading">
   <h2 id="keys-heading" class="text-lg font-semibold">Your keys</h2>
-  <p class="mt-1 text-sm text-ink-400">Free keys for the services Shortlist uses for you. They're stored encrypted, and we only ever show their last 4 characters.</p>
-  <ul class="mt-3 divide-y divide-ink-800">
+  <p class="mt-1 text-sm text-ink-400">Free keys for the services Shortlist uses for you. Stored encrypted; we only ever show the last 4 characters.</p>
+  <ul class="mt-4 divide-y divide-white/[0.06]">
     {% for item in keys %}
-      <li class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-        <span><span class="font-medium">{{ item.guide.name }}</span>:
-          {% if not item.credential %}not added
-          {% elif item.credential.status == "ok" %}✓ connected, key ending <span class="font-mono">{{ item.credential.last4 }}</span>
-          {% elif item.credential.status == "invalid" %}stopped working, add it again
-          {% else %}credits used up this month{% endif %}</span>
-        <a href="{% url 'key_page' item.guide.provider %}" class="link">{% if item.credential %}Manage{% else %}Add your free key{% endif %}</a>
+      <li class="flex flex-wrap items-center justify-between gap-3 py-3">
+        <span class="min-w-0">
+          <span class="block text-sm font-medium text-white">{{ item.guide.name }}</span>
+          {% if not item.credential %}
+            <span class="mt-0.5 flex items-center gap-1.5 text-xs text-ink-400"><span class="dot text-ink-600" aria-hidden="true"></span>Not added</span>
+          {% elif item.credential.status == "ok" %}
+            <span class="mt-0.5 flex items-center gap-1.5 text-xs text-emerald-300"><span class="dot" aria-hidden="true"></span>Connected · key ending <span class="font-mono">{{ item.credential.last4 }}</span></span>
+          {% elif item.credential.status == "invalid" %}
+            <span class="mt-0.5 flex items-center gap-1.5 text-xs text-amber-300"><span class="dot" aria-hidden="true"></span>Stopped working, add it again</span>
+          {% else %}
+            <span class="mt-0.5 flex items-center gap-1.5 text-xs text-amber-300"><span class="dot" aria-hidden="true"></span>Credits used up this month</span>
+          {% endif %}
+        </span>
+        <a href="{% url 'key_page' item.guide.provider %}" class="btn btn-secondary py-1.5">{% if item.credential %}Manage{% else %}Add your free key{% endif %}</a>
       </li>
     {% endfor %}
   </ul>
@@ -24,12 +32,7 @@
 
 <section class="card mt-6" aria-labelledby="messages-heading">
   <h2 id="messages-heading" class="text-lg font-semibold">Your messages</h2>
-  <p class="mt-1 text-sm text-ink-400">Shortlist fills these in for each job you approve a resume for. You can use:
-    {% for name in placeholders %}<code class="chip">{{ "{" }}{{ name }}{{ "}" }}</code>{% if not forloop.last %} {% endif %}{% endfor %}.
-    The cold email can also use
-    {% for name in email_only %}<code class="chip">{{ "{" }}{{ name }}{{ "}" }}</code>{% if not forloop.last %} {% endif %}{% endfor %}.
-    Until you pick people to contact, {first_name} is “there”, so messages start “Hi there”.
-  </p>
+  <p class="mt-1 text-sm text-ink-400">Shortlist fills these in for each job you approve a resume for. You send them yourself.</p>
 
   <form method="post" class="mt-5 space-y-5" novalidate>
     {% csrf_token %}
@@ -50,22 +53,39 @@
       <span>{{ form.linkedin_premium.label }}</span>
     </label>
 
-    {% for field in form.template_fields %}
-      <div>
-        <div class="flex items-baseline justify-between gap-2">
-          <label for="{{ field.id_for_label }}" class="text-sm font-medium">{{ field.label }}</label>
-          <span class="counter" data-count-for="{{ field.id_for_label }}">{{ field.value|default:""|length }} / {{ field.field.max_length }}</span>
-        </div>
-        {% if field.help_text %}<p class="text-xs text-ink-400">{{ field.help_text }}</p>{% endif %}
-        {{ field }}
-        {% if field.errors %}<ul class="errorlist">{% for e in field.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+    <details class="card-fold rounded-xl border border-white/[0.07] bg-white/[0.02] px-4 py-3.5"{% if form.templates_have_errors %} open{% endif %}>
+      <summary>
+        <span>
+          <span class="block text-sm font-medium text-white">Message templates</span>
+          <span class="block text-xs text-ink-400">Connection note, referral request, cold email and follow-up</span>
+        </span>
+      </summary>
+      <div class="mt-4 space-y-5">
+        <p class="text-xs leading-relaxed text-ink-400">You can use
+          {% for name in placeholders %}<code class="chip px-1.5 py-0.5 font-mono">{{ "{" }}{{ name }}{{ "}" }}</code>{% if not forloop.last %} {% endif %}{% endfor %}.
+          The cold email can also use
+          {% for name in email_only %}<code class="chip px-1.5 py-0.5 font-mono">{{ "{" }}{{ name }}{{ "}" }}</code>{% if not forloop.last %} {% endif %}{% endfor %}.
+          Until you pick people to contact, {first_name} is “there”, so messages start “Hi there”.
+        </p>
+        {% for field in form.template_fields %}
+          <div>
+            <div class="flex items-baseline justify-between gap-2">
+              <label for="{{ field.id_for_label }}" class="text-sm font-medium">{{ field.label }}</label>
+              <span class="counter" data-count-for="{{ field.id_for_label }}">{{ field.value|default:""|length }} / {{ field.field.max_length }}</span>
+            </div>
+            {% if field.help_text %}<p class="text-xs text-ink-400">{{ field.help_text }}</p>{% endif %}
+            {{ field }}
+            {% if field.errors %}<ul class="errorlist">{% for e in field.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+          </div>
+        {% endfor %}
       </div>
-    {% endfor %}
+    </details>
 
+    {# Save comes first: Enter in a box presses the form's first button. #}
     <div class="flex flex-wrap gap-2">
       <button type="submit" class="btn btn-primary">Save</button>
       <button type="submit" name="action" value="reset" class="btn btn-secondary" formnovalidate
-              data-confirm="Put all five templates back to the defaults? Your brief and Premium setting stay.">Reset templates to the defaults</button>
+              data-confirm="Put all five templates back to the defaults? Your brief and Premium setting stay.">Reset templates</button>
     </div>
   </form>
 </section>
@@ -75,7 +95,7 @@
 <section class="card mt-6" aria-labelledby="privacy-heading">
   <h2 id="privacy-heading" class="text-lg font-semibold">Your data</h2>
   <p class="mt-1 text-sm text-ink-400">See what Shortlist keeps and why, download all of it, or delete everything.</p>
-  <div class="mt-3 flex flex-wrap gap-2">
+  <div class="mt-4 flex flex-wrap gap-2">
     <a href="{% url 'privacy' %}" class="btn btn-secondary">Privacy and your data</a>
     <form method="post" action="{% url 'privacy_export' %}">
       {% csrf_token %}

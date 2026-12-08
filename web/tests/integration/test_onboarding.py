@@ -387,6 +387,19 @@ def test_confirm_saves_entries_and_masked_evidence(signed_in: Client, user: User
     assert upload_row.confirmed_at is not None
 
 
+def test_the_evidence_page_shows_the_owner_real_links(
+    signed_in: Client, user: User, ai: Any
+) -> None:
+    """Stored masked, shown to its owner with the real values back in (ADR 0004)."""
+    upload_row = uploaded(signed_in)
+    signed_in.post(f"/onboarding/confirm/{upload_row.id}", confirm_data())
+    page = signed_in.get("/onboarding/done").content.decode()
+    assert "[URL_2]" not in page and "[EMAIL]" not in page
+    assert 'href="https://habits-demo.vercel.app"' in page and ">habits-demo.vercel.app</a>" in page
+    assert "Northwind Labs" in page  # lines grouped under their entry
+    assert "2 lines" in page
+
+
 def test_confirm_errors_are_shown_and_nothing_is_saved(
     signed_in: Client, user: User, ai: Any
 ) -> None:
