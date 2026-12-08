@@ -20,7 +20,6 @@ from django.views.decorators.http import require_http_methods
 
 from shortlist.accounts.models import User
 from shortlist.common import ratelimit
-from shortlist.emails import services as emails
 from shortlist.profiles.forms import INPUT
 from shortlist.referrers import services as referrers
 
@@ -28,10 +27,9 @@ from . import guides, services, validators
 from .models import ApiCredential
 
 TOO_MANY_CHECKS = "That's 10 key checks in an hour. Try again in a while."
-# How each provider's credits left are worked out (Hunter counts half-credit checks).
+# How each provider's credits left are worked out.
 CREDITS_LEFT: dict[str, Callable[[ApiCredential, datetime], int]] = {
     ApiCredential.Provider.PDL: referrers.credits_left,
-    ApiCredential.Provider.HUNTER: emails.credits_left,
 }
 
 

@@ -1,4 +1,4 @@
-"""Counting failed PDL and Hunter calls for /status (spec 3.18)."""
+"""Counting failed PDL and Exa calls for /status (spec 3.18)."""
 
 import logging
 

@@ -75,8 +75,10 @@ _NOT_SOFTWARE = "".join(
         "security", "devops", "reliability", "implementation", "presales",
     )
 )  # fmt: skip
+# "Developer" too, except developer relations ("Developer Advocate", "Developer Experience").
 _SOFTWARE = (
-    r"(software|sde|swe|developer|programmer|back[- ]?end|front[- ]?end|full[- ]?stack|"
+    r"(software|sde|swe|developer(?! advocate| relations| experience| evangelist| marketing)|"
+    r"programmer|back[- ]?end|front[- ]?end|full[- ]?stack|"
     rf"web|mobile|android|ios|member of technical staff|mts|{_NOT_SOFTWARE}engineer)"
 )
 _TITLES = {

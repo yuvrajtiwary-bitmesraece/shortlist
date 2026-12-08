@@ -78,7 +78,6 @@ def test_every_page_opens(in_demo: Client) -> None:
         reverse("privacy"),
         reverse("key_page", args=["gemini"]),
         reverse("key_page", args=["pdl"]),
-        reverse("key_page", args=["hunter"]),
     ]
     for job in Job.objects.filter(owner=user):
         pages.append(reverse("job_detail", args=[job.id]))

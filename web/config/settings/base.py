@@ -291,8 +291,8 @@ LOGGING = {
     "root": {"handlers": ["console"], "level": "WARNING"},
     "loggers": {
         "shortlist": {"handlers": ["console"], "level": "INFO", "propagate": False},
-        # httpx logs each request's URL at INFO, and a Hunter Email Finder URL carries the
-        # person's name. Keep it quiet even if the root level is lowered.
+        # httpx logs each request's URL at INFO, and some URLs carry a person's or a
+        # company's name. Keep it quiet even if the root level is lowered.
         "httpx": {"level": "WARNING"},
         "httpcore": {"level": "WARNING"},
     },

@@ -50,18 +50,13 @@ urlpatterns = [
         name="referrer_replace",
     ),
     path(
-        "jobs/<uuid:job_id>/referrers/<uuid:candidate_id>/email",
-        emails.find_email,
-        name="referrer_find_email",
+        "jobs/<uuid:job_id>/referrers/emails",
+        emails.find_for_people,
+        name="referrers_emails",
     ),
     path("jobs/<uuid:job_id>/emails", emails.hr_card, name="emails_card"),
     path("jobs/<uuid:job_id>/emails/hr", emails.find_hr, name="emails_find_hr"),
     path("jobs/<uuid:job_id>/emails/drafts", emails.write_drafts, name="emails_drafts"),
-    path(
-        "jobs/<uuid:job_id>/emails/<uuid:contact_id>/verify",
-        emails.verify,
-        name="email_verify",
-    ),
     path(
         "jobs/<uuid:job_id>/emails/<uuid:contact_id>/sent",
         emails.mark_sent,

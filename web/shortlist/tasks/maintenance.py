@@ -5,11 +5,12 @@ What goes, and when:
 - run progress events after 30 days; LangGraph checkpoints of finished runs after 7;
 - referrer candidates still only shown (or marked left) after 30 days, with the
   messages written for them;
-- work emails Hunter found, after 30 days, unless the user applied to that job (decided
-  2026-12-07), with the emails written to them;
+- work emails found for a user, after 30 days, unless the user applied to that job
+  (decided 2026-12-07), with the emails written to them; what the public sources said
+  about a company's email (company_mail) after 30;
 - read notifications after 60 days;
 - rate-limit windows after 2 days; finished task rows after 30; QStash day counts,
-  AI usage counts (llm_usage_daily) and PDL/Hunter error counts after 90;
+  AI usage counts (llm_usage_daily) and PDL/Exa error counts after 90;
 - EarlyBird: jobs nobody has in their inbox after 14 days; processed events after 7;
   dead letters after 30; link codes a day after they expire. (Pending alerts go after
   24 hours, in the consumer itself.)
@@ -28,7 +29,7 @@ from django.tasks import task
 from django.utils import timezone
 
 from shortlist.common.models import RateCounter
-from shortlist.emails.models import EmailContact
+from shortlist.emails.models import CompanyMail, EmailContact
 from shortlist.integrations.earlybird.models import DeadLetter, LinkCode
 from shortlist.jobs.models import Job, UserJob
 from shortlist.ops.models import ProviderErrorDay
@@ -121,6 +122,7 @@ def maintenance() -> dict[str, int]:
         "checkpoints": _checkpoints(now - 7 * days),
         "referrer_candidates": _people(now - 30 * days),
         "email_contacts": _emails(now - 30 * days),
+        "company_mail": CompanyMail.objects.filter(checked_at__lt=now - 30 * days).delete()[0],
         "notifications": Notification.objects.filter(read_at__lt=now - 60 * days).delete()[0],
         "rate_counters": RateCounter.objects.filter(window_start__lt=now - 2 * days).delete()[0],
         "task_results": TaskRecord.objects.filter(finished_at__lt=now - 30 * days).delete()[0],

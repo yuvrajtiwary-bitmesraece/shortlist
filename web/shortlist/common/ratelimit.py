@@ -31,8 +31,10 @@ KEY_VALIDATIONS = Limit("key_validation", 10, timedelta(hours=1))  # spec 7
 REFERRER_SEARCHES = Limit("referrer_search", 30, timedelta(minutes=1))
 # People searches on Shortlist's own Exa key: a daily share of the monthly budget.
 EXA_PEOPLE = Limit("referrer_exa", 5, timedelta(days=1))
-# Hunter lookups and checks: also "expensive" (spec 7); credits are shown before each.
+# Work email lookups (public sources, delta 2026-12-08): "expensive" (spec 7), and a
+# few a day, as the first look at a company spends a little of the Exa budget.
 EMAIL_LOOKUPS = Limit("email_lookup", 30, timedelta(minutes=1))
+EMAIL_SEARCHES = Limit("email_search", 10, timedelta(days=1))
 
 _UPSERT = """
 INSERT INTO rate_counters (user_id, bucket, window_start, count)

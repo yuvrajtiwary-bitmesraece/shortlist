@@ -278,6 +278,9 @@ def test_with_no_slot_limit_everyone_is_kept_and_every_alum_comes_first() -> Non
         ("Solutions Engineer", False),
         ("Data Engineer", False),
         ("Engineering Manager", False),
+        ("Senior Software Developer", True),
+        ("Developer Advocate", False),
+        ("Head of Developer Experience", False),
     ],
 )
 def test_plain_engineer_titles_are_the_same_role_but_not_support_or_sales(

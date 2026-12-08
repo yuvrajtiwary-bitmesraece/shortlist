@@ -1,11 +1,11 @@
-"""Emails with Hunter (spec 3.10) without a database: the client (key in a header,
-costs, Hunter's own error codes, outside data cleaned), names, the key guide, the
-Gmail links, and which messages need writing. Hunter is mocked with respx."""
+"""Work emails without a key (spec 3.10, delta 2026-12-08), without a database: finding
+addresses in pages (Cloudflare's hidden ones too), what each address is for, names and
+the company's pattern, matching people to addresses, the company's domain, the lookup
+itself (the company's site, GitHub, DNS and Exa mocked with respx), and the Gmail links
+and which messages need writing."""
 
 import json
-import logging
 import uuid
-from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -14,301 +14,373 @@ import pytest
 import respx
 
 from shortlist.accounts.models import User
-from shortlist.emails import cards, drafts, hunter, services
+from shortlist.emails import cards, drafts, finder
+from shortlist.emails.finder import Pattern, Seen
 from shortlist.emails.models import EmailContact
+from shortlist.jobs import fetch
 from shortlist.jobs.models import Job
-from shortlist.keys import guides, validators
+from shortlist.keys import guides
 from shortlist.outreach import gmail, personal
 from shortlist.outreach.models import OutreachDraft
-from shortlist.referrers import notes
+from shortlist.referrers import exa, notes
 from shortlist.referrers.models import ReferrerCandidate
 
-FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "hunter"
-STATIC = Path(__file__).resolve().parents[2] / "static"
-API = "https://api.hunter.io/v2"
-KEY = "hunter-test-key-not-real-9876wxyz"
+DOMAIN = "northwind.example"
+EXA = "https://api.exa.ai/search"
 
 
-def fixture(name: str) -> Any:
-    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+def hide(email: str, key: int = 0x2A) -> str:
+    """Cloudflare's "email protection" encoding."""
+    return f"{key:02x}" + "".join(f"{ord(c) ^ key:02x}" for c in email)
 
 
-@pytest.fixture(autouse=True)
-def no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(hunter, "RETRY_WAIT_S", 0)
+# --- Addresses in pages ---
 
 
-# --- The account (free) and the key ---
-
-
-def test_the_key_goes_in_a_header_never_the_url() -> None:
-    with respx.mock:
-        route = respx.get(f"{API}/account").respond(json=fixture("account.json"))
-        assert hunter.credits_left(KEY) == 47
-    request = route.calls.last.request
-    assert request.headers["X-API-KEY"] == KEY and KEY not in str(request.url)
-
-
-@pytest.mark.parametrize(
-    ("requests", "left"),
-    [
-        (fixture("account.json")["data"]["requests"], 47),
-        (fixture("account_split.json")["data"]["requests"], 17),  # no shared pool
-        ({"credits": {"used": 0.5, "available": 50.0, "remaining": 49.5}}, 49),  # half credits
-        ({"credits": {"used": 12, "available": 50}}, 38),  # no "remaining"
-        ({"credits": {"used": 60, "available": 50, "remaining": -10}}, 0),
-        ({"credits": {"remaining": "lots"}}, None),
-        ({"verifications": {"remaining": 9}}, None),
-        ({}, None),
-    ],
-)
-def test_credits_left_from_the_account(requests: dict[str, Any], left: int | None) -> None:
-    assert hunter.credits_from({"data": {"requests": requests}}) == left
-
-
-def test_a_working_key_passes_the_free_test() -> None:
-    with respx.mock:
-        respx.get(f"{API}/account").respond(json=fixture("account.json"))
-        result = validators.check("hunter", KEY)
-    assert result.ok and result.credits_left == 47
-
-
-def test_a_refused_key_says_where_to_copy_it_again() -> None:
-    with respx.mock:
-        respx.get(f"{API}/account").respond(401, json=fixture("error_401.json"))
-        result = validators.check("hunter", KEY)
-    assert not result.ok and result.message == validators.HUNTER_REFUSED
-
-
-# --- Hunter's errors: 403 is its rate limit, 429 its monthly limit ---
-
-
-@pytest.mark.parametrize(
-    ("status", "body", "kind"),
-    [
-        (401, "error_401.json", hunter.INVALID),
-        (429, "error_429.json", hunter.OUT_OF_CREDITS),
-        (451, "error_451.json", hunter.CLAIMED),
-        (400, "error_400.json", hunter.REJECTED),
-        (422, "error_400.json", hunter.REJECTED),
-        (500, None, hunter.UNAVAILABLE),
-    ],
-)
-def test_errors_become_plain_messages(status: int, body: str | None, kind: str) -> None:
-    with respx.mock:
-        respx.get(f"{API}/email-finder").respond(status, json=fixture(body) if body else None)
-        with pytest.raises(hunter.HunterError) as caught:
-            hunter.find_email(KEY, first_name="Meera", last_name="Iyer", domain="n.example")
-    assert caught.value.kind == kind and caught.value.message == hunter.MESSAGES[kind]
-
-
-def test_the_rate_limit_is_retried_once() -> None:
-    with respx.mock:
-        route = respx.get(f"{API}/account")
-        route.side_effect = [
-            httpx.Response(403, json=fixture("error_403.json")),
-            httpx.Response(200, json=fixture("account.json")),
-        ]
-        assert hunter.credits_left(KEY) == 47
-    assert route.call_count == 2
-
-
-def test_the_rate_limit_twice_says_try_again() -> None:
-    with respx.mock:
-        route = respx.get(f"{API}/account").respond(403, json=fixture("error_403.json"))
-        with pytest.raises(hunter.HunterError) as caught:
-            hunter.credits_left(KEY)
-    assert caught.value.kind == hunter.BUSY and route.call_count == 2
-
-
-def test_no_answer_is_unavailable() -> None:
-    with respx.mock:
-        respx.get(f"{API}/account").mock(side_effect=httpx.ConnectTimeout("slow"))
-        with pytest.raises(hunter.HunterError) as caught:
-            hunter.credits_left(KEY)
-    assert caught.value.kind == hunter.UNAVAILABLE
-
-
-def test_logs_never_carry_the_key_or_the_person(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.DEBUG)
-    with respx.mock:
-        respx.get(f"{API}/email-finder").respond(400, json=fixture("error_400.json"))
-        with pytest.raises(hunter.HunterError):
-            hunter.find_email(KEY, first_name="Meera", last_name="Iyer", domain="n.example")
-    assert "wrong_params" in caplog.text
-    assert KEY not in caplog.text and "Meera" not in caplog.text and "Iyer" not in caplog.text
-
-
-# --- Email Finder ---
-
-
-def test_find_email_by_name_and_domain() -> None:
-    with respx.mock:
-        route = respx.get(f"{API}/email-finder").respond(json=fixture("email_finder.json"))
-        found = hunter.find_email(
-            KEY, first_name="Meera", last_name="Iyer", domain="northwind.example"
-        )
-    params = route.calls.last.request.url.params
-    assert dict(params) == {
-        "first_name": "Meera",
-        "last_name": "Iyer",
-        "domain": "northwind.example",
-    }
-    assert found == hunter.Email(
-        address="meera.iyer@northwind.example",
-        first_name="Meera",
-        last_name="Iyer",
-        position="Engineering Manager",
-        confidence=91,
-        verification="valid",
+def test_addresses_at_exactly_the_domain_each_once() -> None:
+    text = (
+        '<a href="mailto:Careers@Northwind.example">Careers@Northwind.example</a> '
+        "meera.iyer@northwind.example, meera.iyer@northwind.example. "
+        "someone@gmail.com x@mail.northwind.example y@northwind.example.org "
+        "a..b@northwind.example"
     )
-
-
-def test_without_a_domain_hunter_gets_the_company_name() -> None:
-    with respx.mock:
-        route = respx.get(f"{API}/email-finder").respond(json=fixture("email_finder.json"))
-        hunter.find_email(KEY, first_name="Meera", last_name="Iyer", company="Northwind Labs")
-    params = route.calls.last.request.url.params
-    assert params["company"] == "Northwind Labs" and "domain" not in params
-    with pytest.raises(ValueError, match="domain or a company"):
-        hunter.find_email(KEY, first_name="Meera", last_name="Iyer")
-
-
-@pytest.mark.parametrize(
-    "reply",
-    [
-        httpx.Response(200, json=fixture("email_finder_none.json")),
-        httpx.Response(404, json={"errors": [{"id": "not_found", "code": 404}]}),
-        httpx.Response(200, json={"data": {**fixture("email_finder.json")["data"], "email": "x"}}),
-        httpx.Response(
-            200,
-            json={"data": {**fixture("email_finder.json")["data"], "email": "javascript:alert(1)"}},
-        ),
-    ],
-)
-def test_nothing_found_or_nothing_usable_is_none(reply: httpx.Response) -> None:
-    with respx.mock:
-        respx.get(f"{API}/email-finder").mock(return_value=reply)
-        assert (
-            hunter.find_email(KEY, first_name="Rohan", last_name="Das", domain="n.example") is None
-        )
-
-
-@pytest.mark.parametrize(
-    ("value", "address"),
-    [
-        ("Meera.Iyer@Northwind.example ", "meera.iyer@northwind.example"),
-        ("meera@northwind.example?cc=evil@example.com", ""),
-        ("meera@northwind.example\nBcc: evil@example.com", ""),
-        ("a" * 250 + "@n.example", ""),
-        (None, ""),
-    ],
-)
-def test_only_real_looking_addresses_are_kept(value: object, address: str) -> None:
-    assert hunter.clean_address(value) == address
-
-
-# --- Domain Search (HR) ---
-
-
-def test_hr_emails_ask_for_named_hr_people_only() -> None:
-    with respx.mock:
-        route = respx.get(f"{API}/domain-search").respond(json=fixture("domain_search.json"))
-        found = hunter.hr_emails(KEY, domain="northwind.example", limit=3)
-    params = dict(route.calls.last.request.url.params)
-    assert params == {
-        "department": "hr",
-        "type": "personal",
-        "limit": "3",
-        "domain": "northwind.example",
-    }
-    assert [(e.address, e.full_name, e.confidence, e.verification) for e in found] == [
-        ("karan.shah@northwind.example", "Karan Shah", 84, "risky"),
-        ("priya.nair@northwind.example", "Priya Nair", 96, "valid"),
-        ("neha.gupta@northwind.example", "Neha Gupta", 72, "unknown"),
+    assert finder.addresses(text, DOMAIN) == [
+        "careers@northwind.example",
+        "meera.iyer@northwind.example",
     ]
 
 
-def test_hr_emails_never_return_more_than_asked() -> None:
-    with respx.mock:
-        respx.get(f"{API}/domain-search").respond(json=fixture("domain_search.json"))
-        assert len(hunter.hr_emails(KEY, company="Northwind Labs", limit=2)) == 2
-    for limit in (0, hunter.FREE_PLAN_RESULTS + 1):
-        with pytest.raises(ValueError):
-            hunter.hr_emails(KEY, domain="n.example", limit=limit)
-
-
-# --- Email Verifier ---
+def test_addresses_cloudflare_hides_are_found() -> None:
+    page = (
+        f'<span class="__cf_email__" data-cfemail="{hide("hello@northwind.example")}">'
+        "[email&#160;protected]</span>"
+        f'<a href="/cdn-cgi/l/email-protection#{hide("jobs@northwind.example", 0x51)}">x</a>'
+    )
+    assert finder.addresses(page, DOMAIN) == ["hello@northwind.example", "jobs@northwind.example"]
+    assert finder.cf_decode("zz") == "" and finder.cf_decode("2a") == ""
 
 
 @pytest.mark.parametrize(
-    ("status", "ours"),
+    ("email", "kind"),
     [
-        ("valid", "valid"),
-        ("invalid", "invalid"),
-        ("accept_all", "risky"),
-        ("webmail", "risky"),
-        ("disposable", "risky"),
-        ("unknown", "unknown"),
-        ("something new", "unknown"),
+        ("careers@x.in", finder.HIRING),
+        ("careers+india@x.in", finder.HIRING),
+        ("talent-acquisition@x.in", finder.HIRING),
+        ("recruitment@x.in", finder.HIRING),
+        ("hr@x.in", finder.HIRING),
+        ("hello@x.in", finder.GENERAL),
+        ("founders@x.in", finder.GENERAL),
+        ("support@x.in", finder.SKIP),
+        ("security@x.in", finder.SKIP),
+        ("no-reply@x.in", finder.SKIP),
+        ("firstname.lastname@x.in", finder.SKIP),
+        ("4f9a0c3d2e1b7a8c@x.in", finder.SKIP),
+        ("meera.iyer@x.in", finder.PERSON),
+        ("rohan@x.in", finder.PERSON),
     ],
 )
-def test_verification_statuses(status: str, ours: str) -> None:
-    body = {"data": {**fixture("email_verifier.json")["data"], "status": status}}
-    with respx.mock:
-        route = respx.get(f"{API}/email-verifier").respond(json=body)
-        assert hunter.verify(KEY, "neha.gupta@northwind.example") == ours
-    assert route.calls.last.request.url.params["email"] == "neha.gupta@northwind.example"
+def test_what_an_address_is_for(email: str, kind: str) -> None:
+    assert finder.kind(email) == kind
 
 
-@pytest.mark.parametrize("status", [202, 222])
-def test_an_unfinished_check_is_unknown(status: int) -> None:
-    with respx.mock:
-        respx.get(f"{API}/email-verifier").respond(status, json={"data": {}})
-        assert hunter.verify(KEY, "neha.gupta@northwind.example") == "unknown"
-
-
-# --- Names ---
+# --- Names and the pattern ---
 
 
 @pytest.mark.parametrize(
-    ("full_name", "parts"),
+    ("name", "parts"),
     [
-        ("Meera Iyer", ("Meera", "Iyer")),
-        ("Meera K. Iyer", ("Meera", "Iyer")),
-        ("Anne-Marie D'Souza", ("Anne-Marie", "D'Souza")),
-        ("Cher", ("", "")),
-        ("Name not shown", ("", "")),
-        ("R2D2 Smith", ("", "")),
+        ("Meera Iyer", ("meera", "iyer")),
+        ("Dr. Zoë O'Brien", ("zoe", "obrien")),
+        ("Asha K. Verma", ("asha", "verma")),
+        ("Ajinkya G.", ("ajinkya", "g")),
+        ("Prakash", ("prakash", "")),
         ("", ("", "")),
     ],
 )
-def test_the_finder_needs_a_first_and_last_name(full_name: str, parts: tuple[str, str]) -> None:
-    assert services.split_name(full_name) == parts
+def test_name_parts(name: str, parts: tuple[str, str]) -> None:
+    assert finder.name_parts(name) == parts
+
+
+def test_which_formats_an_address_fits() -> None:
+    assert finder.fits("meera.iyer", "meera", "iyer") == {"first.last"}
+    assert finder.fits("miyer", "meera", "iyer") == {"flast"}
+    assert finder.fits("meera", "meera", "iyer") == {"first"}
+    assert finder.fits("meerai", "meera", "iyer") == {"firstl"}
+    assert finder.fits("meera", "meera", "") == {"first"}
+    assert finder.fits("rohan", "meera", "iyer") == set()
+
+
+def test_the_pattern_needs_two_agreeing_and_most_of_them() -> None:
+    two = [("Ananya Rao", "ananya.rao@x.in"), ("Vikram Shah", "vikram.shah@x.in")]
+    assert finder.infer(two) == Pattern("first.last", 2, 2)
+    assert finder.infer(two[:1]) is None  # one isn't a pattern
+    split = [*two, ("Neha Gupta", "ngupta@x.in"), ("Karan Mehta", "kmehta@x.in")]
+    assert finder.infer(split) is None  # 2 of 4: no telling which
+    most = [*two, ("Priya Nair", "priya.nair@x.in"), ("Karan Mehta", "kmehta@x.in")]
+    assert finder.infer(most) == Pattern("first.last", 3, 4)
+    # One-word names (GitHub handles) say nothing.
+    assert finder.infer([("ananyarao", "ananya.rao@x.in"), ("vik", "vik@x.in")]) is None
+
+
+def test_a_pattern_makes_an_address_and_says_how() -> None:
+    pattern = Pattern("first.last", 3, 4)
+    assert pattern.address("Meera Iyer", DOMAIN) == "meera.iyer@northwind.example"
+    assert pattern.address("Prakash", DOMAIN) == ""  # no last name, no guess
+    assert pattern.describe(DOMAIN) == "firstname.lastname@northwind.example"
+    assert Pattern("first", 2, 2).address("Prakash", DOMAIN) == "prakash@northwind.example"
+
+
+def test_same_person() -> None:
+    assert finder.same_person("Meera Iyer", "meera  iyer")
+    assert finder.same_person("Meera I.", "Meera Iyer")
+    assert not finder.same_person("Meera Iyer", "Meera Rao")
+    assert not finder.same_person("Meera", "Meera Iyer")
+
+
+# --- Matching people to addresses ---
+
+SEEN = [
+    Seen("ananya.rao@northwind.example", "Ananya Rao", "https://github.com/northwind-labs/api"),
+    Seen("vikram.shah@northwind.example", "Vikram Shah", "https://github.com/northwind-labs/api"),
+    Seen("priya.nair@northwind.example", "", "https://northwind.example/team"),
+    Seen("careers@northwind.example", "", "https://northwind.example/careers"),
+    Seen("rohan@northwind.example", "", "https://northwind.example/about"),
+]
+
+
+def test_a_named_address_is_theirs() -> None:
+    found = finder.match("Ananya Rao", SEEN, None, DOMAIN)
+    assert found == finder.Match(
+        "ananya.rao@northwind.example", finder.PUBLIC, "https://github.com/northwind-labs/api"
+    )
+
+
+def test_an_unnamed_address_is_theirs_only_if_it_fits_their_whole_name() -> None:
+    priya = finder.match("Priya Nair", SEEN, None, DOMAIN)
+    assert priya and priya.email == "priya.nair@northwind.example" and priya.how == finder.PUBLIC
+    # "rohan@" could be any Rohan, unless the company's addresses are firstname@.
+    assert finder.match("Rohan Das", SEEN, None, DOMAIN) is None
+    rohan = finder.match("Rohan Das", SEEN, Pattern("first", 2, 2), DOMAIN)
+    assert rohan and rohan.email == "rohan@northwind.example" and rohan.how == finder.PUBLIC
+
+
+def test_otherwise_the_pattern_gives_a_likely_address() -> None:
+    pattern = finder.infer(finder.samples(SEEN, ["Priya Nair", "Meera Iyer"]))
+    assert pattern == Pattern("first.last", 3, 3)
+    meera = finder.match("Meera Iyer", SEEN, pattern, DOMAIN)
+    assert meera == finder.Match("meera.iyer@northwind.example", finder.LIKELY)
+    assert finder.match("Meera Iyer", SEEN, None, DOMAIN) is None
+
+
+def test_two_people_with_the_same_name_get_no_published_address() -> None:
+    seen = [Seen("asha.v@x.in", "Asha Verma"), Seen("asha.verma@x.in", "Asha Verma")]
+    assert finder.match("Asha Verma", seen, None, "x.in") is None
+
+
+# --- The company's domain ---
+
+
+@pytest.mark.parametrize(
+    ("host", "domain"),
+    [
+        ("careers.razorpay.com", "razorpay.com"),
+        ("www.tcs.co.in", "tcs.co.in"),
+        ("CodeRabbit.ai.", "coderabbit.ai"),
+        ("localhost", ""),
+        ("bad_host.com", ""),
+        (None, ""),
+    ],
+)
+def test_registrable(host: str | None, domain: str) -> None:
+    assert finder.registrable(host) == domain
+
+
+@pytest.mark.parametrize(
+    ("domain", "company", "same"),
+    [
+        ("razorpay.com", "Razorpay Software Pvt Ltd", True),
+        ("coderabbit.ai", "CodeRabbit AI", True),
+        ("northwind.example", "Northwind Labs", True),
+        ("northwind-labs.com", "Northwind Labs", True),
+        ("acme.com", "Acme Robotics", False),  # too short to call a prefix the same
+        ("contoso.com", "Northwind Labs", False),
+    ],
+)
+def test_names_company(domain: str, company: str, same: bool) -> None:
+    assert finder.names_company(domain, company) is same
+
+
+def test_the_domain_from_the_job_post() -> None:
+    company = "Northwind Labs"
+    assert finder.domain_in_post("https://careers.northwind.example/jobs/1", "", company) == DOMAIN
+    ats = "https://boards.greenhouse.io/northwind/jobs/1"
+    assert finder.domain_in_post(ats, "Write to jobs@northwind.example", company) == DOMAIN
+    assert finder.domain_in_post(ats, "See https://www.northwind.example/about", company) == DOMAIN
+    # Not the company's: a job board, someone's Gmail, another company's site.
+    assert finder.domain_in_post(ats, "Mail asha@gmail.com or see contoso.com", company) == ""
+
+
+def test_the_domain_from_exa() -> None:
+    results = [
+        {"url": "https://www.linkedin.com/company/northwind", "title": "Northwind Labs"},
+        {"url": "https://nwlabs.example/", "title": "Northwind Labs: build faster"},
+    ]
+    with respx.mock:
+        route = respx.post(EXA).respond(json={"results": results, "costDollars": {"total": 0.007}})
+        domain, cost = finder.domain_from_exa("exa-test-key", "Northwind Labs")
+    assert (domain, cost) == ("nwlabs.example", 0.007)
+    body = json.loads(route.calls.last.request.content)
+    assert body["category"] == "company" and body["query"] == "Northwind Labs"
+
+
+# --- The lookup ---
+
+
+def _site(request: httpx.Request) -> httpx.Response:
+    pages = {
+        "/careers": (
+            "<p>Write to careers@northwind.example. "
+            '<a href="https://github.com/northwind-labs">GitHub</a> '
+            '<a href="https://github.com/features">features</a></p>'
+        ),
+        "/team": "<p>Priya Nair, priya.nair@northwind.example</p>",
+        "/contact": f'<a href="/cdn-cgi/l/email-protection#{hide(f"hello@{DOMAIN}")}">e</a>',
+    }
+    if request.url.path == "/.well-known/security.txt":
+        return httpx.Response(
+            200,
+            text="Contact: mailto:security@northwind.example",
+            headers={"content-type": "text/plain"},
+        )
+    if request.url.path in pages:
+        return httpx.Response(200, html=pages[request.url.path])
+    return httpx.Response(404)
+
+
+def _commit(name: str, email: str) -> dict[str, Any]:
+    who = {"name": name, "email": email, "date": "2026-11-30T10:00:00Z"}
+    return {"commit": {"author": who, "committer": who}}
+
+
+COMMITS = [
+    _commit("Ananya Rao", "ananya.rao@northwind.example"),
+    _commit("Vikram Shah", "Vikram.Shah@northwind.example"),
+    _commit("Ananya Rao", "ananya.rao@northwind.example"),
+    _commit("someone", "1234+someone@users.noreply.github.com"),
+    _commit("Old Friend", "friend@gmail.com"),
+]
+
+
+def _github(mock: respx.MockRouter, *, org_blog: str = "https://northwind.example") -> respx.Route:
+    api = {"host": "api.github.com"}
+    mock.get(**api, path="/orgs/northwind-labs").respond(
+        json={"login": "northwind-labs", "name": "Northwind Labs", "blog": org_blog}
+    )
+    mock.get(**api, path="/orgs/northwind-labs/repos").respond(
+        json=[
+            {"full_name": "northwind-labs/api", "fork": False, "archived": False},
+            {"full_name": "northwind-labs/old", "fork": False, "archived": True},
+            {"full_name": "northwind-labs/linux", "fork": True, "archived": False},
+        ]
+    )
+    return mock.get(**api, path="/repos/northwind-labs/api/commits").respond(json=COMMITS)
+
+
+def _mx(
+    mock: respx.MockRouter, answer: list[dict[str, Any]] | None = None, status: int = 0
+) -> None:
+    body: dict[str, Any] = {"Status": status}
+    if answer is not None:
+        body["Answer"] = answer
+    mock.get("https://dns.google/resolve").respond(json=body)
+
+
+@pytest.fixture
+def public_ip(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fetch, "_resolve", lambda host, port: ["93.184.216.34"])
+
+
+@pytest.mark.usefixtures("public_ip")
+def test_the_lookup_reads_the_site_github_and_dns() -> None:
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(host=DOMAIN).mock(side_effect=_site)
+        commits = _github(mock)
+        _mx(mock, [{"name": DOMAIN, "type": 15, "data": "1 mx.northwind.example."}])
+        exa_calls = mock.post(EXA).respond(json={})
+        found = finder.discover(DOMAIN, "Northwind Labs", exa_key="", github_token="gh-test")
+    assert found.mx is True and found.org == "northwind-labs" and found.cost_usd == 0
+    assert not exa_calls.called  # no key, no web search
+    assert commits.calls.last.request.headers["Authorization"] == "Bearer gh-test"
+    by_email = {s.email: s for s in found.seen}
+    assert set(by_email) == {
+        "ananya.rao@northwind.example",
+        "vikram.shah@northwind.example",
+        "careers@northwind.example",
+        "priya.nair@northwind.example",
+        "hello@northwind.example",
+        "security@northwind.example",
+    }
+    assert by_email["vikram.shah@northwind.example"].name == "Vikram Shah"
+    assert by_email["careers@northwind.example"].where == "https://northwind.example/careers"
+    assert found.counts == {"site": 4, "github": 2, "web": 0}  # each address once
+    # With those, a pattern, and a likely address for someone else.
+    pattern = finder.infer(finder.samples(found.seen, ["Priya Nair"]))
+    assert pattern == Pattern("first.last", 3, 3)
+
+
+@pytest.mark.usefixtures("public_ip")
+def test_an_org_that_isnt_the_companys_is_not_read() -> None:
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(host=DOMAIN).respond(404)
+        search = mock.get(host="api.github.com", path="/search/users").respond(
+            json={"items": [{"login": "northwind-labs"}]}
+        )
+        commits = _github(mock, org_blog="https://someone-else.example")
+        _mx(mock, [])
+        found = finder.discover(DOMAIN, "Acme Robotics", exa_key="", github_token="")
+    assert search.called and "type:org" in str(search.calls.last.request.url.params["q"])
+    assert not commits.called and found.org == "" and found.seen == []
+    assert found.mx is False  # no MX record: the domain takes no email
+
+
+@pytest.mark.usefixtures("public_ip")
+def test_web_pages_that_mention_the_domain() -> None:
+    results = [
+        {"url": "https://blog.example/post", "text": "Mail neha.gupta@northwind.example or me."},
+        {"url": "https://other.example/", "text": "nothing here"},
+    ]
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(host=DOMAIN).respond(404)
+        mock.get(host="api.github.com").respond(404)
+        _mx(mock, status=2)  # DNS trouble: we can't tell
+        route = mock.post(EXA).respond(json={"results": results, "costDollars": {"total": 0.017}})
+        found = finder.discover(DOMAIN, "Northwind Labs", exa_key="exa-test", github_token="")
+    body = json.loads(route.calls.last.request.content)
+    assert "category" not in body and body["contents"] == {"text": {"maxCharacters": 6000}}
+    assert body["query"] == "Northwind Labs email address @northwind.example"
+    assert found.seen == [Seen("neha.gupta@northwind.example", "", "https://blog.example/post")]
+    assert found.cost_usd == 0.017 and found.mx is None and found.exa_error == ""
+
+
+@pytest.mark.usefixtures("public_ip")
+def test_exa_failing_still_gives_the_rest() -> None:
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(host=DOMAIN).mock(side_effect=_site)
+        mock.get(host="api.github.com").respond(403)
+        _mx(mock, [{"type": 15, "data": "1 mx."}])
+        mock.post(EXA).respond(429)
+        found = finder.discover(DOMAIN, "Northwind Labs", exa_key="exa-test", github_token="")
+    assert found.exa_error == exa.BUSY and found.cost_usd == 0
+    assert "careers@northwind.example" in {s.email for s in found.seen}
+
+
+def test_no_key_guide_for_hunter_any_more() -> None:
+    assert set(guides.GUIDES) == {"gemini", "pdl"}
 
 
 def test_a_contact_never_prints_its_address() -> None:
-    contact = EmailContact(email="meera.iyer@northwind.example", source="hunter_finder")
+    contact = EmailContact(email="meera.iyer@northwind.example", source="likely")
     assert "meera" not in str(contact)
-
-
-# --- The key screen's guide ---
-
-
-def test_the_hunter_guide_has_the_specs_four_steps_and_notes() -> None:
-    guide = guides.GUIDES["hunter"]
-    assert guide.site_url == "https://hunter.io/users/sign_up"
-    assert guide.key_page_url == "https://hunter.io/api-keys"
-    for shot in guide.shots:
-        image = STATIC / shot.path
-        assert image.is_file(), shot.path
-        assert "PLACEHOLDER" in image.read_text(encoding="utf-8")  # until Yuvraj records them
-    text = " ".join(guide.notes)
-    for point in ("Free", "50 credits", "card", "What goes where", "delete the key"):
-        assert point in text
-    # The cost of each action, before any is spent.
-    assert "1 credit, and only if Hunter finds one" in text and "up to 3" in text
-    assert "half a credit" in text and len(guide.faq) >= 3
 
 
 # --- Gmail links to a found address ---

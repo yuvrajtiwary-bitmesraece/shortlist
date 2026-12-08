@@ -505,67 +505,51 @@ Take two screenshots: PDL's sign-up page (the work email box), and its **API Key
 
 ---
 
-## 8. Emailing people with Hunter (Block 7)
+## 8. Work emails, without a key (Block 7, redone 2026-12-08)
 
-With **your own** Hunter key, Shortlist can find the work email of a person on a job's referrers card, or of up to 3 people in HR at the company, and write each of them the cold email from your template, greeting them by name. It never sends anything: **Open in Gmail** opens a filled-in draft and you press Send.
+Hunter, like PDL, refuses personal and college email addresses at sign-up, so students can't get a key. Shortlist now finds work emails itself, from public sources only, with no key from the user. It never sends anything: **Open in Gmail** opens a filled-in draft and you press Send.
 
-### A. Sign up for Hunter (you do this; I can't create accounts)
+**Find their work emails** (referrers card) and **Find HR emails at <company>** (Email HR card) run the same lookup, which fills in both cards:
 
-1. Open <https://hunter.io/users/sign_up> and sign up. Try your college email first.
-   - If any step asks for a card, **stop** and tell me. Never enter card details.
-   - Note whether Hunter accepts the email you used, and tell me if it refuses one.
-2. Confirm the email Hunter sends you and finish its onboarding questions.
-3. Open <https://hunter.io/api-keys> and copy your key with its copy button. Paste it only into Shortlist (step B4).
+1. **The company's email domain:** PDL's match if there was one, else an address or link in the job post, else the job post's own site, else what an earlier lookup found for the same company name, else one Exa company search (about $0.007).
+2. **Public addresses at that domain, all at once (about 15 seconds at most):**
+   - the company's own pages (home, contact, careers, about, team, privacy, `security.txt`), including addresses Cloudflare hides from scrapers;
+   - pages anywhere that mention `@domain` (one Exa search with page text, about $0.017);
+   - the company's public GitHub repositories: the org its site links to, or that GitHub's search finds and whose website or address is the company's. The authors' names and addresses at the domain in recent commits;
+   - Google's public DNS: whether the domain takes email at all (an MX record).
+3. **What each person gets:**
+   - **Public**: an address published with their name (a commit), or one that fits their whole name ("meera.iyer@"). It links to where it was seen.
+   - **Likely**: if at least 2 public addresses agree on a pattern, and they're at least 60% of them, the pattern applied to their name ("northwind.example addresses look like firstname.lastname@… (3 of 3 public ones)"). The card says nobody checked it, so it can bounce. No guess if the domain takes no email.
+   - Nothing, and the card says so: use LinkedIn.
+4. **The Email HR card** gets the hiring inboxes the company publishes (careers@, jobs@, an address in the job post first), or its general ones (hello@) if it has none. Recruiters' own addresses are on the referrers card, under Recruiters and HR.
 
-### B. Locally
+What the sources said about a domain is kept 7 days (`company_mail`) and shared, because it's public: a second lookup for the same company, by anyone, costs nothing. The Exa part counts against `EXA_MONTHLY_BUDGET_USD` with people searches (a `referrer_searches` row with `steps.kind = "emails"`). Each user gets 10 lookups a day (admins: no limit). Only the company's name and domain leave Shortlist, never a person's name. The AI service writes each email from an id and a first name ("Hi there" for an inbox), never the address.
 
-1. Pull `main`, then run `uv sync` in both `web/` and `ai/`. No new packages.
-2. In `web/`, run `uv run python manage.py migrate`. This creates `email_contacts` and removes Supabase's `anon`/`authenticated` access to it.
-3. No new environment values. Restart both services as in section 4A step 5: the AI service's people endpoint changed.
-4. **Settings** → **Your keys**: "Hunter: not added" → **Add your free key**. Paste the key → **Test and save**.
-   - Expected: "✓ Connected to Hunter. You have N credits left this month." If there's no number, Hunter's account reply looked different from its docs: tell me.
-5. Open a job where you found people in section 7. Each person now has **Find email** with "1 credit if found · N left this month". Click it on one person → **OK**.
-   - Either an address appears with "NN% sure" and a status (Verified, Can't be sure, Not checked), or a line says "Hunter has no email for <name> at <company>. That used no credits."
-   - "Writing a note for each person…" shows for a moment. Then the address box has **Email to <first name>: check it, then open it in Gmail**.
-6. Open that email. It greets the person by first name. If the job's resume was approved before this update, it has no "why me" line; a new run adds it.
-   - Click **Open in Gmail**: a new tab opens Gmail's compose window with To, Subject and the email filled in. **Don't send it just to test**: it's a real person. Close the window and delete the draft Gmail saved.
-   - Change a word in the email on Shortlist's page, then click **Open in Gmail** again: the change is there, still addressed to them.
-7. Click **Find email** on the same person again: nothing is spent (the credits count doesn't change).
-8. Under the referrers card, the new **Email HR at <company>** card says "Uses up to 3 credits, 1 per email found." Click **Find HR emails at <company>**.
-   - Up to 3 people appear with their positions, most likely address first. After a moment each has its own email.
-9. On an address marked **Not checked** or **Can't be sure**, click **Check address (½ credit)** → **OK**. The status changes, and a line says what Hunter found.
-10. On your phone (or a narrow window), the email also has **Copy subject and email** and **Open in mail app**.
-11. **Settings** → **Your keys** → Hunter's **Manage** → **Delete this key** → **OK**. On the job, the referrers card says "To email these people instead, add your free Hunter key", and the Email HR card shows **Add your free Hunter key (2 minutes)**.
+### A. GitHub token (recommended)
 
-### C. Dev site (Vercel)
+Without a token GitHub allows 60 requests an hour for the whole server, and each lookup uses about 6. With one it's 5,000. Production may already have `GITHUB_TOKEN` from GitHub import (section 1D); if it does, skip to B.
 
-1. No new environment variables.
-2. Redeploy `shortlist-<x>` first (its build runs `migrate`), then `shortlist-ai-<x>`.
-3. Repeat steps B4–B9 on the dev site.
+1. GitHub → profile picture → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+2. Name it `shortlist-prod-public-read`, set an expiration, Resource owner = you.
+3. Repository access: **Public repositories**. Add **no** permissions. **Generate token**, and copy it with its copy button. Never paste it into a chat.
+4. Vercel → the **web** project → **Settings** → **Environment Variables** → **Add New**: key `GITHUB_TOKEN`, paste the token, **Production**, **Sensitive** → **Save**. Then **Deployments** → the latest → **⋯** → **Redeploy**.
 
-### D. Check the hardening
+### B. Check it
 
-In Supabase's **SQL Editor**, run:
+1. Open a job whose people you found. The referrers card says **Rather email them?** with **Find their work emails** and "Free · 10 left today". The Email HR card has **Find HR emails at <company>**. Nothing mentions Hunter, and `/keys/hunter` is a 404.
+2. Click **Find their work emails**. Within about 20 seconds a line says what was found ("Found 1 inbox the company publishes and 2 people's own public address at …", and if there's a pattern, how many people have a likely address).
+   - Each person with an address shows it with **Public** or **Likely**, why ("Published on coderabbit.ai/careers · See it", or the pattern and its count) and **Copy address**. A moment later each has **Email to <first name>**.
+   - The Email HR card below changed too.
+3. Vercel → web → **Logs**: one line per lookup, `email lookup site=N github=N web=N org=True mx=True cost=0.0240`. Counts only, never an address or a name.
+4. Click **Find their work emails** on another job at the same company: it's instant (from the 7-day cache), and costs nothing.
 
-```sql
-select has_table_privilege('anon', 'public.email_contacts', 'select') as emails;
-select provider, last4, left(ciphertext, 6) as starts_with from api_credentials;
-```
+### C. When it goes wrong
 
-`emails` must be `false`, and every `starts_with` must be `gAAAAA`.
-
-### E. Real screenshots for the key screen
-
-Take two screenshots: Hunter's sign-up page, and its **API keys** page with the copy button. **Blur or crop out the key.** Send them to me and I'll put them in place of `web/static/img/keys/hunter-1-sign-up.svg` and `hunter-2-api-keys.svg`.
-
-### F. Send me
-
-- whether Hunter accepted your college email, and whether any step asked for a card;
-- the "✓ Connected" message, and whether it showed a credits number;
-- one **Find email**: found or not, and the credits in Hunter's dashboard (**Usage**) before and after, compared with what Shortlist said;
-- the **Find HR emails** search: how many people came back and how many credits Hunter charged. Its docs disagree on whether that's 1 per email or 1 per search;
-- one **Check address**: how many credits it used;
-- anything that looked wrong (a wrong company, a name greeted wrongly, a Gmail link that opened empty).
+- **"We couldn't tell which website is <company>'s"**: no domain from PDL, the post or Exa. A job post that names the company's site or an address there fixes it.
+- **"<domain> doesn't seem to take email"**: no MX record. Nothing is guessed.
+- **"We found no addresses at <domain> for these people…"**: the company publishes few addresses. Use LinkedIn.
+- **GitHub finds nothing for a company that has public repos**: the logs say `github email lookup refused status=403`, the hourly limit. Add the token (A).
+- **A likely address bounces**: Gmail tells you within minutes. The pattern was wrong for that person; write to them on LinkedIn.
 
 ---
 
@@ -913,7 +897,7 @@ On a phone, signed in with your own Google account. Your dev data isn't there: p
 
 1. Sign in, upload your resume, confirm it.
 2. Paste a job → **Check my fit** → review and approve → download the PDF and open its share link.
-3. Add your PDL and Hunter keys again (the guided screens test them). Find people, find an email, **Open in Gmail** (don't send).
+3. Add your PDL key again (the guided screen tests it). Find people, **Find their work emails**, **Open in Gmail** (don't send).
 4. **I applied**. Then trigger the follow-up pass by hand against prod. In `web/`, PowerShell, with your day 5 (section 9 A6 shows how to count it):
    ```powershell
    $env:DATABASE_URL = "<prod transaction pooler URL>"
@@ -943,7 +927,7 @@ Four things arrived:
 - **Evals**: 3 made-up candidates and 30 labelled job posts go through the real agent; a second model (Gemma) checks every claim against its evidence; thresholds decide pass or fail.
 - **Langfuse**: one trace per run, with names, emails, phone numbers and links masked.
 - **Sentry**: errors from both services, with no personal data.
-- **`/status`**: one page for admins with today's budgets, EarlyBird's consumer, run failures and wait times, and PDL/Hunter errors.
+- **`/status`**: one page for admins with today's budgets, EarlyBird's consumer, run failures and wait times, and PDL/Exa errors.
 
 Each is off until its key is set, so nothing changes until you do the steps below. All are free with no card: Langfuse Hobby (50k units a month, 30 days of data) and Sentry Developer (5k errors a month, 1 user, 30 days).
 
@@ -1014,7 +998,7 @@ Signed in with an `ADMIN_EMAILS` account, **Status** is in the top bar (on a wid
 - **Today's budgets:** Shortlist's Gemini key against `APP_DAILY_LLM_BUDGET` / `APP_DAILY_EMBED_BUDGET` (amber at 80%, red when used up), and QStash messages against `QSTASH_DAILY_BUDGET`.
 - **Runs, last 7 days:** the failure rate, and how long people waited for the first stop (p50 and p95).
 - **EarlyBird:** "Polling" in green when the last good poll is under 40 minutes old; the lag after it (it should be 0 or close to it); pending alerts and dead letters.
-- **Background tasks** and **PDL and Hunter errors** by kind (for example "busy" or "out of credits").
+- **Background tasks** and **PDL and Exa errors** by kind (for example "busy" or "out of credits").
 
 ### F. Send me
 
@@ -1033,7 +1017,7 @@ Signed in with an `ADMIN_EMAILS` account, **Status** is in the top bar (on a wid
 
 1. On the production site, signed out, press **Try the demo**. You land on the jobs list with a blue "Demo" banner.
 2. Open Woodgrove Bank: the fit check (88/100), the resume card and the messages are filled in. **Download PDF** opens a sample PDF.
-3. Try a change, for example **Add a job**. Expected: "This is the read-only demo, so nothing here can be changed or sent." Nothing is saved and nothing is sent anywhere: every outside call (the AI service, PDL, Hunter, GitHub, Gemini, Storage, QStash, EarlyBird) is refused while a demo page loads.
+3. Try a change, for example **Add a job**. Expected: "This is the read-only demo, so nothing here can be changed or sent." Nothing is saved and nothing is sent anywhere: every outside call (the AI service, PDL, Exa, GitHub, DNS, company sites, Gemini, Storage, QStash, EarlyBird) is refused while a demo page loads.
 4. **Leave the demo and use your own resume** signs out.
 
 The account is built on the first visit and rebuilt a week later, so its dates stay believable. To hide the demo, set `DEMO_ENABLED=false` on **`shortlist-<x>`** (web) in Vercel and redeploy. Preview deployments can't use Google sign-in, so check them through the demo.
@@ -1150,7 +1134,7 @@ Generate new random values in `web/` with the same commands as section 12 B4.
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | ai | Langfuse → the project → **Project Settings** → **API Keys** → **Create new API keys**. Replace both, redeploy ai, check a new trace appears, then delete the old pair in the same list. | Nothing. |
 | `SENTRY_DSN` | web and ai (each its own Sentry project) | Sentry → the project → **Settings** → **Client Keys (DSN)**: create a new key, put its DSN in Vercel, redeploy, then disable or remove the old key there. | Nothing. |
 
-Users' own PDL, Hunter and Gemini keys are theirs: they replace or delete them in **Settings**. They're stored encrypted with `FIELD_ENCRYPTION_KEYS`.
+Users' own PDL and Gemini keys are theirs: they replace or delete them in **Settings**. They're stored encrypted with `FIELD_ENCRYPTION_KEYS`.
 
 ### B. Gemini budget exhaustion
 
