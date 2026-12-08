@@ -6,10 +6,13 @@ With the user's own PDL key:
 2. Run the cascade: never more than 5 credits, never more than the credits left.
 3. Save who was found, count the credits, and note what PDL said is left.
 
-Without one, Shortlist's own Exa key searches public profiles: a few searches at once
-(alumni, the same role, managers, recruiters), people kept only if their record says
-they work at the company now, ranked like the cascade. Each user gets a few searches a
-day, and all of them stay inside a monthly budget.
+Without one, Shortlist's own Exa key searches public profiles: six searches at once
+(alumni, the same role, managers, founders and leaders, recruiters, anyone there),
+everyone kept whose record says they work at the company now, ranked like the cascade.
+Each user gets a few searches a day, and all of them stay inside a monthly budget.
+
+A Find adds people to the card and never takes anyone away (delta 2026-12-08), so
+"Find more people" only widens the list.
 
 Searches for one (user, job) are serialised with a transaction-level advisory lock, so
 a double click can't spend credits twice.
@@ -25,7 +28,7 @@ from typing import Any
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Sum
 from django.utils import timezone
 
 from shortlist.accounts.models import User
@@ -61,7 +64,7 @@ EXA_DAILY = (
 )
 EXA_NOTHING = "We found nobody at {company} whose public profile says they work there now."
 EXA_NOTHING_NEW = "We found nobody new at {company}."
-EXA_PARTLY = "Some searches didn't answer, so try Refresh later for more people."
+EXA_PARTLY = "Some searches didn't answer, so try Find more people later."
 # What a search costs when Exa's answer doesn't say: "auto" up to 10 results, then
 # each result past 10, and each page of highlights (exa.ai/pricing, December 2026).
 EXA_SEARCH_USD = 0.007
@@ -190,15 +193,9 @@ def _order(c: ReferrerCandidate) -> tuple[Any, ...]:
 
 
 def visible(user: User, job: Job) -> list[ReferrerCandidate]:
-    """The latest search's people (and replacements since), plus anyone the user is
-    working with from an earlier search. People who left go last."""
-    found = latest_find(user, job)
-    if found is None:
-        return []
-    rows = ReferrerCandidate.objects.filter(user=user, job=job).filter(
-        Q(created_at__gte=found.created_at) | Q(status__in=ReferrerCandidate.TRACKED)
-    )
-    return sorted(rows, key=_order)
+    """Everyone found for this job, from every search: finding more only adds people.
+    People who left go last."""
+    return sorted(ReferrerCandidate.objects.filter(user=user, job=job), key=_order)
 
 
 # --- Searching ---
@@ -246,9 +243,10 @@ def find(
     fetch: cascade.Fetch | None = None,
     search: "ExaSearch | None" = None,
 ) -> Result:
-    """Run a search for `slots` people and save them. `kind` is "find" (the first 5, or
-    a Refresh) or "replace" (1 person for someone who left). The user's own PDL key
-    comes first; without one, Shortlist's Exa key."""
+    """Run a search and save who it finds. `kind` is "find" (the first search, or "Find
+    more people") or "replace" (1 person for someone who left). With the user's own PDL
+    key (it comes first) a find is `slots` people, as each one costs a credit; with
+    Shortlist's Exa key, everyone the searches turn up who works there now."""
     if usable(credential(user)) or not exa_ready():
         return _find_pdl(user, job, slots=slots, kind=kind, fetch=fetch)
     return _find_exa(user, job, slots=slots, kind=kind, search=search or exa.search)
@@ -400,8 +398,10 @@ def exa_asks(company: str, college: str, role: roles.RoleTarget | None, city: st
         asks.append(Ask(q.SAME_ROLE, f"{role.words}s working at {company}"))
     if role is None or role.role == roles.ENGINEERING:
         asks.append(Ask("managers", f"engineering managers and tech leads at {company}"))
+    asks.append(Ask("leaders", f"founders and leaders at {company}"))
     where = f" in {city}" if city else ""
     asks.append(Ask(q.HR_CITY, f"recruiters and talent acquisition at {company}{where}"))
+    asks.append(Ask("anyone", f"people who work at {company}{where}"))
     return asks
 
 
@@ -442,16 +442,18 @@ def _web_url(url: str) -> str:
     return text[:500] if text.startswith(("https://", "http://")) and len(text) <= 500 else ""
 
 
-def _exa_summary(found: int, slots: int, company: str, left: int | None, *, again: bool) -> str:
+def _exa_summary(
+    found: int, slots: int | None, company: str, left: int | None, *, again: bool
+) -> str:
+    who = "person" if found == 1 else "people"
     if found == 0:
         text = (EXA_NOTHING_NEW if again else EXA_NOTHING).format(company=company)
-    elif found < slots:
-        who = "person" if found == 1 else "people"
+    elif slots is not None and found < slots:
         text = (
             f"Found only {found} {who} at {company} whose public profile says they work there now."
         )
     else:
-        text = f"Found {found} {'person' if found == 1 else 'people'} at {company}."
+        text = f"Found {found} {'more ' if again else ''}{who} at {company}."
     if left is not None:
         text += f" {left} free search{'es' if left != 1 else ''} left today."
     return text
@@ -481,7 +483,7 @@ def _find_exa(user: User, job: Job, *, slots: int, kind: str, search: ExaSearch)
         seen_ids = set(before.values_list("provider_person_id", flat=True))
         seen_names = {n.casefold() for n in before.values_list("full_name", flat=True)}
         again = bool(seen_ids)
-        size = 20 if again else 10  # a Refresh looks further down the results
+        size = 20 if again else 10  # "Find more people" looks further down the results
         asks = exa_asks(company, profile.college_name.strip()[:200], role, city)
         answers = _run_asks(asks, size, search)
         errors = [a for _, a in answers if isinstance(a, exa.ExaError)]
@@ -514,15 +516,16 @@ def _find_exa(user: User, job: Job, *, slots: int, kind: str, search: ExaSearch)
                 {"step": ask.step, "size": size, "returned": len(answer.results), "kept": kept}
             )
 
-        alumni_taken = _alumni_on_card(user, job) if kind == ReferrerSearch.Kind.REPLACE else 0
-        picks = people.choose(found, t, slots=slots, alumni_taken=alumni_taken)
+        # A find keeps everyone who works there now; a Replace, the best one.
+        limit = None if kind == ReferrerSearch.Kind.FIND else slots
+        picks = people.choose(found, t, slots=limit)
         search_row = ReferrerSearch.objects.create(
             user=user,
             job=job,
             company_domain=job.company_domain[:200],
             steps={
                 "kind": kind,
-                "slots": slots,
+                "slots": limit,
                 "steps": steps,
                 "stopped": "error" if errors else "",
             },
@@ -564,7 +567,7 @@ def _find_exa(user: User, job: Job, *, slots: int, kind: str, search: ExaSearch)
         for n, row in enumerate(rows):
             row.rank = n
         ReferrerCandidate.objects.bulk_create(rows)
-    message = _exa_summary(len(rows), slots, company, exa_left_today(user, now), again=again)
+    message = _exa_summary(len(rows), limit, company, exa_left_today(user, now), again=again)
     if errors:
         message += f" {EXA_PARTLY}"
     return Result(message=message, new=rows)

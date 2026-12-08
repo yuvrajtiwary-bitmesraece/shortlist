@@ -249,6 +249,23 @@ def test_alumni_first_at_most_three_then_same_role_then_hr_then_the_rest() -> No
     assert [p.bucket for p in later][:3] == [q.TENURE_SAME_ROLE, q.SAME_ROLE, q.HR_CITY]
 
 
+def test_with_no_slot_limit_everyone_is_kept_and_every_alum_comes_first() -> None:
+    found = _found(
+        result("Sam Sales", "Sales Executive", ident="s", start="2015-01"),
+        result("Rita Recruiter", "Technical Recruiter", ident="r"),
+        *(
+            result(f"Alum {n}", "Analyst", ident=f"a{n}", schools=("BIT Mesra",))
+            for n in ("Ana", "Bea", "Cy", "Dev", "Ida")
+        ),
+        result("Eve Engineer", "Software Engineer", ident="e", start="2025-06"),
+    )
+    picks = people.choose(found, TARGET, slots=None)
+    assert len(picks) == len(found) == 8
+    assert [p.bucket for p in picks] == [
+        q.ALUMNI, q.ALUMNI, q.ALUMNI, q.ALUMNI, q.ALUMNI, q.SAME_ROLE, q.HR_CITY, q.LONGEST,
+    ]  # fmt: skip
+
+
 def test_a_shared_past_employer_is_named_as_the_user_writes_it() -> None:
     person = people.parse(result(past=("CONTOSO ANALYTICS PVT LTD",)), COMPANY)
     assert person

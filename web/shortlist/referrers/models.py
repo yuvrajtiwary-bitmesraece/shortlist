@@ -17,7 +17,7 @@ from shortlist.jobs.models import Job
 
 class ReferrerSearch(models.Model):
     class Kind(models.TextChoices):
-        FIND = "find"  # the first 5, or "Refresh" for 5 new people
+        FIND = "find"  # the first search, or "Find more people"
         REPLACE = "replace"  # 1 person for someone who left
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
@@ -65,10 +65,6 @@ class ReferrerCandidate(models.Model):
         MESSAGED = "messaged"
         REFERRED = "referred"
         DECLINED = "declined"
-
-    # Statuses the user set while working with someone: they stay on the card after a
-    # Refresh. ("left" doesn't: those people are gone.)
-    TRACKED = (Status.REQUEST_SENT, Status.ACCEPTED, Status.MESSAGED, Status.REFERRED)
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     search = models.ForeignKey(ReferrerSearch, on_delete=models.CASCADE, related_name="candidates")
