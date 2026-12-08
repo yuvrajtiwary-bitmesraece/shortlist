@@ -160,10 +160,14 @@ def test_after_saving_the_user_goes_back_where_they_came_from(signed_in: Client)
 def test_nobody_sees_another_users_key(client: Client, user: User, other: User) -> None:
     services.save(user, "pdl", KEY, credits_left=None, now=timezone.now())
     client.force_login(other)
+    # The last 4 as the pages show them. A bare "abcd" can turn up by chance inside the
+    # page's random tokens, which made this test fail now and then.
+    last4 = '<span class="font-mono">abcd</span>'
     page = client.get("/keys/pdl").content.decode()
-    assert "Key ending" not in page and "abcd" not in page
+    assert "Key ending" not in page and last4 not in page and KEY not in page
     settings_page = client.get("/settings").content.decode()
-    assert "not added" in settings_page and "abcd" not in settings_page
+    assert "not added" in settings_page and "key ending" not in settings_page
+    assert last4 not in settings_page and KEY not in settings_page
 
 
 def test_settings_lists_the_keys_by_their_last_four(signed_in: Client, user: User) -> None:
