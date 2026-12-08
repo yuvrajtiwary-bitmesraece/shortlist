@@ -68,7 +68,10 @@ class MessageSettingsForm(forms.Form):
 class AnswersForm(forms.Form):
     questions = forms.CharField(
         label="Questions from the application",
-        help_text=f"One question per line, up to {MAX_QUESTIONS}.",
+        help_text=(
+            f"One question per line, up to {MAX_QUESTIONS}. If the form sets a limit, add it: "
+            "Why do you want to join us? (150 words)"
+        ),
         max_length=MAX_QUESTIONS * (MAX_QUESTION_CHARS + 1),
         widget=forms.Textarea(attrs={"class": AREA, "rows": "4"}),
     )

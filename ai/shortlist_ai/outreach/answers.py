@@ -1,12 +1,17 @@
-"""Application answers (spec 3.8, Appendix D).
+"""Application answers (spec 3.8, Appendix D; delta 2026-12-09).
 
 The user pastes up to 5 questions from an application form. Each question gets its
 own hybrid search over the user's evidence; one model call then drafts every answer
-(at most 80 words each) from that evidence only. An answer is kept only if it passes
-the deterministic checks (every number and tool in it is in the evidence it cites).
-Anything the evidence doesn't cover is flagged for the user to answer themselves.
+from that evidence and the job post, within the limit the question states ("(150
+words)", "500 characters"), else 80 words. "Why do you want to join us?" is answered
+by linking what the post says about the role and company to what the user has done:
+facts about the company come only from the post, facts about the user only from
+their evidence. An answer is kept only if it passes the deterministic checks (every
+number and tool in it is in the evidence it cites, or in the post when it cites
+it). What only the user knows (salary, notice period, visas, …) is left to them.
 """
 
+import re
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -23,15 +28,30 @@ from .why_me import strip_tags, tone_problems, words
 
 MAX_QUESTIONS = 5
 MAX_QUESTION_CHARS = 500
-MAX_WORDS = 80
+MAX_WORDS = 80  # when the question states no limit
+MAX_ASKED_WORDS = 300  # the most a stated limit can ask for
+CHARS_PER_WORD = 7  # to turn a character limit into words for the model
 EVIDENCE_PER_QUESTION = 4
-MAX_OUTPUT_TOKENS = 2048
+EVIDENCE_FOR_MOTIVATION = 6
+MAX_JOB_CHARS = 4000  # of the post's text, for "why us" answers
+MAX_OUTPUT_TOKENS = 4096
+
+# "(150 words)", "max 200 words", "in 100-150 words", "500 characters", "300 chars".
+_LIMIT = re.compile(r"(\d{2,4})\s*(words?|characters?|chars?)\b", re.IGNORECASE)
+# Questions about why this job, this company or this candidate: their search also
+# looks for evidence matching the job, since the question's own words match little.
+_MOTIVATION = re.compile(
+    r"\bwhy\b|\binterest|\bexcit|\bmotivat|\bjoin\b|\bfit\b|\bwant to work|\bdraws? you",
+    re.IGNORECASE,
+)
 
 INSUFFICIENT = "You haven't shown this anywhere — answer yourself or add a note to your profile."
 HELD_BACK = (
     "Our draft said something your evidence doesn't, so we left it out. "
     "Answer this yourself or add a note to your profile."
 )
+TOO_LONG = "Our draft ran over the limit, so we left it out. Try again, or answer this yourself."
+STOCK = "Our draft used a stock phrase, so we left it out. Try again, or answer this yourself."
 
 
 class _Strict(BaseModel):
@@ -41,9 +61,13 @@ class _Strict(BaseModel):
 class DraftAnswer(_Strict):
     id: str = Field(description="Question id, for example q1.")
     answer: str | None = Field(
-        default=None, description="At most 80 words. Null if the evidence doesn't cover it."
+        default=None,
+        description="Within the question's word limit. Null if it can't be answered honestly.",
     )
     cites: list[str] = Field(default_factory=list, description="Evidence ids the answer uses.")
+    cites_job: bool = Field(
+        default=False, description="True if the answer uses facts from the job post."
+    )
     insufficient_evidence: bool = False
 
 
@@ -58,6 +82,8 @@ class Answer:
     insufficient: bool = True
     evidence_ids: tuple[str, ...] = ()
     note: str = INSUFFICIENT
+    word_limit: int = MAX_WORDS
+    char_limit: int | None = None  # when the question counts characters
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -66,7 +92,32 @@ class Answer:
             "insufficient": self.insufficient,
             "evidence_ids": list(self.evidence_ids),
             "note": self.note,
+            "word_limit": self.word_limit,
+            "char_limit": self.char_limit,
         }
+
+
+@dataclass(frozen=True)
+class Limit:
+    words: int  # what the model is asked for, and checked against
+    chars: int | None = None  # when the question counts characters
+
+
+def limit_for(question: str) -> Limit:
+    """The length the question asks for; 80 words when it says none. "100-150 words"
+    reads as 150 (the last number before the unit)."""
+    m = _LIMIT.search(question)
+    if m is None:
+        return Limit(MAX_WORDS)
+    n = int(m.group(1))
+    if m.group(2).casefold().startswith("word"):
+        return Limit(max(20, min(n, MAX_ASKED_WORDS)))
+    chars = max(100, min(n, MAX_ASKED_WORDS * CHARS_PER_WORD))
+    return Limit(max(15, chars // CHARS_PER_WORD), chars)
+
+
+def is_motivation(question: str) -> bool:
+    return bool(_MOTIVATION.search(question))
 
 
 @dataclass(frozen=True)
@@ -83,10 +134,24 @@ def clean_questions(questions: list[str]) -> list[str]:
     return [q for q in cleaned if q][:MAX_QUESTIONS]
 
 
+def _job_focus(job: dict[str, Any]) -> str:
+    """What the job is about, in a few words, for searching the user's evidence."""
+    parsed = job.get("parsed") or {}
+    musts = [str(r.get("text") or "") for r in parsed.get("must_have") or [] if isinstance(r, dict)]
+    return " ".join([str(job.get("title") or ""), *musts])[:400]
+
+
 async def find_evidence(
-    db: Database, embedder: Embedder, user_id: UUID, questions: list[str]
+    db: Database,
+    embedder: Embedder,
+    user_id: UUID,
+    questions: list[str],
+    job: dict[str, Any] | None = None,
 ) -> Found:
-    results = await search(db, embedder, user_id, questions, top=EVIDENCE_PER_QUESTION)
+    focus = _job_focus(job or {})
+    queries = [f"{q} {focus}".strip() if is_motivation(q) else q for q in questions]
+    top = EVIDENCE_FOR_MOTIVATION if any(map(is_motivation, questions)) else EVIDENCE_PER_QUESTION
+    results = await search(db, embedder, user_id, queries, top=top)
     texts: dict[str, str] = {}
     per_question: list[list[str]] = []
     for hits in results:
@@ -103,12 +168,24 @@ def system_prompt() -> str:
     return prompt("answers") + "\n" + prompt("common")
 
 
+def job_text(job: dict[str, Any]) -> str:
+    """The post as the model reads it, and as an answer citing it is checked against."""
+    return strip_tags(str(job.get("description") or ""))[:MAX_JOB_CHARS]
+
+
 def user_prompt(job: dict[str, Any], questions: list[str], found: Found) -> str:
     lines = ["<job>", strip_tags(f"{job.get('title') or ''} at {job.get('company') or ''}")]
+    post = job_text(job)
+    if post:
+        lines.append(f"The post: {post}")
     lines += ["</job>", "<questions>"]
     for n, (question, ids) in enumerate(zip(questions, found.per_question, strict=True), 1):
         shorts = ", ".join(found.short_ids[i] for i in ids) or "none"
-        lines.append(f"q{n}: {strip_tags(question)} (evidence: {shorts})")
+        limit = limit_for(question)
+        size = f"at most {limit.words} words"
+        if limit.chars:
+            size += f" and {limit.chars} characters"
+        lines.append(f"q{n}: {strip_tags(question)} (evidence: {shorts}; {size})")
     lines += ["</questions>", "<evidence>"]
     for evidence_id, short in found.short_ids.items():
         lines.append(f"{short}: {strip_tags(found.texts[evidence_id])}")
@@ -116,28 +193,54 @@ def user_prompt(job: dict[str, Any], questions: list[str], found: Found) -> str:
     return "\n".join(lines)
 
 
-def check(output: DraftAnswers, questions: list[str], found: Found) -> list[Answer]:
-    """The model's drafts → answers the user can trust, question by question."""
+def check(output: DraftAnswers, questions: list[str], found: Found, post: str = "") -> list[Answer]:
+    """The model's drafts → answers the user can trust, question by question. An answer
+    rests on at least one piece of the user's evidence; one that cites the post (`post`)
+    may also use the post's facts."""
     by_short = {short: evidence_id for evidence_id, short in found.short_ids.items()}
     drafts = {d.id.strip().lower(): d for d in output.answers}
     answers = []
     for n, question in enumerate(questions, start=1):
+        limit = limit_for(question)
         draft = drafts.get(f"q{n}")
         text = " ".join((draft.answer or "").split()) if draft else ""
         if draft is None or draft.insufficient_evidence or not text:
-            answers.append(Answer(question))
+            answers.append(Answer(question, word_limit=limit.words, char_limit=limit.chars))
             continue
         cites = [by_short[c.strip().lower()] for c in draft.cites if c.strip().lower() in by_short]
         cites = list(dict.fromkeys(cites))
         if not cites:
-            answers.append(Answer(question))
+            answers.append(Answer(question, word_limit=limit.words, char_limit=limit.chars))
             continue
         cited_texts = [found.texts[c] for c in cites]
-        if words(text) > MAX_WORDS or bullet_problems(text, cited_texts) or tone_problems(text):
-            answers.append(Answer(question, note=HELD_BACK))
+        if draft.cites_job and post:
+            cited_texts.append(post)
+        # A character limit is what the form enforces; its word count only guides the model.
+        if (len(text) > limit.chars) if limit.chars else (words(text) > limit.words):
+            answers.append(
+                Answer(question, note=TOO_LONG, word_limit=limit.words, char_limit=limit.chars)
+            )
+            continue
+        if bullet_problems(text, cited_texts):
+            answers.append(
+                Answer(question, note=HELD_BACK, word_limit=limit.words, char_limit=limit.chars)
+            )
+            continue
+        if tone_problems(text):
+            answers.append(
+                Answer(question, note=STOCK, word_limit=limit.words, char_limit=limit.chars)
+            )
             continue
         answers.append(
-            Answer(question, text, insufficient=False, evidence_ids=tuple(cites), note="")
+            Answer(
+                question,
+                text,
+                insufficient=False,
+                evidence_ids=tuple(cites),
+                note="",
+                word_limit=limit.words,
+                char_limit=limit.chars,
+            )
         )
     return answers
 
@@ -152,9 +255,12 @@ async def answer(
 ) -> tuple[list[Answer], Generation[DraftAnswers] | None]:
     """Raises LLMError when the model fails: the caller shows the message and the user
     tries again (nothing is saved)."""
-    found = await find_evidence(db, embedder, user_id, questions)
+    found = await find_evidence(db, embedder, user_id, questions, job)
     if not found.texts:
-        return [Answer(q) for q in questions], None
+        return [
+            Answer(q, word_limit=limit_for(q).words, char_limit=limit_for(q).chars)
+            for q in questions
+        ], None
     generation = await llm.structured(
         "answer_questions",
         DraftAnswers,
@@ -162,4 +268,4 @@ async def answer(
         user_prompt(job, questions, found),
         max_output_tokens=MAX_OUTPUT_TOKENS,
     )
-    return check(generation.value, questions, found), generation
+    return check(generation.value, questions, found, job_text(job)), generation

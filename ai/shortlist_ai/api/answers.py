@@ -63,7 +63,12 @@ async def answer_questions(
             payer.llm,
             payer.embedder,
             body.user_id,
-            {"title": job.title, "company": job.company},
+            {
+                "title": job.title,
+                "company": job.company,
+                "description": job.description,
+                "parsed": job.parsed,
+            },
             body.questions,
         )
     except LLMError as exc:

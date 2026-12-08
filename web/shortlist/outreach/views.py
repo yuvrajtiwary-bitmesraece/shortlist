@@ -185,6 +185,14 @@ def mark_email_sent(request: HttpRequest, job_id: UUID) -> HttpResponse:
 # --- Application answers ---
 
 
+def _limit(value: Any, default: int | None, most: int) -> int | None:
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return default
+    return n if 0 < n <= most else default
+
+
 def _save_answers(user: User, job_id: UUID, found: list[dict[str, Any]]) -> None:
     rows = []
     for item in found:
@@ -202,6 +210,9 @@ def _save_answers(user: User, job_id: UUID, found: list[dict[str, Any]]) -> None
                     "evidence_ids": [str(i) for i in item.get("evidence_ids") or []][:10],
                     "note": str(item.get("note") or "")[:300],
                     "word_count": len(text.split()),
+                    # The limit the question stated ("(150 words)"), else 80 words.
+                    "word_limit": _limit(item.get("word_limit"), 80, 300),
+                    "char_limit": _limit(item.get("char_limit"), None, 2100),
                 },
             )
         )

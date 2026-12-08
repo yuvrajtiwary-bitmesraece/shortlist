@@ -29,7 +29,7 @@ After the gate, the agent goes on: `draft_resume → verify_claims → critic`, 
 - The LinkedIn note is shortened to 200 characters (300 with Premium) in a fixed order: location, brief, role, then the resume link. The page says what was left out.
 - The cold email's one "why me" line is the only model-written part. It may cite only proven must-haves, and goes in only if it passes the same number and tool checks as resume lines.
 - **Open in Gmail** is a compose link kept under 2,000 characters; nothing is ever sent for the user.
-- Application answers: the user pastes up to 5 questions; each gets its own hybrid search, and one model call drafts answers of at most 80 words. An answer that cites nothing or fails the checks is flagged for the user to answer themselves.
+- Application answers: the user pastes up to 5 questions; each gets its own hybrid search, and one model call drafts answers from that evidence and the job post, within the limit the question states (80 words if none); "why us" questions link the post to the user's own work. An answer that cites nothing or fails the checks is flagged for the user to answer themselves.
 
 ## How a job finds people who could refer you
 
