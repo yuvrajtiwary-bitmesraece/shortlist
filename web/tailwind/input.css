@@ -8,8 +8,8 @@
  * wherever they can.
  *
  * Smoothness rules (the site should never stutter):
- * - no backdrop blur on cards or large areas: it repaints on every scroll frame (the
- *   header's short strip is the one exception);
+ * - no backdrop blur and no blur filter anywhere: either is redrawn on every scroll
+ *   frame (a soft glow is a radial gradient instead);
  * - looping motion only moves transform and opacity, which the GPU composites;
  * - the background glow is one fixed layer, painted once;
  * - everything that loops stops under prefers-reduced-motion.
@@ -867,17 +867,12 @@
   }
 
   /* --- Site chrome ------------------------------------------------------------- */
-  /* The one blurred surface: a short strip, so the blur stays cheap while scrolling,
-     and dark enough that text sliding under it never reads through. */
+  /* Solid, not frosted: a backdrop blur is redrawn on every scroll frame, which made
+     fast scrolling stutter on laptops (2026-12-09). Dark enough that text sliding
+     under it never reads through. */
   .site-header {
     @apply sticky top-0 z-40 border-b border-white/[0.06] bg-ink-950/95;
     view-transition-name: site-header;
-  }
-  @supports (backdrop-filter: blur(1px)) {
-    .site-header {
-      @apply bg-ink-950/75;
-      backdrop-filter: blur(18px) saturate(140%);
-    }
   }
   /* Product window (home page): a quiet frame around a live-looking preview. */
   .window {
@@ -899,6 +894,21 @@
   /* The home page's sample run, played like a short film by static/js/home.js. Only
      opacity and transform move (the score ring's arc is a 96 px SVG); nothing plays
      off screen or under reduced motion, where the served still frame stays. */
+  /* The still frame the page is served with: the bar at 70 % (home.js takes over). */
+  .demo .run-progress > span {
+    transform: scaleX(0.7);
+  }
+  /* Off screen the film pauses, and so do its loops (sifting bars, halo, sheen). */
+  .demo[data-paused] *,
+  .demo[data-paused] *::before,
+  .demo[data-paused] *::after {
+    animation-play-state: paused;
+  }
+  /* The light behind the window: a gradient, not a blur filter. */
+  .demo-glow {
+    @apply pointer-events-none absolute -inset-x-10 -top-10 -bottom-6 -z-10;
+    background: radial-gradient(50% 55% at 50% 50%, rgb(124 58 237 / 0.16), transparent 100%);
+  }
   .demo-side {
     @apply border-t border-white/[0.06] pt-5 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-6;
   }

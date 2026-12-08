@@ -38,12 +38,12 @@
 
   {% comment %}Product window: what a run looks like (an illustration, not a real person's run).
      As served it's a still frame; static/js/home.js plays it like a short film while
-     it's on screen, and leaves the still frame alone under reduced motion.{% endcomment %}
+     it's on screen (from this very frame), and leaves it alone under reduced motion.{% endcomment %}
   <section class="relative mx-auto mt-14 max-w-3xl sm:mt-20" aria-label="What a run looks like">
-    <div class="pointer-events-none absolute -inset-x-10 -top-10 -bottom-6 -z-10 rounded-[3rem] bg-violet-600/10 blur-3xl" aria-hidden="true"></div>
+    <div class="demo-glow" aria-hidden="true"></div>
     <p class="sr-only">An example run for a Backend Engineer job: Shortlist reads the job, matches your evidence to its 4 must-haves, checks for deal-breakers, tailors your resume, and hands it to you to review. Fit score 82 out of 100.</p>
     <div class="demo-bloom" data-demo-bloom aria-hidden="true"></div>
-    <div class="window float">
+    <div class="window">
       <div class="window-bar"><i></i><i></i><i></i><span class="ml-3 truncate text-xs text-ink-500">Backend Engineer · Example Labs</span></div>
       <div class="demo grid gap-6 p-5 sm:grid-cols-[1fr_12.5rem] sm:p-7" data-demo data-phase="run" aria-hidden="true">
         <div class="min-w-0">
@@ -55,7 +55,7 @@
             </p>
             <span class="text-xs text-ink-400 tabular-nums" data-demo-count>3 of 5</span>
           </div>
-          <div class="run-progress"><span class="w-[60%] [transform:none]" data-demo-bar></span></div>
+          <div class="run-progress"><span data-demo-bar></span></div>
           <ol class="stepper">
             {% include "includes/demo_step.html" with state="done" title="Read the job" detail="12 requirements, 4 must-haves." active="Reading the job post…" done="12 requirements, 4 must-haves." %}
             {% include "includes/demo_step.html" with state="done" title="Match your evidence" detail="Proven 3 of 4 must-haves." active="Matching your lines…" done="Proven 3 of 4 must-haves." %}

@@ -24,7 +24,12 @@ def test_home_serves_the_sample_run_as_a_still_frame_with_its_player(client: Cli
     assert 'data-active="Reading the job post…"' in demo
     assert "12 requirements, 4 must-haves." in demo  # the still frame's lines are there
     assert "style=" not in demo
+    # The still frame is the film's "tailoring" moment, which home.js carries on from.
+    assert 'data-state="active" data-demo-step data-active="Checking each line' in demo
+    assert "Tailoring your resume" in demo and ">3 of 5<" in demo
     assert "Fit score 82 out of 100" in body  # what screen readers get instead
+    # Blurs redraw on every scroll frame (fast scrolling stuttered on a laptop).
+    assert "blur-" not in body and 'class="window float"' not in body
 
 
 def test_login_page_has_no_password_field(client: Client) -> None:
