@@ -106,7 +106,9 @@ def new(request: HttpRequest) -> HttpResponse:
                 return HttpResponseClientRedirect(url)
             return redirect(url)
     template = "jobs/_new_form.html" if getattr(request, "htmx", False) else "jobs/new.html"
-    return render(request, template, {"form": form}, status=400 if form.errors else 200)
+    # 422, which HTMX is set to draw (base.html): with 400 it drew nothing, so a link that
+    # couldn't be read looked like no answer at all (delta 2026-12-08).
+    return render(request, template, {"form": form}, status=422 if form.errors else 200)
 
 
 @login_required

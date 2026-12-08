@@ -121,7 +121,7 @@ def test_form_errors_come_back_as_the_form_alone(signed_in: Client) -> None:
     response = signed_in.post(
         reverse("jobs_new"), {"text": "Python dev", "url": ""}, headers={"HX-Request": "true"}
     )
-    assert response.status_code == 400
+    assert response.status_code == 422  # HTMX draws a 422 (base.html), not a 400
     body = response.content.decode()
     assert "<html" not in body
     assert 'id="job-form"' in body and "too short" in body
@@ -143,7 +143,7 @@ def test_linkedin_links_ask_for_the_text_and_nothing_is_fetched(signed_in: Clien
             reverse("jobs_new"), {"text": "", "url": "https://www.linkedin.com/jobs/view/123"}
         )
         assert not mock.calls
-    assert response.status_code == 400
+    assert response.status_code == 422
     assert "LinkedIn doesn&#x27;t let other sites read its job posts" in response.content.decode()
     assert not Job.objects.exists()
 
@@ -170,6 +170,75 @@ def test_a_greenhouse_link_is_read_through_its_api(
         "San Francisco, CA",
     )
     assert job.url == "https://stripe.com/jobs/search?gh_jid=8138044"
+
+
+ADP_URL = (
+    "https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html"
+    "?cid=f93572d0-23af-4fc8-978b-3dc51f63c8fa&ccId=19000101_000003&jobId=594166"
+    "&source=LR&lang=en_US&jwId=SYS:JW:001"
+)
+ADP_API = (
+    "https://workforcenow.adp.com/mascsr/default/careercenter/public/events/staffing/v1/"
+    "job-requisitions/594166"
+)
+
+
+def test_an_adp_link_is_read_through_the_data_its_page_reads(
+    signed_in: Client, user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fetch, "_resolve", lambda host, port: ["93.184.216.34"])
+    reply = json.loads((ATS / "adp_job.json").read_text("utf-8"))
+    with respx.mock:
+        route = respx.get(ADP_API).respond(json=reply)
+        response = signed_in.post(
+            reverse("jobs_new"), {"text": "", "url": ADP_URL}, headers={"HX-Request": "true"}
+        )
+    assert response.status_code == 200
+    job = Job.objects.get(owner=user)
+    assert response["HX-Redirect"] == reverse("job_detail", args=[job.id])
+    assert route.calls.last.request.url.params["cid"] == "f93572d0-23af-4fc8-978b-3dc51f63c8fa"
+    assert (job.source, job.title, job.location_raw, job.url) == (
+        Job.Source.URL,
+        "Software Engineer",
+        "Noida, Uttar Pradesh, IN",
+        ADP_URL,
+    )
+    assert "About Rightsline" in job.description
+
+
+def test_a_link_that_cant_be_read_says_why_on_the_form(
+    signed_in: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page drawn by JavaScript has no job text: the form says so, with a status HTMX
+    draws. It used to answer 400, which HTMX ignores, so nothing seemed to happen."""
+    monkeypatch.setattr(fetch, "_resolve", lambda host, port: ["93.184.216.34"])
+    shell = "<html><body><div id=app></div><script src=/app.js></script></body></html>"
+    with respx.mock:
+        respx.get("https://careers.example.com/job/1").respond(
+            200, text=shell, headers={"Content-Type": "text/html"}
+        )
+        response = signed_in.post(
+            reverse("jobs_new"),
+            {"text": "", "url": "https://careers.example.com/job/1"},
+            headers={"HX-Request": "true"},
+        )
+    assert response.status_code == 422
+    body = response.content.decode()
+    assert 'id="job-form"' in body and "find the job text on that page" in body
+    assert not Job.objects.exists()
+
+
+def test_every_page_says_when_a_request_fails(signed_in: Client) -> None:
+    """422 is drawn; other failures show the box static/js/app.js fills in."""
+    body = signed_in.get(reverse("jobs_new")).content.decode()
+    config = re.search(r"name=\"htmx-config\" content='([^']+)'", body)
+    assert config is not None
+    handling = json.loads(config.group(1))["responseHandling"]
+    assert handling.index({"code": "422", "swap": True}) < handling.index(
+        {"code": "[45]..", "swap": False, "error": True}
+    )
+    assert "js/app" in body
+    assert 'id="request-error"' in body and " hidden>" in body
 
 
 def test_adding_jobs_has_a_per_minute_limit(user: User) -> None:

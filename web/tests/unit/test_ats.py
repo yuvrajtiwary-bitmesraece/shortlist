@@ -1,5 +1,6 @@
-"""Greenhouse / Lever / Ashby links and replies (spec 3.5, 9), on real responses saved
-2026-12-06 and trimmed (tests/fixtures/ats). Plus the job text helpers."""
+"""Greenhouse / Lever / Ashby / ADP links and replies (spec 3.5, 9), on real responses
+saved 2026-12-06 (ADP 2026-12-08) and trimmed (tests/fixtures/ats). Plus the job text
+helpers."""
 
 import json
 from pathlib import Path
@@ -15,6 +16,12 @@ from shortlist.jobs.text import clip, html_to_text, page_to_text
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "ats"
 LEVER_ID = "6ed76ce8-4156-4b60-b120-403538bd66cd"
 ASHBY_ID = "240d459b-696d-43eb-8497-fab3e56ecd9b"
+ADP_CID = "f93572d0-23af-4fc8-978b-3dc51f63c8fa"
+ADP_PAGE = "https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html"
+ADP_API = (
+    "https://workforcenow.adp.com/mascsr/default/careercenter/public/events/staffing/v1/"
+    "job-requisitions"
+)
 
 
 def load(name: str) -> Any:
@@ -51,6 +58,26 @@ def public_dns(monkeypatch: pytest.MonkeyPatch) -> None:
             f"https://jobs.ashbyhq.com/openai/{ASHBY_ID}/application",
             AtsRef("ashby", "openai", ASHBY_ID),
         ),
+        (
+            f"{ADP_PAGE}?cid={ADP_CID}&ccId=19000101_000003&jobId=594166&source=LR&lang=en_US",
+            AtsRef("adp", ADP_CID, "594166", "en_US"),
+        ),
+        (
+            f"{ADP_PAGE}?cid={ADP_CID.upper()}&jobId=594166&lang=fr_CA",
+            AtsRef("adp", ADP_CID, "594166", "fr_CA"),
+        ),
+        (
+            f"{ADP_PAGE}?cid={ADP_CID}&jobId=594166&lang=x",
+            AtsRef("adp", ADP_CID, "594166", "en_US"),
+        ),
+        (f"{ADP_PAGE}?cid=nope&jobId=594166", None),
+        (f"{ADP_PAGE}?cid={ADP_CID}&jobId=12a", None),
+        (f"{ADP_PAGE}?cid={ADP_CID}", None),
+        (  # answered 500 for the same job: read as a page
+            f"https://workforcenow.cloud.adp.com/mascsr/default/mdf/recruitment/recruitment.html"
+            f"?cid={ADP_CID}&jobId=594166",
+            None,
+        ),
         ("https://job-boards.eu.greenhouse.io/acme/jobs/123", None),  # no EU API: read as a page
         ("https://boards.greenhouse.io/stripe/jobs/not-a-number", None),
         ("https://jobs.lever.co/palantir", None),
@@ -71,6 +98,9 @@ def test_api_urls() -> None:
     )
     assert ats.api_url(AtsRef("ashby", "openai", ASHBY_ID)) == (
         "https://api.ashbyhq.com/posting-api/job-board/openai"
+    )
+    assert ats.api_url(AtsRef("adp", ADP_CID, "594166", "fr_CA")) == (
+        f"{ADP_API}/594166?cid={ADP_CID}&lang=fr_CA"
     )
 
 
@@ -106,6 +136,34 @@ def test_ashby_board_reply_is_searched_for_the_job() -> None:
     with pytest.raises(fetch.FetchError) as caught:
         ats.from_ashby(load("ashby_board.json"), "00000000-0000-0000-0000-000000000000", "u")
     assert caught.value.message == ats.GONE
+
+
+def test_adp_job_becomes_plain_text() -> None:
+    post = ats.from_adp(load("adp_job.json"), "https://workforcenow.adp.com/x")
+    assert (post.title, post.company, post.location, post.url) == (
+        "Software Engineer",
+        "",
+        "Noida, Uttar Pradesh, IN",
+        "https://workforcenow.adp.com/x",
+    )
+    lines = post.text.splitlines()
+    assert lines[:2] == ["Software Engineer", "Noida, Uttar Pradesh, IN"]
+    assert "About Rightsline:" in post.text
+    assert "\u2019" in post.text  # &rsquo; became a real apostrophe
+    assert "<" not in post.text and "&rsquo;" not in post.text and "font-family" not in post.text
+
+
+@respx.mock
+def test_reading_an_adp_job_that_is_gone_says_so() -> None:
+    # A job that's gone: 200 with an empty requisition. An unknown company: 404 (HTML).
+    respx.get(f"{ADP_API}/1?cid={ADP_CID}&lang=en_US").respond(
+        200, json={"postingInstructions": [], "links": [], "requisitionLocations": []}
+    )
+    respx.get(f"{ADP_API}/2?cid={ADP_CID}&lang=en_US").respond(404, text="<html>404</html>")
+    for job_id in ("1", "2"):
+        with pytest.raises(fetch.FetchError) as caught:
+            ats.read(AtsRef("adp", ADP_CID, job_id, "en_US"), "https://workforcenow.adp.com/x")
+        assert caught.value.message == ats.GONE
 
 
 @respx.mock
