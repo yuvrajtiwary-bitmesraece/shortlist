@@ -5,7 +5,8 @@
 <form id="review-form" class="review" aria-labelledby="review-heading" novalidate>
   <h3 id="review-heading" class="text-lg font-semibold">Review your tailored resume</h3>
   <p class="mt-1 text-sm font-medium">{{ question.question }}</p>
-  <p class="mt-1 text-xs text-slate-400">Every line comes from your own resume. Where we changed the wording, <del class="diff-del">removed</del> and <ins class="diff-ins">added</ins> words are marked. Under each line is the evidence it rests on.</p>
+  <p class="mt-1 text-sm text-slate-300">Every line comes from your own resume. Where we changed the wording, <del class="diff-del">removed words</del> and <ins class="diff-ins">added words</ins> are marked. Under each line is the evidence it rests on.</p>
+  <p class="mt-2 text-sm font-medium">{% if reworded %}{{ reworded }} line{{ reworded|pluralize }} reworded, marked <span class="pill pill-info">Reworded</span>. Every other line is word for word.{% else %}No line was reworded: every line is word for word from your resume.{% endif %}</p>
   {% if warnings %}
     <p class="alert-warning mt-3" role="alert">Some of your edits name things your sources don't show. Check the marked lines. To keep them anyway, tick the box at the end.</p>
   {% endif %}

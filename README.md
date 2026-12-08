@@ -101,7 +101,7 @@ The core promise: every claim on the resume and in a message can be traced to so
 | AI service | FastAPI, LangGraph 1.2 with Postgres checkpoints, the google-genai SDK, psycopg 3 (async) |
 | Models | Gemini 3.5 Flash-Lite (fallback: 3.1 Flash-Lite), Gemini Embedding 2 (768 dimensions), Gemma 4 31B as the eval judge |
 | Data | Supabase Postgres with pgvector (HNSW) and full-text search, combined with reciprocal rank fusion; Supabase Storage (S3 API) for private PDFs |
-| PDF | Typst (Python bindings), a built-in OFL font |
+| PDF | Typst (Python bindings), XCharter (free Bitstream Charter licence) |
 | Background work | Django Tasks with a QStash backend; QStash schedules |
 | EarlyBird link | Kafka consumer (confluent-kafka), HMAC-signed webhooks |
 | Hosting | Vercel Hobby, two projects in Mumbai (`bom1`); Python 3.13 |

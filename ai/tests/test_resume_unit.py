@@ -53,7 +53,7 @@ def test_resolve_takes_only_each_entrys_own_bullets_once() -> None:
     assert [(i["entry_id"], i["org"], i["title"], i["start"]) for i in exp] == [
         (X["x1"], "Acme Payments", "Backend Engineering Intern", "Jan 2025")
     ]
-    first, second = exp[0]["bullets"]
+    first, second, third = exp[0]["bullets"]
     assert first == {
         "id": "b1",
         "text": material()["evidence"][0]["text"],
@@ -62,14 +62,23 @@ def test_resolve_takes_only_each_entrys_own_bullets_once() -> None:
         "original_text": material()["evidence"][0]["text"],
         "change": "none",
         "note": "",
+        "rank": 0,
     }
-    assert second["id"] == "b2" and second["change"] == "edited"
+    assert second["id"] == "b2" and second["change"] == "edited" and second["rank"] == 1
     assert second["text"] == "Cut p95 latency from 420 ms to 180 ms"
     assert second["evidence_ids"] == [E["e2"], E["e6"]]
+    # Left out by the model: kept anyway, word for word, ranked after everything chosen.
+    assert (third["source_id"], third["change"], third["rank"]) == (E["e3"], "none", 3)
     (project,) = items(resolved, "projects")
     assert project["name"] == "Ledger CLI" and project["url"] == "[URL_1]"
-    assert [b["id"] for b in project["bullets"]] == ["b3"]
-    assert resolved["skills"] == ["Python", "Django"]
+    assert [(b["id"], b["source_id"], b["rank"]) for b in project["bullets"]] == [
+        ("b4", E["e4"], 4),
+        ("b5", E["e5"], 2),
+    ]
+    # The model's order first, then the rest of the candidate's skills.
+    assert resolved["skills"] == [
+        "Python", "Django", "PostgreSQL", "FastAPI", "Redis", "Docker", "Git"
+    ]  # fmt: skip
     assert resolved["education"] == material()["education"]
     assert resolved["achievements"] == material()["achievements"]
 
@@ -227,25 +236,28 @@ def test_settle_reverts_unsupported_and_overlong_edits() -> None:
     assert doc["sections"][0]["items"][0]["bullets"][0]["change"] == "edited"  # not mutated
 
 
-def test_settle_enforces_the_budget() -> None:
-    lines = [bullet(f"b{n}", f"Built ledger feature {n}", "e1") for n in range(1, 7)]
+def test_settle_only_stops_runaway_resumes() -> None:
+    lines = [
+        dict(bullet(f"b{n}", f"Built ledger feature {n}", "e1"), rank=9 - n) for n in range(1, 10)
+    ]
     doc = content(experience=lines)
     project = doc["sections"][1]["items"][0]
-    doc["sections"][1]["items"] = [dict(project, name=f"P{n}") for n in range(5)]
+    doc["sections"][1]["items"] = [dict(project, name=f"P{n}") for n in range(9)]
     settled = review.settle(doc, {"bullets": {}}, {})
-    assert len(items(settled, "experience")[0]["bullets"]) == 4
-    assert [p["name"] for p in items(settled, "projects")] == ["P0", "P1", "P2"]
+    kept = [b["id"] for b in items(settled, "experience")[0]["bullets"]]
+    assert kept == [f"b{n}" for n in range(2, 10)]  # b1 ranked last, so it went
+    assert [p["name"] for p in items(settled, "projects")] == [f"P{n}" for n in range(8)]
 
 
-def test_settle_trims_to_sixteen_bullets_in_all() -> None:
+def test_settle_trims_to_forty_bullets_in_all() -> None:
     doc = content()
     exp = doc["sections"][0]["items"][0]
     doc["sections"][0]["items"] = [
-        dict(exp, bullets=[bullet(f"b{i}{n}", f"Built thing {i}-{n}", "e1") for n in range(4)])
-        for i in range(5)
+        dict(exp, bullets=[bullet(f"b{i}{n}", f"Built thing {i}-{n}", "e1") for n in range(8)])
+        for i in range(6)
     ]
     settled = review.settle(doc, {"bullets": {}}, {})
-    assert sum(1 for _ in iter_bullets(settled)) == 16
+    assert sum(1 for _ in iter_bullets(settled)) == 40
 
 
 def test_apply_decisions_keeps_reverts_edits_and_removes() -> None:

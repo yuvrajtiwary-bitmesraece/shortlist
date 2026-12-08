@@ -78,11 +78,13 @@ def review(request: HttpRequest, run_id: UUID) -> HttpResponse:
     }
     warnings = question.get("warnings") or {}
     decisions = question.get("decisions") or {}
+    sections = review_view.build(content, evidence, warnings, decisions)
     context = {
         "closed": False,
         "run": run,
         "question": question,
-        "sections": review_view.build(content, evidence, warnings, decisions),
+        "sections": sections,
+        "reworded": review_view.reworded(sections),
         "skills": content.get("skills") or [],
         "warnings": warnings,
     }

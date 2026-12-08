@@ -78,6 +78,11 @@ def _span(start: str, end: str) -> str:
     return " – ".join(p for p in (start, end) if p)
 
 
+def reworded(sections: list[SectionView]) -> int:
+    """How many lines the draft reworded, for the count above the review."""
+    return sum(b.changed for s in sections for item in s.items for b in item.bullets)
+
+
 def evidence_ids(content: dict[str, Any]) -> set[str]:
     return {
         str(i)

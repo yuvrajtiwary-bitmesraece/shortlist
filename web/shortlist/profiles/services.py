@@ -181,7 +181,10 @@ def confirm_initial(profile: Profile, upload: ResumeUpload) -> dict[str, Any]:
             "achievements": "\n".join(show(a) for a in data.get("achievements") or []),
         },
         "education": [
-            {k: show(e.get(k)) for k in ("school", "degree", "field", "start", "end", "score")}
+            {
+                k: show(e.get(k))
+                for k in ("school", "degree", "field", "location", "start", "end", "score")
+            }
             for e in education
         ],
         "experience": [
@@ -196,6 +199,8 @@ def confirm_initial(profile: Profile, upload: ResumeUpload) -> dict[str, Any]:
             {
                 "name": show(p.get("name")),
                 "tech": ", ".join(p.get("tech") or []),
+                "start": show(p.get("start")),
+                "end": show(p.get("end")),
                 "links": "\n".join(_entry_links(p, upload.url_map)),
                 "bullets": "\n".join(show(b) for b in p.get("bullets") or []),
                 "flagged": entry_flags(p.get("bullets") or []),
@@ -323,6 +328,7 @@ def save_confirmed(
             org=edu["school"],
             title=edu.get("degree") or "",
             field=edu.get("field") or "",
+            location=edu.get("location") or "",
             start_date=edu.get("start") or "",
             end_date=edu.get("end") or "",
             score=edu.get("score") or "",
@@ -362,6 +368,8 @@ def save_confirmed(
             kind=ProfileEntry.Kind.PROJECT,
             title=project["name"],
             tech=project["tech"],
+            start_date=project.get("start") or "",
+            end_date=project.get("end") or "",
             url=(project.get("links") or [""])[0],
             links=project.get("links") or [],
             sort_order=i,

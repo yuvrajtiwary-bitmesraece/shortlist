@@ -3,7 +3,10 @@
   {% include "profiles/_field.html" with field=form.school %}
   {% include "profiles/_field.html" with field=form.degree %}
   {% include "profiles/_field.html" with field=form.field %}
+  {% include "profiles/_field.html" with field=form.location %}
   {% include "profiles/_field.html" with field=form.score %}
-  {% include "profiles/_field.html" with field=form.start %}
-  {% include "profiles/_field.html" with field=form.end %}
+  <div class="grid grid-cols-2 gap-4">
+    {% include "profiles/_field.html" with field=form.start %}
+    {% include "profiles/_field.html" with field=form.end %}
+  </div>
 </div>

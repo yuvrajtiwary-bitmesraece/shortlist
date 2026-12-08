@@ -8,12 +8,12 @@ You get:
 - sometimes <feedback> on your previous draft: fix every point it raises.
 
 Return:
-- entries: the entries to include, most relevant to this job first. For each, the bullets to use (at most 4 per job, at most 3 per project or other entry, at most 3 projects, at most 3 other entries, at most 16 bullets in all), most relevant first. Leave out entries and bullets that don't help with this job. An other entry with no bullets can still be included as its one line (for example a paper or an open-source contribution) when it helps.
+- entries: every entry, most relevant to this job first, each with every one of its bullets, most relevant first. Leave nothing out: the resume keeps all of the candidate's lines in their own order, and your order only decides which lines go first if the page runs out of room. An other entry with no bullets is listed with an empty bullets list.
 - For each bullet:
   - source: the id of one of that entry's own bullets. A bullet can only come from its own entry.
   - text: null to keep the original wording exactly. Otherwise the reworded line.
   - cites: other evidence ids that support the reworded line, if any.
-- skills: the skills section, most relevant to this job first. Only skills from the candidate's skills or evidence.
+- skills: all of the candidate's skills, most relevant to this job first. Only skills from the candidate's skills or evidence.
 
 Rewording rules:
 - Allowed: trim words; swap a term for the job's term only when both mean the same thing (for example "RESTful services" and "REST APIs", "Postgres" and "PostgreSQL"); put what the job asks for first.

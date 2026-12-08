@@ -2,7 +2,11 @@
 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
   {% include "profiles/_field.html" with field=form.name %}
   {% include "profiles/_field.html" with field=form.links %}
-  {% include "profiles/_field.html" with field=form.tech wrap="sm:col-span-2" %}
+  {% include "profiles/_field.html" with field=form.tech %}
+  <div class="grid grid-cols-2 gap-4">
+    {% include "profiles/_field.html" with field=form.start %}
+    {% include "profiles/_field.html" with field=form.end %}
+  </div>
 </div>
 {% include "profiles/_flagged.html" %}
 {% include "profiles/_field.html" with field=form.bullets wrap="mt-4" %}

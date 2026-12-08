@@ -162,13 +162,13 @@ def test_critic_lets_an_unfixable_gap_pass() -> None:
 
 
 def test_critic_enforces_the_bullet_budget() -> None:
-    many = [bullet(f"b{n}", f"Built feature number {n} of the ledger", "e1") for n in range(5)]
+    many = [bullet(f"b{n}", f"Built feature number {n} of the ledger", "e1") for n in range(9)]
     found = critique(content(experience=many), [], set())
-    assert found["budget"] == ["5 bullets under Backend Engineering Intern; keep at most 4."]
+    assert found["budget"] == ["9 bullets under Backend Engineering Intern; keep at most 8."]
     doc = content()
     projects = doc["sections"][1]["items"]
-    projects.extend(dict(projects[0], name=f"P{n}") for n in range(3))
-    assert critique(doc, [], set())["budget"] == ["4 projects; keep at most 3."]
+    projects.extend(dict(projects[0], name=f"P{n}") for n in range(8))
+    assert critique(doc, [], set())["budget"] == ["9 projects; keep at most 8."]
 
 
 def test_critic_flags_style_problems_per_bullet() -> None:

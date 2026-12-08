@@ -1,8 +1,10 @@
 """The critic (spec 3.6 node 8): plain code, no model.
 
 - coverage = proven must-haves the resume mentions ÷ proven must-haves (target ≥ 0.9);
-- bullet budget: ≤ 4 per job, ≤ 3 per project or other entry (open source and the
-  like), ≤ 3 projects, ≤ 3 other entries, ≤ 16 bullets, ≤ 180 characters each;
+- bullet budget: ≤ 8 per job, ≤ 6 per project or other entry (open source and the
+  like), ≤ 8 projects, ≤ 15 other entries, ≤ 40 bullets, ≤ 180 characters each. These
+  only stop runaway resumes: every entry and bullet is kept (delta 2026-12-08), and the
+  PDF tightens its layout, then drops the lowest-ranked bullets, to fit one page;
 - every bullet starts with an action verb, has no first person, and isn't a near
   duplicate of another.
 
@@ -17,10 +19,10 @@ from typing import Any
 from ..resumes.content import all_text, items, iter_bullets, normalize, word_set
 from .terms import canonical_term, terms_in
 
-MAX_BULLETS = {"experience": 4, "projects": 3, "other": 3}
-MAX_PROJECTS = 3
-MAX_OTHER = 3
-MAX_TOTAL_BULLETS = 16
+MAX_BULLETS = {"experience": 8, "projects": 6, "other": 6}
+MAX_PROJECTS = 8
+MAX_OTHER = 15
+MAX_TOTAL_BULLETS = 40
 MAX_BULLET_CHARS = 180
 COVERAGE_TARGET = 0.9
 DUPLICATE_OVERLAP = 0.8

@@ -81,7 +81,10 @@ def settle(
         elif section["kind"] == "other":
             section["items"] = section["items"][:MAX_OTHER]
         for item in section["items"]:
-            item["bullets"] = item["bullets"][: MAX_BULLETS.get(section["kind"], 3)]
+            bullets = item["bullets"]
+            while len(bullets) > MAX_BULLETS.get(section["kind"], 3):
+                worst = max(range(len(bullets)), key=lambda i: (bullets[i].get("rank", i), i))
+                bullets.pop(worst)
     while sum(1 for _ in iter_bullets(out)) > MAX_TOTAL_BULLETS:
         drop_lowest_bullet(out)
     return out
