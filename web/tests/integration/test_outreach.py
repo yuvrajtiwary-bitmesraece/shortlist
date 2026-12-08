@@ -341,10 +341,13 @@ def test_your_own_gemini_key_lifts_the_daily_answers_limit(signed_in: Client, us
     for _ in range(ratelimit.APPLICATION_ANSWERS.max_hits):
         ratelimit.hit(user, ratelimit.APPLICATION_ANSWERS)
     keys.save(user, "gemini", "gemini-own-key-not-real-1234", credits_left=None, now=timezone.now())
-    with respx.mock(assert_all_called=False):
+    with respx.mock:
         route = respx.post(f"{AI}/v1/answers").respond(json=REPLY)
-        signed_in.post(reverse("job_answers", args=[user_job.job_id]), {"questions": "Why?"})
-        assert route.called
+        response = signed_in.post(
+            reverse("job_answers", args=[user_job.job_id]), {"questions": "Why?"}
+        )
+    assert route.called and response.status_code == 200
+    assert "drafted answers 10 times today" not in response.content.decode()
 
 
 def test_a_bad_form_doesnt_reach_the_ai_service(signed_in: Client, user: User) -> None:

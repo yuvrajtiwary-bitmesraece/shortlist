@@ -586,7 +586,8 @@ def test_ten_lookups_a_day(signed_in: Client, user: User, lookup: FakeLookup) ->
         assert ratelimit.hit(user, ratelimit.EMAIL_SEARCHES)
     page = for_hr(signed_in, job)
     assert escape(services.DAILY) in page and lookup.calls == []
-    assert "Free · 0 left today" in page and "disabled" in page
+    assert "Today's free lookups are used" in page and "disabled" in page
+    assert "add your free Exa key</a> to keep going" in page
 
 
 def test_nobody_uses_another_users_emails(
