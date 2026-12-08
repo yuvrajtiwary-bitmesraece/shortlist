@@ -266,6 +266,28 @@ def test_with_no_slot_limit_everyone_is_kept_and_every_alum_comes_first() -> Non
     ]  # fmt: skip
 
 
+@pytest.mark.parametrize(
+    ("title", "same"),
+    [
+        ("Founding Engineer", True),
+        ("Principal Engineer", True),
+        ("Engineer II", True),
+        ("Senior AI Engineer", True),
+        ("Technical Support Engineer (APAC)", False),
+        ("Sales Engineer", False),
+        ("Solutions Engineer", False),
+        ("Data Engineer", False),
+        ("Engineering Manager", False),
+    ],
+)
+def test_plain_engineer_titles_are_the_same_role_but_not_support_or_sales(
+    title: str, same: bool
+) -> None:
+    person = people.parse(result(title=title), COMPANY)
+    assert person
+    assert people.facts(person, TARGET, COLLEGE).same_role(BACKEND) is same
+
+
 def test_a_shared_past_employer_is_named_as_the_user_writes_it() -> None:
     person = people.parse(result(past=("CONTOSO ANALYTICS PVT LTD",)), COMPANY)
     assert person

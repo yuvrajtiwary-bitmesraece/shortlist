@@ -31,7 +31,7 @@ from shortlist.profiles.services import get_profile
 from shortlist.tracker import services as tracker
 from shortlist.tracker.models import Application, ApplicationEvent
 
-from . import links, notes, roles, samples, services
+from . import links, notes, samples, services
 from . import query as q
 from .models import ReferrerCandidate
 from .ranking import first_name
@@ -42,8 +42,6 @@ TRACKED_EVENTS: dict[str, str] = {
     ReferrerCandidate.Status.ACCEPTED: ApplicationEvent.Type.REQUEST_ACCEPTED,
 }
 UNKNOWN_STATUS = "That isn't a status we know."
-HR_ROLES = frozenset({roles.HR_ROLE, *roles.PDL_SUB_ROLES[roles.HR_ROLE]})
-LEADER_LEVELS = frozenset({"cxo", "owner", "partner", "vp", "director", "manager"})
 
 
 @dataclass(frozen=True)
@@ -62,22 +60,8 @@ class Group:
     cards: list[Card]
 
 
-def _group(p: ReferrerCandidate) -> int:
-    """Which heading someone goes under: their college first, then the job's role,
-    recruiters and HR, people who lead, and everyone else."""
-    if p.alumni:
-        return 0
-    if p.bucket in (q.TENURE_SAME_ROLE, q.SAME_ROLE):
-        return 1
-    if p.role in HR_ROLES:
-        return 2
-    if set(p.title_levels) & LEADER_LEVELS:
-        return 3
-    return 4
-
-
 def groups(cards: list[Card], *, college: str, company: str) -> list[Group]:
-    """The card's people under headings, best first inside each (they come ranked)."""
+    """The page's people under headings, in the card's order inside each."""
     labels = (
         f"From {college}" if college else "From your college",
         "Same role",
@@ -87,7 +71,7 @@ def groups(cards: list[Card], *, college: str, company: str) -> list[Group]:
     )
     by_group: dict[int, list[Card]] = {}
     for card in cards:
-        by_group.setdefault(_group(card.person), []).append(card)
+        by_group.setdefault(services.group(card.person), []).append(card)
     return [Group(labels[n], by_group[n]) for n in sorted(by_group)]
 
 
@@ -118,8 +102,9 @@ def _costs(user: User, source: str, left: int | None, company: str) -> dict[str,
         daily = ratelimit.EXA_PEOPLE.max_hits
         free = "1 of your free searches today" if today is not None else "a free search"
         return {
-            "intro": f"Everyone Shortlist can find at {company}, grouped by why they could "
-            "help, each with a note to send.",
+            "intro": f"The best {services.SHOWN} people Shortlist can find at {company}, "
+            f"{services.PAGE_SIZE} a page, grouped by why they could help, each with a note "
+            "to send.",
             "can_find": today is None or today > 0,
             "cost_line": "Free."
             if today is None
@@ -145,15 +130,32 @@ def _costs(user: User, source: str, left: int | None, company: str) -> dict[str,
     }
 
 
+def page_of(request: HttpRequest) -> int:
+    """The page of people the card is on (sent back by every button on it)."""
+    raw = request.POST.get("page") or request.GET.get("page") or "1"
+    return int(raw) if raw.isdigit() and 0 < int(raw) < 100 else 1
+
+
 def card_context(
-    user: User, job: Job, *, message: str = "", error: str = "", auto_notes: bool = True
+    user: User,
+    job: Job,
+    *,
+    message: str = "",
+    error: str = "",
+    auto_notes: bool = True,
+    page: int = 1,
 ) -> dict[str, Any]:
     now = timezone.now()
     cred = services.credential(user)
     has_key = services.usable(cred)
     source = services.source(user)
     left = services.credits_left(cred, now) if cred is not None else None
-    people = services.visible(user, job)
+    listing = services.shortlist(user, job)
+    people = listing.shown + listing.left
+    pages = max(1, -(-len(listing.shown) // services.PAGE_SIZE))
+    page = min(max(page, 1), pages)
+    first = (page - 1) * services.PAGE_SIZE
+    on_page = {c.id for c in listing.shown[first : first + services.PAGE_SIZE]}
     profile = get_profile(user)
     current = notes.basis(user, job, profile) if people else ""
     found = notes.drafts_for(user, job, [p.id for p in people])
@@ -176,6 +178,7 @@ def card_context(
         )
     company = job.display_company
     shown = [c for c in cards if c.person.status != ReferrerCandidate.Status.LEFT]
+    this_page = [c for c in shown if c.person.id in on_page]
     return {
         "job": job,
         "company": company,
@@ -186,8 +189,14 @@ def card_context(
         "credits_left": left,
         "max_credits": q.SLOTS,
         "searched": services.latest_find(user, job) is not None,
-        "cards": shown,
-        "groups": groups(shown, college=profile.college_name.strip(), company=company),
+        "cards": this_page,
+        "total": len(shown),
+        "groups": groups(this_page, college=profile.college_name.strip(), company=company),
+        "page": page,
+        "pages": pages,
+        "next_count": min(services.PAGE_SIZE, len(shown) - page * services.PAGE_SIZE),
+        "page_size": services.PAGE_SIZE,
+        "can_find_more": len(shown) < services.SHOWN,
         "left_cards": [c for c in cards if c.person.status == ReferrerCandidate.Status.LEFT],
         "needs_notes": auto_notes and bool(notes.todo(people, found, current, contacts, sent_to)),
         "free_links": links.free_links(
@@ -207,7 +216,8 @@ def card_context(
 
 
 def _card(request: HttpRequest, job: Job, **kwargs: Any) -> HttpResponse:
-    return render(request, "referrers/_card.html", card_context(_user(request), job, **kwargs))
+    context = card_context(_user(request), job, page=page_of(request), **kwargs)
+    return render(request, "referrers/_card.html", context)
 
 
 @login_required
@@ -262,7 +272,7 @@ def write_notes(request: HttpRequest, job_id: UUID) -> HttpResponse:
     can't loop."""
     user = _user(request)
     job = _job(request, job_id)
-    people = services.visible(user, job)
+    people = services.shortlist(user, job).shown
     current = notes.basis(user, job, get_profile(user))
     contacts = emails.for_people(user, job, [p.id for p in people])
     todo = notes.todo(

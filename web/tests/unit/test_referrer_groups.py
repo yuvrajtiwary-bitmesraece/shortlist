@@ -1,5 +1,5 @@
-"""The referrers card with everyone at the company (delta 2026-12-08): six searches at
-once, and the people under headings. All names here are made up."""
+"""The referrers card (delta 2026-12-08): five searches at once, the best 20 people
+with the headings taking turns, and each page under headings. All names are made up."""
 
 from shortlist.referrers import query as q
 from shortlist.referrers import roles, services, views
@@ -39,15 +39,13 @@ def test_only_headings_with_people_show() -> None:
     assert views.groups([], college="BIT Mesra", company="Northwind Labs") == []
 
 
-def test_six_searches_for_an_engineering_job_with_a_college_and_city() -> None:
+def test_five_searches_for_an_engineering_job_with_a_college_and_city() -> None:
     asks = services.exa_asks(
         "Northwind Labs", "BIT Mesra", roles.for_category("backend"), "Bengaluru"
     )
-    assert [a.step for a in asks] == [
-        q.ALUMNI, q.SAME_ROLE, "managers", "leaders", q.HR_CITY, "anyone",
-    ]  # fmt: skip
+    assert [a.step for a in asks] == [q.ALUMNI, q.SAME_ROLE, "leaders", q.HR_CITY, "anyone"]
     queries = [a.query for a in asks]
-    assert "founders and leaders at Northwind Labs" in queries
+    assert "founders, engineering managers and tech leads at Northwind Labs" in queries
     assert "people who work at Northwind Labs in Bengaluru" in queries
     assert [a.highlight for a in asks if a.highlight] == ["studied at BIT Mesra"]
 
@@ -55,8 +53,26 @@ def test_six_searches_for_an_engineering_job_with_a_college_and_city() -> None:
 def test_without_a_college_role_or_city_the_searches_still_cover_the_company() -> None:
     asks = services.exa_asks("Northwind Labs", "", None, "")
     assert [a.query for a in asks] == [
-        "engineering managers and tech leads at Northwind Labs",
-        "founders and leaders at Northwind Labs",
+        "founders, engineering managers and tech leads at Northwind Labs",
         "recruiters and talent acquisition at Northwind Labs",
         "people who work at Northwind Labs",
     ]
+    product = services.exa_asks("Northwind Labs", "", roles.for_category("product_management"), "")
+    assert "founders and leaders at Northwind Labs" in [a.query for a in product]
+
+
+def test_the_headings_take_turns_so_each_page_mixes_them() -> None:
+    same = [card(f"Same {n}", bucket=q.SAME_ROLE).person for n in range(12)]
+    hr = [card(f"Hr {n}", role=roles.RECRUITING).person for n in range(3)]
+    leads = [card(f"Lead {n}", title_levels=["cxo"]).person for n in range(3)]
+    others = [card(f"Other {n}").person for n in range(3)]
+    alumni = [card("Ana Alum", alumni=True).person]
+    order = services.draft([*same, *hr, *leads, *others, *alumni])
+    names = [c.full_name for c in order]
+    # The pattern is alumni, same, HR, alumni, same, leader, same, other; there's only
+    # 1 alum, so the other alumni turns are skipped.
+    assert names[:10] == [
+        "Ana Alum", "Same 0", "Hr 0", "Same 1", "Lead 0", "Same 2", "Other 0",
+        "Same 3", "Hr 1", "Same 4",
+    ]  # fmt: skip
+    assert sorted(names) == sorted(c.full_name for c in [*same, *hr, *leads, *others, *alumni])

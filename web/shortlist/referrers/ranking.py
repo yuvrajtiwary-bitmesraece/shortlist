@@ -6,6 +6,7 @@ if it really is a linkedin.com/in/ profile.
 """
 
 import re
+from collections.abc import Iterable
 from datetime import date
 from typing import Any
 from urllib.parse import urlsplit
@@ -14,6 +15,11 @@ from . import query as q
 from . import roles
 
 BUCKET_ORDER = {bucket: n for n, bucket in enumerate(q.BUCKETS)}
+
+# The card's headings, in order (delta 2026-12-08).
+ALUMNI_GROUP, SAME_ROLE_GROUP, HR_GROUP, LEADERS_GROUP, OTHERS_GROUP = range(5)
+HR_ROLES = frozenset({roles.HR_ROLE, *roles.PDL_SUB_ROLES[roles.HR_ROLE]})
+LEADER_LEVELS = frozenset({"cxo", "owner", "partner", "vp", "director", "manager"})
 
 # Upper-cased in job titles when PDL sends them lower-case.
 ACRONYMS = frozenset(
@@ -53,6 +59,20 @@ def linkedin_profile(url: object) -> str:
     if not _PROFILE.match(parts.path):
         return ""
     return f"https://www.linkedin.com{parts.path.rstrip('/')}"
+
+
+def group_of(*, alumni: bool, bucket: str, role: str, levels: Iterable[str]) -> int:
+    """Which heading someone goes under: their college first, then the job's role,
+    recruiters and HR, people who lead, and everyone else."""
+    if alumni:
+        return ALUMNI_GROUP
+    if bucket in (q.TENURE_SAME_ROLE, q.SAME_ROLE):
+        return SAME_ROLE_GROUP
+    if role in HR_ROLES:
+        return HR_GROUP
+    if set(levels) & LEADER_LEVELS:
+        return LEADERS_GROUP
+    return OTHERS_GROUP
 
 
 def tenure_years(start: date | None, today: date) -> int:
