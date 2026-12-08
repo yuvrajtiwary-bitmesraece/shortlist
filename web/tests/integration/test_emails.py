@@ -463,6 +463,36 @@ def test_nobody_uses_another_users_emails(
     assert not EmailContact.objects.filter(user=other).exists()
 
 
+def test_addresses_from_the_github_days_are_redone(user: User) -> None:
+    from importlib import import_module
+
+    from django.apps import apps
+
+    migration = import_module("shortlist.emails.migrations.0005_redo_github_era_emails")
+    job = domain_job(user)
+
+    def contact(email: str, source: str, **fields: Any) -> EmailContact:
+        return EmailContact.objects.create(user=user, job=job, email=email, source=source, **fields)
+
+    likely = contact(f"meera@{DOMAIN}", "likely")
+    public = contact(f"rohan.das@{DOMAIN}", "public")
+    sent = contact(f"asha@{DOMAIN}", "likely", sent_at=timezone.now())
+    inbox = contact(f"careers@{DOMAIN}", "inbox")
+    later = contact(f"karan@{DOMAIN}", "likely")
+    before = migration.GITHUB_DROPPED - timedelta(minutes=20)
+    EmailContact.objects.exclude(pk=later.pk).update(created_at=before)
+    for c in (likely, sent):
+        OutreachDraft.objects.create(
+            user=user, job=job, kind="cold_email", subject="s", body="Hi",
+            meta={"email_contact_id": str(c.id)},
+        )  # fmt: skip
+    migration.forget(apps, None)
+    left = set(EmailContact.objects.values_list("pk", flat=True))
+    assert left == {sent.pk, inbox.pk, later.pk} and public.pk not in left
+    drafts = OutreachDraft.objects.filter(kind="cold_email")
+    assert [d.meta["email_contact_id"] for d in drafts] == [str(sent.id)]
+
+
 def test_hunters_pages_are_gone(signed_in: Client, user: User) -> None:
     job, meera, _ = people(signed_in, user)
     assert signed_in.post(f"/jobs/{job.id}/referrers/{meera.id}/email").status_code == 404
