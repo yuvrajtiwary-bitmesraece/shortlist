@@ -309,7 +309,7 @@ One entry per build block: what was built, why, the alternatives, what breaks fi
   - `{first_name}` is "there" until referrers exist (Block 6).
 - **Settings (web):** the one-line brief (written from the profile when empty), LinkedIn Premium, and the five templates with live counters. Unknown placeholders are refused with the list of allowed ones. Only changed templates are stored.
 - **Messages card (web):** each draft in an editable box with a counter and a Copy button (toast). The email has **Open in Gmail** (a compose link kept under 2,000 characters, recomputed as the user edits) and, on phones, Copy and `mailto:`.
-- **Application answers:** the user pastes up to 5 questions. Web calls `/v1/answers`; the AI service runs one hybrid search per question and one model call for all of them. Each answer (≤ 80 words) must cite evidence and pass the deterministic checks; otherwise the question is flagged: "You haven't shown this anywhere — answer yourself or add a note to your profile."
+- **Application answers:** the user pastes up to 5 questions. Web calls `/v1/answers`; the AI service runs one hybrid search per question and one model call for all of them. Each answer (within the question's stated limit, else ≤ 80 words) must cite evidence and pass the deterministic checks (the post's facts count only when it cites the post); "why us" questions are answered by linking the post to the user's work; otherwise the question is flagged: "You haven't shown this anywhere — answer yourself or add a note to your profile."
 
 ### Why this design
 

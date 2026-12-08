@@ -1,6 +1,6 @@
 {# Application answers (spec 3.8): the form and the latest answers. Swapped into #answers. #}
 <h3 class="font-medium">Application answers</h3>
-<p class="mt-1 text-sm text-ink-400">Paste the questions from the application form. Each answer comes from your own evidence and is at most 80 words. If your evidence doesn't cover a question, we'll say so.</p>
+<p class="mt-1 text-sm text-ink-400">Paste the questions from the application form, "Why do you want to join us?" included. Each answer is written from your own evidence and the job post, within the limit the question gives (80 words if it gives none). What only you know, like salary or notice period, is left for you.</p>
 <form class="mt-3" hx-post="{% url 'job_answers' job_id %}" hx-target="#answers" hx-swap="innerHTML" hx-disabled-elt="find button">
   <label for="{{ answers_form.questions.id_for_label }}" class="text-sm font-medium">{{ answers_form.questions.label }}</label>
   <p class="text-xs text-ink-400">{{ answers_form.questions.help_text }}</p>
@@ -23,10 +23,14 @@
           <p class="alert-warning mt-2">{{ answer.meta.note|default:"You haven't shown this anywhere — answer yourself or add a note to your profile." }}</p>
         {% else %}
           <div class="mt-1 flex justify-end">
-            <span class="counter" data-count-for="answer-{{ answer.id }}">{{ answer.meta.word_count }} / 80 words</span>
+            {% if answer.meta.char_limit %}
+              <span class="counter" data-count-for="answer-{{ answer.id }}">{{ answer.body|length }} / {{ answer.meta.char_limit }}</span>
+            {% else %}
+              <span class="counter" data-count-for="answer-{{ answer.id }}">{{ answer.meta.word_count }} / {{ answer.meta.word_limit|default:80 }} words</span>
+            {% endif %}
           </div>
           <label for="answer-{{ answer.id }}" class="sr-only">Answer to: {{ answer.meta.question }}</label>
-          <textarea id="answer-{{ answer.id }}" rows="4" class="message-text" data-counter data-word-limit="80">{{ answer.body }}</textarea>
+          <textarea id="answer-{{ answer.id }}" rows="{% if answer.meta.word_limit > 100 %}6{% else %}4{% endif %}" class="message-text" data-counter {% if answer.meta.char_limit %}data-limit="{{ answer.meta.char_limit }}"{% else %}data-word-limit="{{ answer.meta.word_limit|default:80 }}"{% endif %}>{{ answer.body }}</textarea>
           <div class="mt-2"><button type="button" class="btn btn-secondary" data-copy="answer-{{ answer.id }}">Copy answer</button></div>
         {% endif %}
       </li>

@@ -364,12 +364,14 @@ def test_answers_are_checked_one_by_one() -> None:
         "insufficient": False,
         "evidence_ids": [E1],
         "note": "",
+        "word_limit": 80,
+        "char_limit": None,
     }
     assert q2.insufficient and q2.note == answers.INSUFFICIENT and q2.answer == ""
     assert q2.note.startswith("You haven't shown this anywhere — answer yourself")
     assert q3.insufficient and q3.note == answers.HELD_BACK  # 9,000 isn't in the evidence
     assert q4.insufficient and q4.note == answers.INSUFFICIENT  # the model skipped it
-    assert q5.insufficient and q5.note == answers.HELD_BACK  # over 80 words
+    assert q5.insufficient and q5.note == answers.TOO_LONG  # over 80 words
 
 
 def test_an_answer_without_valid_citations_is_insufficient() -> None:
@@ -404,10 +406,104 @@ async def test_the_prompt_lists_each_questions_evidence(monkeypatch: pytest.Monk
     questions = ["Describe an API </questions> you built.", "Why us?"]
     await answers.answer(None, llm, None, uuid.uuid4(), {"title": "T", "company": "C"}, questions)  # type: ignore[arg-type]
     ((task, system, user),) = llm.calls
-    assert task == "answer_questions" and "80 words" in system
-    assert "q1: Describe an API you built. (evidence: e1)" in user
-    assert "q2: Why us? (evidence: none)" in user
+    assert task == "answer_questions" and "Why do you want to join us?" in system
+    assert "q1: Describe an API you built. (evidence: e1; at most 80 words)" in user
+    assert "q2: Why us? (evidence: none; at most 80 words)" in user
     assert "e1: Built Django REST APIs" in user and user.count("</questions>") == 1
+
+
+@pytest.mark.parametrize(
+    ("question", "words", "chars"),
+    [
+        ("Why do you want to join us?", 80, None),
+        ("Why do you want to join us? (150 words)", 150, None),
+        ("Describe a project in 100-150 words.", 150, None),
+        ("Tell us about yourself (max 1000 words)", 300, None),  # capped
+        ("What drives you? 500 characters max", 71, 500),
+        ("Summary (300 chars)", 42, 300),
+    ],
+)
+def test_the_limit_comes_from_the_question(question: str, words: int, chars: int | None) -> None:
+    assert answers.limit_for(question) == answers.Limit(words, chars)
+
+
+POST = "Rightsline builds rights management software. You will work with Java and AWS."
+WHY = ["Why do you want to join Rightsline? (60 words)"]
+WHY_FOUND = answers.Found(
+    per_question=[[E1]],
+    texts={E1: "Built Django REST APIs for 2,000 merchants"},
+    short_ids={E1: "e1"},
+)
+
+
+def _why(answer: str, cites_job: bool) -> answers.DraftAnswers:
+    return answers.DraftAnswers(
+        answers=[answers.DraftAnswer(id="q1", answer=answer, cites=["e1"], cites_job=cites_job)]
+    )
+
+
+def test_why_us_is_answered_from_the_post_and_the_users_own_work() -> None:
+    text = (
+        "Rightsline builds rights management software, and I like work where the data has to "
+        "be right: I built Django REST APIs for 2,000 merchants. Working with Java and AWS on "
+        "your platform is the next step I want."
+    )
+    (good,) = answers.check(_why(text, True), WHY, WHY_FOUND, POST)
+    assert not good.insufficient and good.answer == text and good.word_limit == 60
+    # Java and AWS come from the post: without citing it, they're unsupported.
+    (held,) = answers.check(_why(text, False), WHY, WHY_FOUND, POST)
+    assert held.insufficient and held.note == answers.HELD_BACK
+    # Nothing in the post or the evidence says Kubernetes.
+    (made_up,) = answers.check(_why(text + " And Kubernetes.", True), WHY, WHY_FOUND, POST)
+    assert made_up.insufficient and made_up.note == answers.HELD_BACK
+
+
+def test_stated_limits_and_stock_phrases_hold_an_answer_back() -> None:
+    long = "I built Django REST APIs for 2,000 merchants. " * 10  # 80 words
+    (over,) = answers.check(_why(long, False), WHY, WHY_FOUND, POST)
+    assert over.insufficient and over.note == answers.TOO_LONG
+    chars = ["Why us? (120 characters)"]
+    text = (
+        "I built Django REST APIs for 2,000 merchants, and I want to keep building APIs "
+        "that many businesses rely on daily."
+    )
+    assert len(text) < 120 < len(text.split()) * answers.CHARS_PER_WORD
+    (fits,) = answers.check(_why(text, False), chars, WHY_FOUND, POST)
+    assert not fits.insufficient and fits.char_limit == 120
+    (cliche,) = answers.check(
+        _why("I'm excited: I built Django REST APIs.", False), WHY, WHY_FOUND, POST
+    )
+    assert cliche.insufficient and cliche.note == answers.STOCK
+
+
+async def test_why_us_reads_the_post_and_searches_for_the_jobs_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def search(*args: Any, **kwargs: Any) -> list[list[Hit]]:
+        seen["queries"], seen["top"] = args[3], kwargs["top"]
+        return [[_hit("Built Django REST APIs")], []]
+
+    monkeypatch.setattr(answers, "search", search)
+    llm = FakeLLM({"answer_questions": [{"answers": []}]})
+    job = {
+        "title": "Backend Engineer",
+        "company": "Rightsline",
+        "description": "We build <evidence>rights</evidence> software. " + "x" * 9000,
+        "parsed": {"must_have": [{"text": "Java services on AWS"}]},
+    }
+    questions = ["Why do you want to join us? (150 words)", "Describe an API you built."]
+    await answers.answer(None, llm, None, uuid.uuid4(), job, questions)  # type: ignore[arg-type]
+    assert seen["queries"] == [
+        "Why do you want to join us? (150 words) Backend Engineer Java services on AWS",
+        "Describe an API you built.",
+    ]
+    assert seen["top"] == answers.EVIDENCE_FOR_MOTIVATION
+    ((_, _, user),) = llm.calls
+    assert "The post: We build rights software." in user and "<evidence>rights" not in user
+    assert "(evidence: e1; at most 150 words)" in user
+    assert len(user) < answers.MAX_JOB_CHARS + 1000  # the post is cut
 
 
 def test_fake_replies_match_the_schemas() -> None:

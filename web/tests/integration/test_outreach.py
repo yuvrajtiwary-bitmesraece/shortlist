@@ -306,6 +306,50 @@ def test_answers_are_drafted_saved_and_shown(signed_in: Client, user: User) -> N
     assert saved[0].run_id is None and saved[0].job_id == user_job.job_id
 
 
+WHY = (
+    "Rightsline builds rights management software, and I like work where the data has to be "
+    "right: I built Django REST APIs for 2,000 merchants."
+)
+
+
+def test_why_us_and_stated_limits_are_shown(signed_in: Client, user: User) -> None:
+    user_job, _, _ = _approved(user)
+    reply = {
+        "answers": [
+            {
+                "question": "Why do you want to join us? (150 words)",
+                "answer": WHY,
+                "insufficient": False,
+                "evidence_ids": ["0193a0b4-7a51-7cc0-8000-000000000001"],
+                "note": "",
+                "word_limit": 150,
+                "char_limit": None,
+            },
+            {
+                "question": "Summary (300 characters)",
+                "answer": "I build APIs.",
+                "insufficient": False,
+                "evidence_ids": ["0193a0b4-7a51-7cc0-8000-000000000001"],
+                "note": "",
+                "word_limit": 42,
+                "char_limit": 300,
+            },
+        ],
+        "model": "fake",
+    }
+    with respx.mock:
+        respx.post(f"{AI}/v1/answers").respond(json=reply)
+        response = signed_in.post(
+            reverse("job_answers", args=[user_job.job_id]),
+            {"questions": "Why do you want to join us? (150 words)\nSummary (300 characters)"},
+        )
+    body = response.content.decode()
+    assert f"{len(WHY.split())} / 150 words" in body and 'data-word-limit="150"' in body
+    assert "13 / 300</span>" in body and 'data-limit="300"' in body
+    saved = OutreachDraft.objects.filter(user=user, kind="application_answer").order_by("id")
+    assert [(d.meta["word_limit"], d.meta["char_limit"]) for d in saved] == [(150, None), (42, 300)]
+
+
 def test_a_failed_answer_call_isnt_counted(signed_in: Client, user: User) -> None:
     user_job, _, _ = _approved(user)
     with respx.mock:

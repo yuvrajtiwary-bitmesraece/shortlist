@@ -401,11 +401,12 @@ After you approve a resume, Shortlist writes a LinkedIn connection note, a refer
    - Click **Copy note**: a "Copied." toast appears at the bottom.
    - Click **Open in Gmail**: Gmail opens a new email with the subject and text filled in, and no recipient. **Don't send it.** Close the draft or delete it.
 8. Make the window narrow (or open the page on your phone): **Copy subject and email** and **Open in mail app** appear.
-9. Under **Application answers**, paste two questions, one per line:
+9. Under **Application answers**, paste three questions, one per line:
    - one your resume covers, for example "Describe a backend API you built.";
-   - one it doesn't, for example "What's your notice period?".
+   - a motivation question with a limit, for example "Why do you want to join us? (150 words)";
+   - one only you can answer, for example "What's your notice period?".
 
-   Click **Draft answers**. The first gets an answer of at most 80 words, with a **Copy answer** button. The second says "You haven't shown this anywhere — answer yourself or add a note to your profile."
+   Click **Draft answers**. The first gets an answer of at most 80 words, with a **Copy answer** button. The second gets an answer that links what the job post says to your own work, with a counter out of 150 words. The third says "You haven't shown this anywhere — answer yourself or add a note to your profile."
 
 With `LLM_MODE=fake`, the "why me" line is a fixed sentence, and only the first question gets an answer.
 
