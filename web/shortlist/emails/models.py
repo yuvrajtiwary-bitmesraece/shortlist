@@ -55,6 +55,10 @@ class EmailContact(models.Model):
     verification = models.CharField(
         max_length=10, choices=Verification.choices, default=Verification.UNKNOWN
     )
+    # What the company's mail server said when the user pressed Check (Reoon's status
+    # word: safe, invalid, catch_all...), and when (delta 2026-12-08).
+    checked = models.CharField(max_length=20, blank=True)
+    checked_at = models.DateTimeField(null=True, blank=True)
     # "I sent it" (spec flow 7): the tracker's email channel and who gets a follow-up.
     sent_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -81,6 +85,11 @@ class CompanyMail(models.Model):
     seen = models.JSONField(default=list, blank=True)  # [{"email", "name", "where"}]
     counts = models.JSONField(default=dict, blank=True)  # per source, for /status
     checked_at = models.DateTimeField()
+    # What its mail server said through Reoon (delta 2026-12-08): it accepts every
+    # address, so a check can't tell; and the form it accepted for someone ("first.last"),
+    # or "none" when none of the forms tried existed.
+    catch_all = models.BooleanField(default=False)
+    server_form = models.CharField(max_length=20, blank=True)
 
     class Meta:
         db_table = "company_mail"

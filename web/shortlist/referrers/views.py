@@ -180,6 +180,7 @@ def card_context(
     found = notes.drafts_for(user, job, [p.id for p in people])
     contacts = emails.for_people(user, job, [p.id for p in people])
     sent_to = personal.email_drafts(user, job, [c.id for c in contacts.values()])
+    can_check = email_cards.check_costs(user, job, contacts.values())
     cards = []
     for person in people:
         mine = found.get(person.id, {})
@@ -192,7 +193,11 @@ def card_context(
                 note=note,
                 referral=mine.get(OutreachDraft.Kind.REFERRAL_REQUEST),
                 shortened=in_words(list((note.meta or {}).get("shortened") or [])) if note else "",
-                email=email_cards.box(contact, sent_to.get(contact.id)) if contact else None,
+                email=(
+                    email_cards.box(contact, sent_to.get(contact.id), can_check.get(contact.id))
+                    if contact
+                    else None
+                ),
             )
         )
     company = job.display_company

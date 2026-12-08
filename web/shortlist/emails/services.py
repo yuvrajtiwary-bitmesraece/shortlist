@@ -167,10 +167,13 @@ def names_for(user: User, job: Job) -> list[str]:
 def pattern_in(
     mail: CompanyMail, seen: Sequence[finder.Seen], names: Sequence[str]
 ) -> finder.Pattern | None:
-    """How the company's addresses look, if enough public ones agree, and only if the
+    """How the company's addresses look: the form its mail server accepted for someone
+    (emails/checks.py), else the one enough public addresses agree on; only if the
     domain takes email."""
     if mail.mx is False:
         return None
+    if mail.server_form in finder.FORMATS:
+        return finder.Pattern(mail.server_form, 0, 0, checked=True)
     return finder.infer(finder.samples(seen, names))
 
 
@@ -352,7 +355,7 @@ class Given:
     pattern: finder.Pattern | None
 
 
-def _give(user: User, job: Job, mail: CompanyMail) -> Given:
+def give(user: User, job: Job, mail: CompanyMail) -> Given:
     """Save what was found for this user: inboxes, and an address for each person on
     the card (the best 20) who hasn't one yet. Someone moving up from the reserve gets
     theirs from the next press, free from the 7-day cache."""
@@ -381,12 +384,19 @@ def _give(user: User, job: Job, mail: CompanyMail) -> Given:
             source, confidence = EmailContact.Source.PUBLIC, None
         elif pattern is not None:
             likely += 1
-            basis = (
-                f"{mail.domain} addresses look like {pattern.describe(mail.domain)} "
-                f"({pattern.support} of {pattern.samples} public ones)"
-            )
             source = EmailContact.Source.LIKELY
-            confidence = round(100 * pattern.support / pattern.samples)
+            if pattern.checked:
+                basis = (
+                    f"{mail.domain}'s mail server accepted an address like "
+                    f"{pattern.describe(mail.domain)}"
+                )
+                confidence = None
+            else:
+                basis = (
+                    f"{mail.domain} addresses look like {pattern.describe(mail.domain)} "
+                    f"({pattern.support} of {pattern.samples} public ones)"
+                )
+                confidence = round(100 * pattern.support / pattern.samples)
         else:
             continue
         _save(
@@ -419,10 +429,15 @@ def summary(mail: CompanyMail, given: Given) -> str:
     text = f"Found {' and '.join(parts)} at {mail.domain}." if parts else ""
     if given.pattern is not None:
         p, n = given.pattern, given.likely
+        why = (
+            "its mail server accepted one"
+            if p.checked
+            else f"{p.support} of {p.samples} public ones"
+        )
         text += (
-            f" Addresses there look like {p.describe(mail.domain)} ({p.support} of "
-            f"{p.samples} public ones), so {n} more {'person has' if n == 1 else 'people have'} "
-            "a likely address. Likely means nobody checked it: it can bounce."
+            f" Addresses there look like {p.describe(mail.domain)} ({why}), so {n} more "
+            f"{'person has' if n == 1 else 'people have'} a likely address. Likely means "
+            "nobody checked it: it can bounce."
         )
     return text.strip()
 
@@ -450,7 +465,7 @@ def find(user: User, job: Job, now: datetime | None = None) -> Result:
             _record(user, job, domain, cost, counts, paid=paid)
         if mail is None:
             return Result(error=trouble or NO_DOMAIN.format(company=company))
-        given = _give(user, job, mail)
+        given = give(user, job, mail)
     text = summary(mail, given)
     if paid.own and cost:
         text += f" {referrers.EXA_USED_OWN}"
@@ -514,7 +529,7 @@ def find_person(user: User, job: Job, candidate_id: UUID, now: datetime | None =
         _record(user, job, mail.domain, cost, counts, candidate=person, paid=paid)
         before = len(for_people(user, job, [c.id for c in people]))
         _merge(mail, seen)
-        _give(user, job, mail)
+        give(user, job, mail)
         has = for_people(user, job, [c.id for c in people])
     return Result(message=_found_for(person, first, mail, has, len(has) - before - 1))
 
