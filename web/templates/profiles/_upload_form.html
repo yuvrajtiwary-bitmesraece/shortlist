@@ -5,14 +5,27 @@
       class="card max-w-xl space-y-5">
   {% csrf_token %}
   {% if form.non_field_errors %}<div class="alert-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
-  {% include "profiles/_field.html" with field=form.resume %}
+  {# The drop zone: app.js puts a dropped PDF into the input and shows the chosen file's name. #}
+  <div>
+    <label for="{{ form.resume.id_for_label }}" class="dropzone" data-dropzone>
+      <span class="dropzone-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 17v-6"/><path d="m9.5 13.5 2.5-2.5 2.5 2.5"/></svg>
+      </span>
+      <span class="min-w-0">
+        <span class="block truncate text-sm font-medium text-white" data-dropzone-name data-prompt="Drop your resume here, or choose a file">Drop your resume here, or choose a file</span>
+        <span class="mt-0.5 block text-xs text-ink-400">PDF, up to 3 MB and 5 pages</span>
+      </span>
+      {{ form.resume }}
+    </label>
+    {{ form.resume.errors }}
+  </div>
   {% if gemini_key_url %}<p class="text-sm"><a href="{{ gemini_key_url }}" class="link">Add your free Gemini key →</a></p>{% endif %}
   {% include "profiles/_field.html" with field=form.github_username %}
-  <p class="text-sm text-ink-400">Before anything goes to our AI, we take out your name, email, phone number and links. We keep the text of your resume, never the file.</p>
+  <p class="text-xs leading-relaxed text-ink-400">Before anything goes to our AI, we take out your name, email, phone number and links. We keep the text of your resume, never the file.</p>
   <div class="flex flex-wrap items-center gap-3">
     <button type="submit" class="btn btn-primary">Read my resume</button>
     <span id="reading" class="htmx-indicator items-center gap-2 text-sm text-ink-400" role="status">
-      <span class="spinner" aria-hidden="true"></span> Reading your resume… this takes up to 20 seconds.
+      <span class="sift" aria-hidden="true"><i></i><i></i><i></i></span> Reading your resume… this takes up to 20 seconds.
     </span>
   </div>
 </form>

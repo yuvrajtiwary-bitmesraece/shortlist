@@ -2,7 +2,7 @@
 {% block head_title %}Add a job · Shortlist{% endblock head_title %}
 {% block content %}
 <a href="{% url 'jobs' %}" class="link text-sm">← All jobs</a>
-<h1 class="mt-2 text-2xl font-semibold">Add a job</h1>
-<p class="mt-2 max-w-2xl text-ink-400">Paste the post, or a link to it. We read the requirements and check each one against your evidence.</p>
+<h1 class="mt-3 text-3xl font-semibold">Add a job</h1>
+<p class="mt-2 max-w-2xl text-sm text-ink-400">Paste the post, or a link to it. We read the requirements and check each one against your evidence.</p>
 <div class="mt-6">{% include "jobs/_new_form.html" %}</div>
 {% endblock content %}

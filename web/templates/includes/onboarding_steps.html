@@ -1,0 +1,8 @@
+{# Where onboarding is: two short bars and the step's name. Usage: {% include "includes/onboarding_steps.html" with step=1 %} #}
+<div class="flex items-center gap-3">
+  <span class="flex w-16 gap-1.5" aria-hidden="true">
+    <i class="h-1 flex-1 rounded-full bg-violet-300"></i>
+    <i class="h-1 flex-1 rounded-full {% if step == 2 %}bg-violet-300{% else %}bg-white/10{% endif %}"></i>
+  </span>
+  <p class="eyebrow">Step {{ step }} of 2</p>
+</div>
