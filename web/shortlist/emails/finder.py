@@ -480,7 +480,9 @@ SITE_THREADS = 16
 AGENT = "Shortlist"  # our name in robots.txt rules (fetch.USER_AGENT has it)
 _XML = "application/xml,text/xml,text/plain"
 
-# Pages likely to name people. A link scores its best word, less 1 a level below the top.
+# Pages likely to name people. A link scores its best part (the whole part, or a word of a
+# short one: "our-people", not a blog post titled "…-the-people-who-…"), less 3 a level
+# below the top, so posts and articles under /blog or /newsroom rarely make it.
 _PEOPLE_WORDS = {
     "team": 10, "our-team": 10, "meet-the-team": 10, "people": 10, "leadership": 10,
     "founders": 10, "staff": 9, "management": 9, "contact": 9, "contact-us": 9,
@@ -489,6 +491,8 @@ _PEOPLE_WORDS = {
     "author": 6, "authors": 6, "media": 5, "jobs": 5, "news": 4, "speakers": 4,
     "legal": 3, "investors": 3, "blog": 2,
 }  # fmt: skip
+SHORT_PART = 2  # words in a path part whose single words count ("our-people")
+LEVEL_COST = 3
 _ENGLISH = frozenset({"en", "en-us", "en-gb", "en-in", "us", "in", "uk"})
 _FILE = re.compile(r"\.(?!html?$)[a-z0-9]{2,5}$")
 _HREF = re.compile(r"<a\b[^>]*?href=[\"']?([^\"'\s>#]+)", re.I)
@@ -544,9 +548,10 @@ def score(url: str, domain: str) -> int:
         segments = segments[1:] or segments
     best = 0
     for segment in segments:
-        words = {segment, *re.split(r"[-_.]", segment)}
-        best = max(best, *(_PEOPLE_WORDS.get(w, 0) for w in words))
-    return max(0, best - (len(segments) - 1))
+        words = re.split(r"[-_.]", segment)
+        parts = {segment, *words} if len(words) <= SHORT_PART else {segment}
+        best = max(best, *(_PEOPLE_WORDS.get(w, 0) for w in parts))
+    return max(0, best - LEVEL_COST * (len(segments) - 1))
 
 
 def pick(urls: Iterable[str], domain: str, skip: Iterable[str], limit: int) -> list[str]:
