@@ -157,7 +157,7 @@ def test_without_a_pdl_key_the_card_offers_free_people_search(
     page = signed_in.get(f"/jobs/{job.id}").content.decode()
     assert "Free: 5 of 5 searches left today." in page
     assert "Find people at Northwind Labs" in page
-    assert "Everyone Shortlist can find at Northwind Labs" in page
+    assert "The best 20 people Shortlist can find at Northwind Labs, 10 a page" in page
     assert "Sample people" not in page
 
 
