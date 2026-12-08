@@ -1,15 +1,16 @@
 // The home page's sample run, played like a short film.
 //
-// The page is served with a still frame (it reads fine without JavaScript). While the
-// window is on screen, this plays the run from the start: each stage turns active, then
-// done; the bar fills; the must-haves come in one by one; the score counts up to 82;
-// the run lands on "Ready for your review", rests, and plays again.
+// The page is served with a still frame: the moment the resume is being tailored. The
+// film carries on from that exact frame (nothing blanks out on arrival): the stage
+// finishes, the run lands on "Ready for your review", rests, fades and plays from the
+// start: each stage turns active then done, the bar fills, the must-haves come in one by
+// one, the score counts up to 82.
 //
-// Smooth on any device: only opacity and transform move (the Web Animations API and CSS
-// transitions, composited by the GPU), plus a 96 px score arc. Nothing plays off screen
-// or in a background tab, and under reduced motion the still frame simply stays. Text
-// is only ever set with textContent. Inline style attributes would break the CSP; the
-// CSSOM (element.style) and element.animate() are allowed.
+// Scrolling never restarts it. The film is a list of cues on one clock; off screen or in
+// a background tab the clock pauses (and so do the CSS loops), and it resumes from the
+// same moment. Only opacity and transform move, plus a 96 px score arc. Under reduced
+// motion the still frame stays. Text is only ever set with textContent; no inline style
+// attributes (the CSP): element.style and element.animate() only.
 (() => {
   "use strict";
 
@@ -25,20 +26,13 @@
   const score = root.querySelector("[data-demo-score]");
   const reqs = [...root.querySelectorAll("[data-demo-req]")];
   const bloom = document.querySelector("[data-demo-bloom]");
-  if (!steps.length || !status || !count || !bar || !arc || !score) return;
+  if (steps.length !== 5 || !status || !count || !bar || !arc || !score) return;
 
   const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
   const SCORE = Number(score.dataset.score) || 82;
   const BLANK = " ";
-  const TOTAL = steps.length;
-  let play = 0; // bumped to stop a running film
-  let onScreen = false;
 
-  // A step of the film: waits, unless the film was stopped meanwhile.
-  const wait = (ms, id) =>
-    new Promise((resolve, reject) => {
-      window.setTimeout(() => (id === play ? resolve() : reject(new Error("stopped"))), ms);
-    });
+  // --- What the film can do ------------------------------------------------------
 
   function say(text) {
     if (status.textContent === text) return;
@@ -53,27 +47,22 @@
   }
 
   function progress(done, fraction) {
-    count.textContent = `${done} of ${TOTAL}`;
+    count.textContent = `${done} of ${steps.length}`;
     bar.style.transform = `scaleX(${fraction})`;
   }
 
-  // A stage's state and its line under the title. A new line rises in (.step-detail's
+  // A stage's state and the line under its title. A new line rises in (.step-detail's
   // own animation); every stage keeps a line, so nothing below it moves.
-  function stage(i, state, text) {
+  function stage(i, state) {
     const li = steps[i];
     li.dataset.state = state;
+    const text = state === "pending" ? BLANK : li.dataset[state === "done" ? "done" : "active"];
     const old = li.querySelector(".step-detail");
-    const line = text || BLANK;
-    if (!old || old.textContent === line) return;
+    if (!old || old.textContent === text) return;
     const next = document.createElement("p");
     next.className = "step-detail";
-    next.textContent = line;
+    next.textContent = text;
     old.replaceWith(next);
-  }
-
-  function ring(value) {
-    arc.setAttribute("stroke-dasharray", `${value} 100`);
-    arc.style.opacity = value ? "1" : "0";
   }
 
   // The score counts up while its arc sweeps round, in the same 1.4 s.
@@ -81,141 +70,160 @@
     const duration = 1400;
     const start = performance.now();
     arc.style.opacity = "1";
+    arc.setAttribute("stroke-dasharray", `${SCORE} 100`);
     arc.animate([{ strokeDasharray: "0 100" }, { strokeDasharray: `${SCORE} 100` }], {
       duration,
       easing: EASE,
     });
-    arc.setAttribute("stroke-dasharray", `${SCORE} 100`);
-    const tick = (now) => {
-      const t = Math.min(1, (now - start) / duration);
-      const eased = 1 - Math.pow(2, -10 * t); // the same ease-out-expo
-      score.textContent = String(Math.round(SCORE * (t === 1 ? 1 : eased)));
-      if (t < 1) window.requestAnimationFrame(tick);
-    };
-    window.requestAnimationFrame(tick);
     score.animate([{ transform: "scale(0.85)" }, { transform: "scale(1.08)" }, { transform: "none" }], {
       duration: 900,
       easing: EASE,
     });
+    const tick = (now) => {
+      const t = Math.min(1, (now - start) / duration);
+      score.textContent = String(t === 1 ? SCORE : Math.round(SCORE * (1 - Math.pow(2, -10 * t))));
+      if (t < 1) window.requestAnimationFrame(tick);
+    };
+    window.requestAnimationFrame(tick);
   }
 
-  function reset() {
+  function fade(to) {
+    root.animate([{ opacity: to ? 0 : 1 }, { opacity: to }], { duration: 420, easing: "ease" });
+    root.style.opacity = String(to); // the end value, so nothing flashes afterwards
+  }
+
+  function rewind() {
     root.dataset.phase = "run";
-    steps.forEach((_, i) => stage(i, "pending", ""));
+    steps.forEach((_, i) => stage(i, "pending"));
     say("Starting…");
     progress(0, 0.02);
-    ring(0);
+    arc.setAttribute("stroke-dasharray", "0 100");
+    arc.style.opacity = "0";
     score.textContent = "–";
-    reqs.forEach((r) => r.setAttribute("data-off", ""));
+    reqs.forEach((req) => req.setAttribute("data-off", ""));
+    fade(1);
   }
 
-  // The whole frame fades out and back in between passes. The end value is set on the
-  // element too, so nothing flashes when the animation ends.
-  async function fadeTo(to, id) {
-    const anim = root.animate([{ opacity: to ? 0 : 1 }, { opacity: to }], {
-      duration: 400,
-      easing: "ease",
-    });
-    root.style.opacity = String(to);
-    await anim.finished;
-    if (id !== play) throw new Error("stopped");
-  }
+  // --- The film: cues on one clock (ms from the start of a pass) ----------------
 
-  async function film(id) {
-    await fadeTo(0, id);
-    reset();
-    await fadeTo(1, id);
-    await wait(600, id);
+  const cues = [];
+  let clock = 0;
+  const cue = (after, run) => {
+    clock += after;
+    cues.push({ at: clock, run });
+    return cues.length - 1;
+  };
 
-    // 1. Read the job
-    stage(0, "active", steps[0].dataset.active);
+  cue(0, rewind);
+  cue(700, () => {
+    stage(0, "active");
     say("Reading the job");
     progress(0, 0.1);
-    await wait(1700, id);
-    stage(0, "done", steps[0].dataset.done);
+  });
+  cue(1700, () => {
+    stage(0, "done");
     progress(1, 0.2);
-    await wait(600, id);
-
-    // 2. Match your evidence: the must-haves come in one by one, then the score.
-    stage(1, "active", steps[1].dataset.active);
+  });
+  cue(600, () => {
+    stage(1, "active");
     say("Matching your evidence");
     progress(1, 0.28);
-    for (const req of reqs) {
-      await wait(480, id);
-      req.removeAttribute("data-off");
-    }
-    await wait(500, id);
-    stage(1, "done", steps[1].dataset.done);
+  });
+  for (const req of reqs) cue(480, () => req.removeAttribute("data-off"));
+  cue(500, () => {
+    stage(1, "done");
     progress(2, 0.4);
     countUp();
-    await wait(1100, id);
-
-    // 3. Check for deal-breakers
-    stage(2, "active", steps[2].dataset.active);
+  });
+  cue(1100, () => {
+    stage(2, "active");
     say("Checking for deal-breakers");
     progress(2, 0.48);
-    await wait(1400, id);
-    stage(2, "done", steps[2].dataset.done);
+  });
+  cue(1400, () => {
+    stage(2, "done");
     progress(3, 0.6);
-    await wait(600, id);
-
-    // 4. Tailor your resume
-    stage(3, "active", steps[3].dataset.active);
+  });
+  // The page is served showing this moment (home.html's still frame).
+  const STILL = cue(600, () => {
+    stage(3, "active");
     say("Tailoring your resume");
     progress(3, 0.7);
-    await wait(2300, id);
-    stage(3, "done", steps[3].dataset.done);
+  });
+  cue(2300, () => {
+    stage(3, "done");
     progress(4, 0.82);
-    await wait(600, id);
-
-    // 5. Ready for the user: the run lands, a soft light, then a rest.
-    stage(4, "active", steps[4].dataset.active);
+  });
+  cue(600, () => {
+    stage(4, "active");
     root.dataset.phase = "ready";
     say("Ready for your review");
-    progress(TOTAL, 1);
+    progress(steps.length, 1);
     bloom?.animate([{ opacity: 0 }, { opacity: 1, offset: 0.35 }, { opacity: 0 }], {
       duration: 2600,
       easing: "ease-in-out",
     });
-    await wait(4800, id);
-  }
+  });
+  cue(4800, () => fade(0)); // a rest on the finished run, then out
+  cue(450, () => {}); // the fade's length; the pass then starts again
 
+  // --- The player: pauses off screen, never restarts ------------------------------
+
+  let next = STILL + 1; // the next cue to play
+  let position = cues[STILL].at; // where the film is, in ms from the start of a pass
+  let timer = 0;
+  let since = 0;
   let playing = false;
 
-  async function loop() {
-    const id = ++play;
+  function schedule() {
+    const { at, run } = cues[next];
+    since = performance.now();
+    timer = window.setTimeout(
+      () => {
+        position = at;
+        run();
+        next += 1;
+        if (next === cues.length) {
+          next = 0;
+          position = 0;
+        }
+        if (playing) schedule();
+      },
+      Math.max(0, at - position),
+    );
+  }
+
+  function play() {
+    if (playing) return;
     playing = true;
-    try {
-      while (id === play) await film(id);
-    } catch {
-      // Stopped: off screen or in a background tab. The next start plays from the top.
-    }
+    delete root.dataset.paused;
+    schedule();
   }
 
-  function stop() {
-    play += 1;
+  function pause() {
+    if (!playing) return;
     playing = false;
-    root.style.opacity = "1";
+    window.clearTimeout(timer);
+    position = Math.min(cues[next].at, position + performance.now() - since);
+    root.dataset.paused = ""; // CSS loops (sift, halo, sheen) pause too
   }
 
-  // Plays only while at least a third of the window is on screen in a visible tab.
+  let onScreen = false;
   function update() {
-    if (onScreen && !document.hidden) {
-      if (!playing) loop();
-    } else if (playing) {
-      stop();
-    }
+    if (onScreen && !document.hidden) play();
+    else pause();
   }
 
-  bar.classList.remove("w-[60%]", "[transform:none]");
-  bar.style.transform = "scaleX(0.6)";
+  // The still frame's bar, now set by the film (the same 70 %, so nothing moves).
+  bar.style.transform = "scaleX(0.7)";
+  root.dataset.paused = "";
 
   new IntersectionObserver(
     (entries) => {
       onScreen = entries.some((entry) => entry.isIntersecting);
       update();
     },
-    { threshold: 0.35 },
+    { threshold: 0.25 },
   ).observe(root);
   document.addEventListener("visibilitychange", update);
 })();
