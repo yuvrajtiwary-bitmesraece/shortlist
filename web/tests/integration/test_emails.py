@@ -286,6 +286,147 @@ def test_too_few_addresses_to_tell(signed_in: Client, user: User, lookup: FakeLo
     assert "Find their work emails" not in page
 
 
+# --- Searching the web for one person ---
+
+TALK = "https://conf.example/talk"
+ONE_ADDRESS = finder.Found(
+    DOMAIN, mx=True, seen=[Seen(f"ananya.rao@{DOMAIN}", "Ananya Rao", "https://blog.example/a")]
+)
+
+
+class FakePerson:
+    """finder.person: what pages about one person say, and who was searched for."""
+
+    def __init__(self, seen: list[Seen], cost: float = 0.012) -> None:
+        self.seen = seen
+        self.cost = cost
+        self.calls: list[tuple[str, str, str]] = []
+
+    def __call__(self, key: str, name: str, domain: str) -> tuple[list[Seen], float]:
+        self.calls.append((key, name, domain))
+        return list(self.seen), self.cost
+
+
+def search_for(client: Client, job: Job, person: ReferrerCandidate) -> str:
+    response = client.post(f"/jobs/{job.id}/referrers/{person.id}/email", {"page": "1"})
+    assert response.status_code == 200
+    return response.content.decode()
+
+
+def looked(
+    client: Client, user: User, lookup: FakeLookup
+) -> tuple[Job, ReferrerCandidate, ReferrerCandidate]:
+    """People on the card, and a look at the company that found too little to help them."""
+    lookup.found = ONE_ADDRESS
+    job, meera, rohan = people(client, user)
+    for_people(client, job)
+    assert not EmailContact.objects.filter(user=user, candidate__isnull=False).exists()
+    return job, meera, rohan
+
+
+def test_search_the_web_for_one_persons_email(
+    signed_in: Client,
+    user: User,
+    lookup: FakeLookup,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Any,
+) -> None:
+    job, meera, rohan = looked(signed_in, user, lookup)
+    card = signed_in.get(f"/jobs/{job.id}/referrers").content.decode()
+    assert "Search the web for" not in card  # no Exa key: no button
+    settings.EXA_API_KEY = "exa-test"
+    card = signed_in.get(f"/jobs/{job.id}/referrers").content.decode()
+    assert "Search the web for Meera's email" in card and "20 left today" in card
+    fake = FakePerson(
+        [
+            Seen(f"meera.iyer@{DOMAIN}", "Meera Iyer", TALK),
+            Seen(f"vikram.shah@{DOMAIN}", "Vikram Shah", TALK),
+        ]
+    )
+    monkeypatch.setattr(finder, "person", fake)
+    page = search_for(signed_in, job, meera)
+    assert fake.calls == [("exa-test", meera.full_name, DOMAIN)]
+    # Meera's own address, published with her name.
+    contact = EmailContact.objects.get(user=user, job=job, candidate=meera)
+    assert contact.email == f"meera.iyer@{DOMAIN}"
+    assert contact.source == EmailContact.Source.PUBLIC
+    assert contact.found_at == TALK and contact.basis == "Published on conf.example/talk"
+    # Three public addresses now agree, so the others get a likely one (one engineer:
+    # the eight "engineer number" people would all get the same).
+    likely = EmailContact.objects.get(user=user, job=job, candidate=rohan)
+    assert likely.email == f"rohan.das@{DOMAIN}" and likely.source == EmailContact.Source.LIKELY
+    assert (
+        escape(
+            "Found Meera's address, published on conf.example/talk. "
+            "2 more people on the card got one too."
+        )
+        in page
+    )
+    # On the Exa ledger, with who it was for; what it found helps the next look.
+    search = ReferrerSearch.objects.get(user=user, job=job, steps__kind=services.LOOKED_FOR)
+    assert search.steps["candidate"] == str(meera.id) and search.cost_usd_micros == 12_000
+    mail = CompanyMail.objects.get(domain=DOMAIN)
+    assert f"meera.iyer@{DOMAIN}" in {s["email"] for s in mail.seen}
+    assert mail.counts["person"] == 2
+    # Asking again costs nothing.
+    again = search_for(signed_in, job, meera)
+    assert escape("Meera already has an address.") in again and len(fake.calls) == 1
+
+
+def test_a_search_that_finds_nothing_says_so_once(
+    signed_in: Client,
+    user: User,
+    lookup: FakeLookup,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Any,
+) -> None:
+    settings.EXA_API_KEY = "exa-test"
+    job, meera, _ = looked(signed_in, user, lookup)
+    fake = FakePerson([Seen(f"press@{DOMAIN}", "", "https://news.example/x")])
+    monkeypatch.setattr(finder, "person", fake)
+    page = search_for(signed_in, job, meera)
+    assert escape(services.PERSON_NONE.format(first="Meera", domain=DOMAIN)) in page
+    assert not EmailContact.objects.filter(user=user, job=job, candidate=meera).exists()
+    # Meera's row says so instead of offering it again; Rohan's still offers it.
+    assert f"No page on the web gives Meera's address at {DOMAIN}." in page
+    assert "Search the web for Meera's email" not in page
+    assert "Search the web for Rohan's email" in page
+    again = search_for(signed_in, job, meera)
+    assert escape(services.SEARCHED.format(first="Meera", domain=DOMAIN)) in again
+    assert len(fake.calls) == 1
+
+
+def test_searches_for_one_person_have_limits(
+    signed_in: Client,
+    user: User,
+    other: User,
+    lookup: FakeLookup,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Any,
+) -> None:
+    settings.EXA_API_KEY = "exa-test"
+    monkeypatch.setattr(
+        ratelimit, "EMAIL_PEOPLE", ratelimit.Limit("email_person", 1, timedelta(days=1))
+    )
+    job, meera, rohan = looked(signed_in, user, lookup)
+    fake = FakePerson([])
+    monkeypatch.setattr(finder, "person", fake)
+    page = search_for(signed_in, job, meera)
+    # Today's searches are used up: Rohan's button can't be pressed, and the server says no.
+    assert "disabled>Search the web for Rohan's email" in page and "0 left today" in page
+    assert escape(services.PEOPLE_DAILY) in search_for(signed_in, job, rohan)
+    assert len(fake.calls) == 1
+    # The monthly Exa budget used up: no button, and no search.
+    settings.EXA_MONTHLY_BUDGET_USD = 0.0
+    card = signed_in.get(f"/jobs/{job.id}/referrers").content.decode()
+    assert "Search the web for" not in card
+    assert escape(services.NO_BUDGET) in search_for(signed_in, job, rohan)
+    # Nobody can search for someone on another user's card.
+    signed_in.force_login(other)
+    response = signed_in.post(f"/jobs/{job.id}/referrers/{rohan.id}/email", {"page": "1"})
+    assert response.status_code == 404 and len(fake.calls) == 1
+
+
 # --- The Email HR card ---
 
 

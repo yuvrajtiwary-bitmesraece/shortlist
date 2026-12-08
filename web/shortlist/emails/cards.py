@@ -58,6 +58,10 @@ class Lookup:
     mail: CompanyMail | None
     waiting: int  # people (or, on the Email HR card, inboxes) a look would give
     without: int = 0  # people on the card without an address
+    # "Search the web for their email", for someone the look found nothing for
+    can_search: bool = False
+    searches_left: int | None = None  # None: staff, no daily limit
+    searched: frozenset[UUID] = frozenset()  # people already searched for
 
 
 def _base(user: User, job: Job) -> tuple[bool, int | None, CompanyMail | None, bool]:
@@ -77,8 +81,19 @@ def for_people(
     elif mail is None or not fresh:
         waiting = without
     else:
-        waiting = services.would_give(job, mail, people, has)
-    return Lookup(can_look, left, mail, waiting, without)
+        waiting = services.would_give(user, job, mail, people, has)
+    can_search = bool(without) and not waiting and fresh and services.can_search_person(mail)
+    searches_left = ratelimit.left(user, ratelimit.EMAIL_PEOPLE) if can_search else None
+    return Lookup(
+        can_look,
+        left,
+        mail,
+        waiting,
+        without,
+        can_search=can_search,
+        searches_left=searches_left,
+        searched=frozenset(services.searched_for(user, job)) if can_search else frozenset(),
+    )
 
 
 def for_inboxes(user: User, job: Job, has_inboxes: bool) -> Lookup:

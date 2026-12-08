@@ -8,11 +8,16 @@ sources say about the company's email domain (emails/finder.py), then gives:
 - the company's hiring inboxes (careers@, jobs@) and, if it has none, its general
   ones (hello@), for the Email HR card.
 
+"Search the web for their email", under someone the look found nothing for, searches
+for pages that give that person's address (finder.person). What it turns up joins what's
+known about the domain, so it can also show the company's pattern, and everyone without
+an address gets a likely one.
+
 No key is needed. What a domain's sources say is kept for 7 days (`CompanyMail`), so a
 second look, or another user asking about the same company, costs nothing. Exa's part
-(about $0.024 the first time) counts against Shortlist's monthly Exa budget, recorded
-like a people search. Lookups for one (user, job) are serialised with an advisory lock,
-so a double click runs once.
+(about $0.034 the first time, $0.012 a person) counts against Shortlist's monthly Exa
+budget, recorded like a people search. Lookups for one (user, job) are serialised with
+an advisory lock, so a double click runs once.
 """
 
 from collections.abc import Collection, Iterator, Mapping, Sequence
@@ -33,6 +38,7 @@ from shortlist.referrers import exa
 from shortlist.referrers import services as referrers
 from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 from shortlist.referrers.people import company_key
+from shortlist.referrers.ranking import first_name
 
 from . import finder
 from .models import CompanyMail, EmailContact
@@ -40,6 +46,7 @@ from .models import CompanyMail, EmailContact
 FRESH = timedelta(days=7)
 INBOXES = 3  # hiring inboxes on the Email HR card (spec 3.10's "up to 3")
 LOOKED = "emails"  # a ReferrerSearch step kind: Exa's part of an email lookup
+LOOKED_FOR = "email_person"  # and a web search for one person's address
 
 NO_COMPANY = "This job has no company name, so we can't look for its emails."
 NO_DOMAIN = (
@@ -55,6 +62,21 @@ IN_POST = "In the job post"
 ALREADY_RUNNING = "A lookup for this job is already running. Give it a few seconds."
 TOO_MANY = "That's a lot of lookups in one minute. Try again in a minute."
 DAILY = "You've used today's free email lookups. More tomorrow."
+# A web search for one person's address
+NOT_ON_CARD = "That person isn't on the card any more."
+LOOK_FIRST = "Press “Find their work emails” first: it looks at the company's public addresses."
+HAS_ONE = "{first} already has an address."
+SEARCHED = "We already searched the web for {first}'s address at {domain}."
+NO_BUDGET = "Shortlist's free web searches are used up for this month. They come back on the 1st."
+PEOPLE_DAILY = "You've used today's free web searches for addresses. More tomorrow."
+WEB_FAILED = "The web search didn't answer. Try again in a minute."
+PERSON_FOUND = "Found {first}'s address, published on {where}."
+PERSON_LIKELY = (
+    "Nothing on the web gives {first}'s own address, but what turned up shows how "
+    "{domain}'s addresses look, so {first} has a likely one. Likely means nobody checked "
+    "it: it can bounce."
+)
+PERSON_NONE = "No page on the web gives {first}'s address at {domain}. Use LinkedIn for them."
 
 
 @dataclass
@@ -127,14 +149,21 @@ def inboxes_in(seen: Sequence[finder.Seen]) -> list[finder.Seen]:
     return hiring or [s for s in seen if finder.kind(s.email) == finder.GENERAL][:2]
 
 
+def names_for(user: User, job: Job) -> list[str]:
+    """Everyone found at the job's company for this user, shown or in reserve: the more
+    names, the more public addresses can be told apart as someone's."""
+    rows = ReferrerCandidate.objects.filter(user=user, job=job).values_list("full_name", flat=True)
+    return list(dict.fromkeys(rows))
+
+
 def pattern_in(
-    mail: CompanyMail, seen: Sequence[finder.Seen], people: Sequence[ReferrerCandidate]
+    mail: CompanyMail, seen: Sequence[finder.Seen], names: Sequence[str]
 ) -> finder.Pattern | None:
     """How the company's addresses look, if enough public ones agree, and only if the
     domain takes email."""
     if mail.mx is False:
         return None
-    return finder.infer(finder.samples(seen, [c.full_name for c in people]))
+    return finder.infer(finder.samples(seen, names))
 
 
 def _matches(
@@ -158,6 +187,7 @@ def _matches(
 
 
 def would_give(
+    user: User,
     job: Job,
     mail: CompanyMail,
     people: Sequence[ReferrerCandidate],
@@ -165,20 +195,46 @@ def would_give(
 ) -> int:
     """How many of these people, without an address yet, a look would give one."""
     seen = seen_for(job, mail)
-    return sum(1 for _ in _matches(mail, seen, pattern_in(mail, seen, people), people, has))
+    pattern = pattern_in(mail, seen, names_for(user, job))
+    return sum(1 for _ in _matches(mail, seen, pattern, people, has))
+
+
+def searched_for(user: User, job: Job) -> set[UUID]:
+    """The people this user had Shortlist search the web for, on this job."""
+    rows = ReferrerSearch.objects.filter(user=user, job=job, steps__kind=LOOKED_FOR).values_list(
+        "steps__candidate", flat=True
+    )
+    out = set()
+    for value in rows:
+        try:
+            out.add(UUID(str(value)))
+        except ValueError:
+            continue
+    return out
 
 
 # --- Looking ---
 
 
-def _record(user: User, job: Job, domain: str, cost: float, counts: dict[str, int]) -> None:
+def _record(
+    user: User,
+    job: Job,
+    domain: str,
+    cost: float,
+    counts: dict[str, int],
+    candidate: ReferrerCandidate | None = None,
+) -> None:
     """What Exa's part cost: it goes on the same ledger as people searches, so one
-    monthly budget covers both."""
+    monthly budget covers both. A search for one person also says who, so the card
+    doesn't offer it twice."""
+    steps: dict[str, Any] = {"kind": LOOKED, "counts": counts}
+    if candidate is not None:
+        steps = {"kind": LOOKED_FOR, "candidate": str(candidate.id), "counts": counts}
     ReferrerSearch.objects.create(
         user=user,
         job=job,
         company_domain=domain[:200],
-        steps={"kind": LOOKED, "counts": counts},
+        steps=steps,
         provider=referrers.EXA,
         cost_usd_micros=round(cost * 1_000_000),
     )
@@ -303,7 +359,7 @@ def _give(user: User, job: Job, mail: CompanyMail) -> Given:
             found_at=s.where,
             basis=basis_of(s.email, s.where, post),
         )
-    pattern = pattern_in(mail, seen, people)
+    pattern = pattern_in(mail, seen, names_for(user, job))
     has = for_people(user, job, [c.id for c in people])
     public = likely = 0
     for c, found in list(_matches(mail, seen, pattern, people, has)):
@@ -381,3 +437,89 @@ def find(user: User, job: Job, now: datetime | None = None) -> Result:
             return Result(error=NO_DOMAIN.format(company=company))
         given = _give(user, job, mail)
     return Result(message=summary(mail, given), contacts=hr(user, job))
+
+
+# --- One person ---
+
+
+def can_search_person(mail: CompanyMail | None, now: datetime | None = None) -> bool:
+    """Whether "Search the web for their email" makes sense: the company's addresses
+    were looked at, it takes email, and Shortlist's Exa budget has room."""
+    return (
+        mail is not None
+        and mail.mx is not False
+        and bool(settings.EXA_API_KEY)
+        and referrers.exa_budget_left(now or timezone.now())
+    )
+
+
+def _merge(mail: CompanyMail, seen: Sequence[finder.Seen]) -> None:
+    """What a search for one person turned up joins what's known about the domain, so
+    it helps everyone (until the next full look, a week on, starts afresh)."""
+    if not seen:
+        return
+    mail.seen = [asdict(s) for s in finder.dedupe([*seen_in(mail), *seen])][:300]
+    mail.counts = {**mail.counts, "person": int(mail.counts.get("person", 0)) + len(seen)}
+    mail.save(update_fields=["seen", "counts"])
+
+
+def find_person(user: User, job: Job, candidate_id: UUID, now: datetime | None = None) -> Result:
+    """Search the web for one person's address on the card ("Search the web for their
+    email"), after the company's own look found none for them."""
+    when = now or timezone.now()
+    people = referrers.shortlist(user, job).shown
+    person = next((c for c in people if c.id == candidate_id), None)
+    if person is None:
+        return Result(error=NOT_ON_CARD)
+    first = first_name(person.full_name) or person.full_name
+    mail = mail_for(job)
+    if mail is None:
+        return Result(error=LOOK_FIRST)
+    if mail.mx is False:
+        return Result(error=NO_MAIL.format(domain=mail.domain))
+    if for_people(user, job, [person.id]):
+        return Result(message=HAS_ONE.format(first=first))
+    if person.id in searched_for(user, job):
+        return Result(message=SEARCHED.format(first=first, domain=mail.domain))
+    if not can_search_person(mail, when):
+        return Result(error=NO_BUDGET)
+    if not ratelimit.hit(user, ratelimit.EMAIL_LOOKUPS, when):
+        return Result(error=TOO_MANY)
+    if not ratelimit.hit(user, ratelimit.EMAIL_PEOPLE, when):
+        return Result(error=PEOPLE_DAILY)
+    with transaction.atomic():
+        if not locks.try_xact_lock("emails", user.pk, job.pk):
+            ratelimit.refund(user, ratelimit.EMAIL_PEOPLE, when)
+            return Result(error=ALREADY_RUNNING)
+        try:
+            seen, cost = finder.person(settings.EXA_API_KEY, person.full_name, mail.domain)
+        except exa.ExaError as exc:
+            provider_errors.record(referrers.EXA, exc.kind)
+            ratelimit.refund(user, ratelimit.EMAIL_PEOPLE, when)
+            return Result(error=WEB_FAILED)
+        _record(user, job, mail.domain, cost, {"person": len(seen)}, candidate=person)
+        before = len(for_people(user, job, [c.id for c in people]))
+        _merge(mail, seen)
+        _give(user, job, mail)
+        has = for_people(user, job, [c.id for c in people])
+    return Result(message=_found_for(person, first, mail, has, len(has) - before - 1))
+
+
+def _found_for(
+    person: ReferrerCandidate,
+    first: str,
+    mail: CompanyMail,
+    has: Mapping[UUID, EmailContact],
+    others: int,
+) -> str:
+    contact = has.get(person.id)
+    if contact is None:
+        text = PERSON_NONE.format(first=first, domain=mail.domain)
+        others += 1  # nobody's address was theirs
+    elif contact.source == EmailContact.Source.PUBLIC:
+        text = PERSON_FOUND.format(first=first, where=short_url(contact.found_at) or mail.domain)
+    else:
+        text = PERSON_LIKELY.format(first=first, domain=mail.domain)
+    if others > 0:
+        text += f" {others} more {'person' if others == 1 else 'people'} on the card got one too."
+    return text

@@ -1,8 +1,9 @@
 """Work emails without a key (spec 3.10, delta 2026-12-08), without a database: finding
-addresses in pages (Cloudflare's hidden ones too), what each address is for, names and
-the company's pattern, matching people to addresses, the company's domain, the lookup
-itself (the company's site, DNS and Exa mocked with respx; never GitHub), and the Gmail links
-and which messages need writing."""
+addresses in pages (Cloudflare's hidden ones too) and the name written next to each, what
+each address is for, names and the company's pattern, matching people to addresses, the
+company's domain, which of its pages to read, the lookup itself (the company's site, its
+robots.txt and sitemap, DNS and Exa mocked with respx; never GitHub or LinkedIn), the
+search for one person, and the Gmail links and which messages need writing."""
 
 import json
 import uuid
@@ -290,6 +291,8 @@ def test_the_lookup_reads_the_site_and_dns_and_never_github() -> None:
         "security@northwind.example",
     }
     assert by_email["careers@northwind.example"].where == "https://northwind.example/careers"
+    assert by_email["priya.nair@northwind.example"].name == "Priya Nair"  # written beside it
+    assert by_email["careers@northwind.example"].name == ""
     assert found.counts == {"site": 5, "web": 0}
     # With those, a pattern, and a likely address for someone else.
     pattern = finder.infer(finder.samples(found.seen, ["Priya Nair", "Karan Mehta"]))
@@ -306,27 +309,39 @@ def test_a_domain_with_no_mx_record() -> None:
 
 
 @pytest.mark.usefixtures("public_ip")
-def test_web_pages_that_mention_the_domain_but_not_githubs() -> None:
+def test_web_pages_that_mention_the_domain_but_not_githubs_or_linkedins() -> None:
     results = [
         {"url": "https://blog.example/post", "text": "Mail neha.gupta@northwind.example or me."},
+        {"url": "https://talks.example/2026", "text": "Speaker: Dev Patel <dev@northwind.example>"},
         {
             "url": "https://github.com/northwind/api/blob/main/AUTHORS",
             "text": "a.b@northwind.example",
         },
         {"url": "https://raw.githubusercontent.com/x/y/z", "text": "c.d@northwind.example"},
         {"url": "https://northwind.github.io/team", "text": "e.f@northwind.example"},
+        {"url": "https://in.linkedin.com/in/someone", "text": "g.h@northwind.example"},
         {"url": "https://other.example/", "text": "nothing here"},
     ]
     with respx.mock(assert_all_called=False) as mock:
         mock.get(host=DOMAIN).respond(404)
         _mx(mock, status=2)  # DNS trouble: we can't tell
-        route = mock.post(EXA).respond(json={"results": results, "costDollars": {"total": 0.017}})
+        route = mock.post(EXA).respond(json={"results": results, "costDollars": {"total": 0.034}})
         found = finder.discover(DOMAIN, "Northwind Labs", exa_key="exa-test")
     body = json.loads(route.calls.last.request.content)
-    assert "category" not in body and body["contents"] == {"text": {"maxCharacters": 6000}}
-    assert body["query"] == "Northwind Labs email address @northwind.example"
-    assert found.seen == [Seen("neha.gupta@northwind.example", "", "https://blog.example/post")]
-    assert found.cost_usd == 0.017 and found.mx is None and found.exa_error == ""
+    assert "category" not in body and body["contents"] == {"text": {"maxCharacters": 10000}}
+    assert body["query"] == '"@northwind.example" Northwind Labs email'
+    assert body["type"] == "lite" and body["numResults"] == 20
+    assert body["excludeDomains"] == [
+        "github.com",
+        "githubusercontent.com",
+        "github.io",
+        "linkedin.com",
+    ]
+    assert found.seen == [
+        Seen("neha.gupta@northwind.example", "", "https://blog.example/post"),
+        Seen("dev@northwind.example", "Dev Patel", "https://talks.example/2026"),
+    ]
+    assert found.cost_usd == 0.034 and found.mx is None and found.exa_error == ""
 
 
 @pytest.mark.usefixtures("public_ip")
@@ -338,6 +353,181 @@ def test_exa_failing_still_gives_the_rest() -> None:
         found = finder.discover(DOMAIN, "Northwind Labs", exa_key="exa-test")
     assert found.exa_error == exa.BUSY and found.cost_usd == 0
     assert "careers@northwind.example" in {s.email for s in found.seen}
+
+
+# --- Whose address it is ---
+
+
+@pytest.mark.parametrize(
+    ("page", "email", "name"),
+    [
+        ("<p>Priya Nair, priya@northwind.example</p>", "priya@northwind.example", "Priya Nair"),
+        (
+            '<a href="mailto:karan.mehta@northwind.example?subject=Hi">Karan Mehta</a>',
+            "karan.mehta@northwind.example",
+            "Karan Mehta",
+        ),
+        (
+            "<li>Asha K. Verma: <a href="
+            f'"/cdn-cgi/l/email-protection#{hide("asha.verma@northwind.example")}">'
+            "[email&#160;protected]</a></li>",
+            "asha.verma@northwind.example",
+            "Asha K. Verma",
+        ),
+        ("Dev Patel &lt;dpatel@northwind.example&gt;", "dpatel@northwind.example", "Dev Patel"),
+        # Fitting the whole name beats being nearer and fitting only the first name.
+        (
+            "Ravi Shah leads design. Ravi Kumar: ravi.shah@northwind.example",
+            "ravi.shah@northwind.example",
+            "Ravi Shah",
+        ),
+        ("Ravi Kumar: ravi@northwind.example", "ravi@northwind.example", "Ravi Kumar"),
+        # Names that don't fit the address, and words that aren't names, aren't its owner.
+        ("Rahul Verma (sales). Write to priya@northwind.example", "priya@northwind.example", ""),
+        ("Contact Priya: priya@northwind.example", "priya@northwind.example", ""),
+        # Inboxes have no owner.
+        ("Priya Nair, careers@northwind.example", "careers@northwind.example", ""),
+    ],
+)
+def test_the_name_written_beside_an_address(page: str, email: str, name: str) -> None:
+    by_email = {s.email: s.name for s in finder.found_in(page, DOMAIN, "https://x.example/")}
+    assert by_email[email] == name
+
+
+def test_page_text_keeps_the_addresses_tags_hide() -> None:
+    page = (
+        "<head><title>T</title></head><script>var a='x@northwind.example'</script>"
+        '<p>Hi <a href="mailto:asha@northwind.example">Asha</a> &amp; <b>team</b></p>'
+    )
+    assert finder.plain(page) == "Hi asha@northwind.example Asha & team"
+
+
+# --- Which of the company's pages to read ---
+
+
+@pytest.mark.parametrize(
+    ("url", "points"),
+    [
+        (f"https://{DOMAIN}/team", 10),
+        (f"https://www.{DOMAIN}/en/team/", 10),
+        (f"https://{DOMAIN}/fr/team", 0),  # another language: the same people again
+        (f"https://{DOMAIN}/about/leadership", 9),
+        (f"https://blog.{DOMAIN}/authors/asha", 5),
+        (f"https://{DOMAIN}/blog/launch-week", 1),
+        (f"https://{DOMAIN}/press-kit.pdf", 0),
+        (f"https://{DOMAIN}/products", 0),
+        (f"https://{DOMAIN}/", 0),
+        (f"https://{DOMAIN}/a/b/c/team", 0),  # too deep
+        ("https://other.example/team", 0),
+        (f"mailto:team@{DOMAIN}", 0),
+    ],
+)
+def test_how_likely_a_page_names_people(url: str, points: int) -> None:
+    assert finder.score(url, DOMAIN) == points
+
+
+def test_the_best_pages_to_read() -> None:
+    urls = [
+        f"https://{DOMAIN}/blog/launch-week",
+        f"https://{DOMAIN}/press",
+        f"https://www.{DOMAIN}/team/",
+        f"https://{DOMAIN}/team",  # the same page
+        f"https://{DOMAIN}/contact",
+        "https://other.example/team",
+    ]
+    skip = {f"{DOMAIN}/contact"}  # read anyway
+    assert finder.pick(urls, DOMAIN, skip, 2) == [
+        f"https://www.{DOMAIN}/team/",
+        f"https://{DOMAIN}/press",
+    ]
+
+
+ROBOTS = f"User-agent: *\nDisallow: /private\nSitemap: https://{DOMAIN}/sitemap_index.xml\n"
+INDEX = (
+    '<?xml version="1.0"?><sitemapindex>'
+    f"<sitemap><loc>https://{DOMAIN}/post-sitemap.xml</loc></sitemap>"
+    f"<sitemap><loc>https://{DOMAIN}/page-sitemap.xml</loc></sitemap></sitemapindex>"
+)
+PAGES_MAP = (
+    '<?xml version="1.0"?><urlset>'
+    f"<url><loc>https://{DOMAIN}/leadership</loc></url>"
+    f"<url><loc>https://{DOMAIN}/private/team</loc></url>"
+    f"<url><loc>https://{DOMAIN}/pricing</loc></url></urlset>"
+)
+
+
+def _crawled_site(request: httpx.Request) -> httpx.Response:
+    path = request.url.path
+    if path == "/robots.txt":
+        return httpx.Response(200, text=ROBOTS, headers={"content-type": "text/plain"})
+    xml = {"/sitemap_index.xml": INDEX, "/page-sitemap.xml": PAGES_MAP, "/post-sitemap.xml": ""}
+    if path in xml:
+        return httpx.Response(200, text=xml[path], headers={"content-type": "application/xml"})
+    pages = {
+        "/": '<a href="/press">Press</a> <a href="https://elsewhere.example/team">Partner</a>',
+        "/leadership": "<h2>Meera Iyer</h2><p>CEO · meera.iyer@northwind.example</p>",
+        "/press": "<p>Media: Arjun Rao, arjun.rao@northwind.example</p>",
+        "/private/team": "<p>secret.person@northwind.example</p>",
+    }
+    if path in pages:
+        return httpx.Response(200, html=pages[path])
+    return httpx.Response(404)
+
+
+@pytest.mark.usefixtures("public_ip")
+def test_the_site_its_sitemap_and_home_page_lead_to_as_robots_txt_allows() -> None:
+    with respx.mock(assert_all_called=False) as mock:
+        site = mock.get(host=DOMAIN).mock(side_effect=_crawled_site)
+        elsewhere = mock.get(host="elsewhere.example").respond(200)
+        seen = finder.site(DOMAIN)
+    read = {call.request.url.path for call in site.calls}
+    assert {"/leadership", "/press", "/page-sitemap.xml"} <= read
+    assert "/private/team" not in read  # robots.txt says no
+    assert "/pricing" not in read  # names nobody
+    assert not elsewhere.called  # another site
+    assert {(s.email, s.name, s.where) for s in seen} == {
+        ("meera.iyer@northwind.example", "Meera Iyer", f"https://{DOMAIN}/leadership"),
+        ("arjun.rao@northwind.example", "Arjun Rao", f"https://{DOMAIN}/press"),
+    }
+
+
+@pytest.mark.usefixtures("public_ip")
+def test_a_site_whose_robots_txt_says_no_isnt_read() -> None:
+    def no(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nDisallow: /\n")
+        return httpx.Response(200, html=f"<p>Asha Rao, asha.rao@{DOMAIN}</p>")
+
+    with respx.mock(assert_all_called=False) as mock:
+        site = mock.get(host=DOMAIN).mock(side_effect=no)
+        assert finder.site(DOMAIN) == []
+    assert {call.request.url.path for call in site.calls} == {"/robots.txt", "/sitemap.xml", "/"}
+
+
+# --- One person ---
+
+
+def test_the_search_for_one_person() -> None:
+    results = [
+        {
+            "url": "https://conf.example/speakers",
+            "text": "Meera Iyer (meera.iyer@northwind.example)",
+        },
+        {"url": "https://www.linkedin.com/in/meera", "text": "meera@northwind.example"},
+        {"url": "https://news.example/x", "text": "Press: press@northwind.example, no names"},
+    ]
+    with respx.mock:
+        route = respx.post(EXA).respond(json={"results": results, "costDollars": {"total": 0.012}})
+        seen, cost = finder.person("exa-test", 'Meera "M" Iyer', DOMAIN)
+    body = json.loads(route.calls.last.request.content)
+    assert body["query"] == '"Meera M Iyer" "@northwind.example"'
+    assert body["type"] == "lite" and body["numResults"] == 8 and "category" not in body
+    assert "linkedin.com" in body["excludeDomains"] and "github.com" in body["excludeDomains"]
+    assert seen == [
+        Seen("meera.iyer@northwind.example", "Meera Iyer", "https://conf.example/speakers"),
+        Seen("press@northwind.example", "", "https://news.example/x"),
+    ]
+    assert cost == 0.012
 
 
 def test_no_key_guide_for_hunter_any_more() -> None:
