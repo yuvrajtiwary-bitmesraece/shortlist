@@ -16,7 +16,7 @@ from shortlist.accounts.models import User
 from shortlist.keys import own
 from shortlist.runs.ai_client import AIServiceError
 
-from . import forms, github, pdf, services
+from . import display, forms, github, pdf, services
 from .models import EvidenceItem, Profile, ResumeUpload
 
 
@@ -151,12 +151,15 @@ def done(request: HttpRequest) -> HttpResponse:
         .only("id", "source", "source_ref", "text", "url", "embedding_model")
         .order_by("source", "created_at", "id")
     )
+    resume_items = [i for i in items if i.source in EvidenceItem.RESUME_SOURCES]
     return render(
         request,
         "profiles/done.html",
         {
             "profile": profile,
-            "resume_items": [i for i in items if i.source in EvidenceItem.RESUME_SOURCES],
+            "resume_items": resume_items,
+            "resume_groups": display.group(resume_items),
+            "contact": services.owner_contact(user),
             "github_items": [i for i in items if i.source in EvidenceItem.GITHUB_SOURCES],
             "pending": services.pending_embeddings(user),
             "github_form": forms.GitHubImportForm(

@@ -25,7 +25,7 @@ from shortlist.integrations.earlybird import linking
 from shortlist.outreach import brief
 from shortlist.outreach.views import messages_context
 from shortlist.profiles.models import EvidenceItem
-from shortlist.profiles.services import get_profile
+from shortlist.profiles.services import get_profile, owner_contact
 from shortlist.referrers.views import card_context as referrers_card_context
 from shortlist.resumes.views import card_context as resume_card_context
 from shortlist.resumes.views import latest_approved
@@ -219,5 +219,6 @@ def fit(request: HttpRequest, job_id: UUID) -> HttpResponse:
         "must": [r for r in rows if r.get("kind") == "must"],
         "nice": [r for r in rows if r.get("kind") == "nice"],
         "knockouts": report.knockouts,
+        "contact": owner_contact(user),
     }
     return render(request, "jobs/_fit.html", context)

@@ -1,3 +1,4 @@
+{% load owner %}
 <ul class="mt-2 divide-y divide-ink-800">
   {% for r in rows %}
     <li class="py-3">
@@ -5,10 +6,10 @@
         <span class="pill pill-{{ r.status }}">{{ r.label }}</span>
         <p class="text-sm">{{ r.text }}</p>
       </div>
-      {% if r.note %}<p class="mt-1 pl-1 text-xs text-ink-400">{{ r.note }}</p>{% endif %}
+      {% if r.note %}<p class="mt-1 pl-1 text-xs text-ink-400">{% owner_text r.note %}</p>{% endif %}
       {% if r.evidence %}
         <ul class="mt-2 flex flex-wrap gap-2" aria-label="Evidence">
-          {% for e in r.evidence %}<li class="chip" title="{{ e.source_ref }}">{{ e.text|truncatechars:160 }}</li>{% endfor %}
+          {% for e in r.evidence %}{% owner_text e.text as line %}<li class="chip chip-line" title="{{ line }}">{{ line }}</li>{% endfor %}
         </ul>
       {% endif %}
     </li>

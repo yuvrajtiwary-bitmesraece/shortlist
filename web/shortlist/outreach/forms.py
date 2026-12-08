@@ -48,6 +48,10 @@ class MessageSettingsForm(forms.Form):
     def template_fields(self) -> list[forms.BoundField]:
         return [self[field.kind] for field in templates.FIELDS]
 
+    def templates_have_errors(self) -> bool:
+        """The templates fold opens when one of them needs fixing."""
+        return any(self.errors.get(field.kind) for field in templates.FIELDS)
+
     def clean(self) -> dict[str, Any]:
         cleaned = super().clean() or {}
         for kind in templates.KINDS:

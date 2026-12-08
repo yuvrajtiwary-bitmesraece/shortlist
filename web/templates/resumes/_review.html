@@ -1,4 +1,5 @@
 {# The resume review (spec 3.6 human_review). run.js reads the choices and sends them. #}
+{% load owner %}
 {% if closed %}
 <p class="text-sm text-ink-400">There's nothing to review right now. Reload the page to see where this run is.</p>
 {% else %}
@@ -24,13 +25,13 @@
                 <legend class="sr-only">Line {{ forloop.counter }} under {{ item.heading }}</legend>
                 <p class="text-sm">
                   {% if b.changed %}<span class="pill pill-info mr-1">Reworded</span>{% endif %}
-                  {% if b.diff %}{% for seg in b.diff %}{% if seg.op == "del" %}<del class="diff-del">{{ seg.text }}</del>{% elif seg.op == "ins" %}<ins class="diff-ins">{{ seg.text }}</ins>{% else %}{{ seg.text }}{% endif %} {% endfor %}{% else %}{{ b.text }}{% endif %}
+                  {% if b.diff %}{% for seg in b.diff %}{% if seg.op == "del" %}<del class="diff-del">{% owner_text seg.text %}</del>{% elif seg.op == "ins" %}<ins class="diff-ins">{% owner_text seg.text %}</ins>{% else %}{% owner_text seg.text %}{% endif %} {% endfor %}{% else %}{% owner_text b.text %}{% endif %}
                 </p>
-                {% if b.note %}<p class="mt-1 text-xs text-ink-400">{{ b.note }}</p>{% endif %}
+                {% if b.note %}<p class="mt-1 text-xs text-ink-400">{% owner_text b.note %}</p>{% endif %}
                 {% if b.warnings %}<p class="mt-1 text-xs font-medium text-amber-300">Not found in your sources: {{ b.warnings|join:" " }}</p>{% endif %}
                 {% if b.evidence %}
                   <ul class="mt-2 flex flex-wrap gap-2" aria-label="Evidence for this line">
-                    {% for e in b.evidence %}<li class="chip" title="{{ e.source_ref }}">{{ e.text|truncatechars:160 }}</li>{% endfor %}
+                    {% for e in b.evidence %}{% owner_text e.text as line %}<li class="chip chip-line" title="{{ line }}">{{ line }}</li>{% endfor %}
                   </ul>
                 {% endif %}
                 <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -41,7 +42,8 @@
                 </div>
                 <div class="review-edit mt-2">
                   <label for="review-text-{{ b.id }}" class="text-xs text-ink-400">Your wording (at most 300 characters)</label>
-                  <textarea id="review-text-{{ b.id }}" name="text-{{ b.id }}" maxlength="300" rows="2" class="mt-1 w-full rounded-lg border border-ink-700 px-3 py-2 text-sm">{{ b.edit_text }}</textarea>
+                  <textarea id="review-text-{{ b.id }}" name="text-{{ b.id }}" maxlength="300" rows="2" class="field">{{ b.edit_text }}</textarea>
+                  {% if "[URL_" in b.edit_text %}<p class="mt-1 text-xs text-ink-500">A link shows as [URL_1] here, so the checks never see the address. Keep it as it is: the PDF prints the real link.</p>{% endif %}
                 </div>
               </fieldset>
             </li>

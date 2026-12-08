@@ -167,14 +167,14 @@ def test_nobody_sees_another_users_key(client: Client, user: User, other: User) 
     page = client.get("/keys/exa").content.decode()
     assert "Key ending" not in page and last4 not in page and KEY not in page
     settings_page = client.get("/settings").content.decode()
-    assert "not added" in settings_page and "key ending" not in settings_page
+    assert "Not added" in settings_page and "key ending" not in settings_page
     assert last4 not in settings_page and KEY not in settings_page
 
 
 def test_settings_lists_the_keys_by_their_last_four(signed_in: Client, user: User) -> None:
     services.save(user, "exa", KEY, now=timezone.now())
     page = signed_in.get("/settings").content.decode()
-    assert "✓ connected, key ending" in page and "abcd" in page and KEY not in page
+    assert "Connected · key ending" in page and "abcd" in page and KEY not in page
 
 
 def test_a_key_whose_credit_is_used_up_says_so(signed_in: Client, user: User) -> None:

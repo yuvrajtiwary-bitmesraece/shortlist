@@ -1,28 +1,47 @@
 {% extends "base.html" %}
+{% load owner %}
 {% block head_title %}Your evidence · Shortlist{% endblock head_title %}
 {% block content %}
-<h1 class="text-2xl font-semibold">Your evidence</h1>
-<p class="mt-2 max-w-2xl text-ink-400">These are the lines Shortlist can cite. A tailored resume can only reword and reorder them, never add to them.</p>
-<div class="mt-3">{% include "profiles/_index_status.html" with error="" %}</div>
-
-<section class="card mt-6" aria-labelledby="from-resume">
-  <div class="flex flex-wrap items-baseline justify-between gap-2">
-    <h2 id="from-resume" class="text-lg font-semibold">From your resume <span class="text-sm font-normal text-ink-400">({{ resume_items|length }})</span></h2>
-    <a href="{% url 'onboarding_resume' %}" class="link text-sm">Upload a new resume</a>
+<div class="flex flex-wrap items-end justify-between gap-4">
+  <div>
+    <p class="eyebrow">What Shortlist can cite</p>
+    <h1 class="mt-2 text-3xl font-semibold">Your evidence</h1>
+    <p class="mt-2 max-w-xl text-sm text-ink-400">A tailored resume can only reword and reorder these lines, never add to them.</p>
   </div>
-  {% if resume_items %}
-    <ul class="mt-4 divide-y divide-ink-800">
-      {% for item in resume_items %}
-        <li class="py-2"><p class="text-xs text-ink-400">{{ item.source_ref }}</p><p class="text-sm">{{ item.text }}</p></li>
+  {% include "profiles/_index_status.html" with error="" %}
+</div>
+
+<section class="card mt-8" aria-labelledby="from-resume">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h2 id="from-resume" class="text-lg font-semibold">From your resume <span class="ml-1 text-sm font-normal text-ink-400 tabular-nums">{{ resume_items|length }} line{{ resume_items|length|pluralize }}</span></h2>
+    <a href="{% url 'onboarding_resume' %}" class="btn btn-secondary py-1.5">Upload a new resume</a>
+  </div>
+  {% if resume_groups %}
+    <div class="-mx-2 mt-4">
+      {% for g in resume_groups %}
+        <details class="fold-row">
+          <summary>
+            <span class="min-w-0 flex-1">
+              {% if g.label %}<span class="block text-[11px] font-medium tracking-wide text-ink-500 uppercase">{{ g.label }}</span>{% endif %}
+              <span class="block truncate text-sm font-medium text-white">{{ g.title }}</span>
+            </span>
+            <span class="shrink-0 text-xs text-ink-400 tabular-nums">{{ g.items|length }} line{{ g.items|length|pluralize }}</span>
+          </summary>
+          <ul class="space-y-2.5 border-l border-violet-400/20 pl-4">
+            {% for item in g.items %}
+              <li class="text-sm leading-relaxed text-ink-200">{% owner_links item.text %}</li>
+            {% endfor %}
+          </ul>
+        </details>
       {% endfor %}
-    </ul>
+    </div>
   {% else %}
     <p class="mt-3 text-sm text-ink-400">Nothing yet. <a href="{% url 'onboarding_resume' %}" class="link">Upload your resume</a> to start.</p>
   {% endif %}
 </section>
 
 <section class="card mt-6" aria-labelledby="from-github">
-  <h2 id="from-github" class="text-lg font-semibold">From GitHub <span class="text-sm font-normal text-ink-400">({{ github_items|length }})</span></h2>
+  <h2 id="from-github" class="text-lg font-semibold">From GitHub <span class="ml-1 text-sm font-normal text-ink-400 tabular-nums">{{ github_items|length }}</span></h2>
   <p class="mt-1 text-sm text-ink-400">Optional. We read your public merged pull requests and your own repositories; nothing private.</p>
   <form method="post" action="{% url 'onboarding_github' %}" class="mt-4 flex flex-wrap items-end gap-3">
     {% csrf_token %}
@@ -30,17 +49,25 @@
     <button type="submit" class="btn btn-secondary">{% if github_items %}Refresh from GitHub{% else %}Import from GitHub{% endif %}</button>
   </form>
   {% if github_items %}
-    <ul class="mt-4 divide-y divide-ink-800">
-      {% for item in github_items %}
-        <li class="py-2 text-sm"><a href="{{ item.url }}" class="link" rel="noopener noreferrer" target="_blank">{{ item.text }}</a></li>
-      {% endfor %}
-    </ul>
+    <details class="fold-row mt-4 -mx-2">
+      <summary>
+        <span class="min-w-0 flex-1 text-sm font-medium text-white">Pull requests and repositories</span>
+        <span class="shrink-0 text-xs text-ink-400 tabular-nums">{{ github_items|length }}</span>
+      </summary>
+      <ul class="space-y-2.5 border-l border-violet-400/20 pl-4">
+        {% for item in github_items %}
+          <li class="text-sm"><a href="{{ item.url }}" class="link" rel="noopener noreferrer" target="_blank">{{ item.text }}</a></li>
+        {% endfor %}
+      </ul>
+    </details>
   {% endif %}
 </section>
 
-<section class="card mt-6" aria-labelledby="next-step">
-  <h2 id="next-step" class="text-lg font-semibold">Next: check your fit for a job</h2>
-  <p class="mt-1 text-sm text-ink-400">Paste a job post or a link. Each requirement is checked against the evidence above.</p>
-  <a href="{% url 'jobs_new' %}" class="btn btn-primary mt-4">Add a job</a>
+<section class="card card-feature mt-6 flex flex-wrap items-center justify-between gap-4" aria-labelledby="next-step">
+  <div>
+    <h2 id="next-step" class="text-lg font-semibold">Next: check your fit for a job</h2>
+    <p class="mt-1 text-sm text-ink-400">Paste a job post or a link. Each requirement is checked against the lines above.</p>
+  </div>
+  <a href="{% url 'jobs_new' %}" class="btn btn-primary">Add a job</a>
 </section>
 {% endblock content %}
