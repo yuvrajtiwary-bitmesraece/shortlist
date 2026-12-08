@@ -896,6 +896,58 @@
   .float {
     animation: float 7s ease-in-out infinite;
   }
+  /* The home page's sample run, played like a short film by static/js/home.js. Only
+     opacity and transform move (the score ring's arc is a 96 px SVG); nothing plays
+     off screen or under reduced motion, where the served still frame stays. */
+  .demo-side {
+    @apply border-t border-white/[0.06] pt-5 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-6;
+  }
+  .demo-req {
+    @apply flex items-center gap-2.5 text-sm text-ink-200;
+    transition:
+      opacity 0.5s var(--ease-out-expo),
+      transform 0.7s var(--ease-out-expo);
+  }
+  .demo-req[data-off] {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  .demo-req > .pill {
+    @apply w-16 justify-center;
+  }
+  .demo-ready {
+    @apply hidden size-4 shrink-0 place-items-center rounded-full text-ink-950;
+    background: linear-gradient(135deg, var(--color-iris-1), var(--color-iris-2) 55%, var(--color-iris-3));
+  }
+  .demo-ready svg {
+    @apply size-2.5;
+  }
+  .demo[data-phase="ready"] .demo-working {
+    display: none;
+  }
+  .demo[data-phase="ready"] .demo-ready {
+    display: inline-grid;
+  }
+  .demo .score-ring .value {
+    transition: opacity 0.3s ease;
+  }
+  .demo[data-phase="run"] .run-progress > span {
+    @apply relative overflow-hidden;
+  }
+  .demo[data-phase="run"] .run-progress > span::after {
+    content: "";
+    @apply absolute inset-0;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.55), transparent);
+    transform: translateX(-100%);
+    animation: sheen 1.8s var(--ease-in-out-soft) infinite;
+  }
+  /* A soft light behind the window when the run lands; it only fades in and out. */
+  .demo-bloom {
+    @apply pointer-events-none absolute inset-x-[6%] inset-y-[8%] -z-10 rounded-[3rem];
+    background: radial-gradient(closest-side, rgb(139 63 240 / 0.4), transparent);
+    opacity: 0;
+    will-change: opacity;
+  }
   .feature {
     @apply rounded-2xl border border-white/[0.07] bg-white/[0.02] p-5 transition-colors;
   }

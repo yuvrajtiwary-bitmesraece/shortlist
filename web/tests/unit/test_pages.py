@@ -15,6 +15,18 @@ def test_home_offers_google_sign_in(client: Client) -> None:
     assert 'method="post"' in body
 
 
+def test_home_serves_the_sample_run_as_a_still_frame_with_its_player(client: Client) -> None:
+    """Readable without JavaScript; home.js plays it. No inline styles (the CSP)."""
+    body = client.get("/").content.decode()
+    assert 'src="/static/js/home.js"' in body
+    demo = body.split("data-demo ", 1)[1].split("</section>", 1)[0]
+    assert demo.count("data-demo-step") == 5 and demo.count("data-demo-req") == 4
+    assert 'data-active="Reading the job post…"' in demo
+    assert "12 requirements, 4 must-haves." in demo  # the still frame's lines are there
+    assert "style=" not in demo
+    assert "Fit score 82 out of 100" in body  # what screen readers get instead
+
+
 def test_login_page_has_no_password_field(client: Client) -> None:
     response = client.get("/accounts/login/")
     assert response.status_code == 200
