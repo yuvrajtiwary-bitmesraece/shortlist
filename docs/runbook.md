@@ -1241,7 +1241,7 @@ Remove-Item Env:DATABASE_URL, Env:STORAGE_S3_ENDPOINT, Env:STORAGE_S3_REGION, En
 
 Hunter, PDL and Tomba all refuse personal and college email addresses at sign-up, so students can't get their own keys. Exa accepts a personal Gmail and gives **$10 of credit a month, with no card**. Shortlist uses one Exa key for everyone:
 
-- A user without a working PDL key gets **5 free people searches a day** (admins: no limit). Each search runs up to 6 Exa searches at once: alumni of their college, the same role, engineering managers (engineering jobs only), founders and leaders, recruiters in the job's city, and anyone who works there in that city. It keeps **everyone** whose profile says they work there now (often 20 or more), under headings, and costs about $0.04. **Find more people** looks twice as far down the results (about $0.10) and only adds people.
+- A user without a working PDL key gets **5 free people searches a day** (admins: no limit). Each search runs up to 5 Exa searches at once: alumni of their college, the same role, founders and engineering managers, recruiters in the job's city, and anyone who works there in that city. It costs about $0.035. Exa charges per search (up to 10 results each), not per person. The card shows the **best 20, 10 a page**, with the headings taking turns so each page mixes alumni, the same role, recruiters and leaders. Everyone else found is kept in reserve: when someone is marked as having left, the next one moves up for free. **Find more people** shows only while fewer than 20 are on the card; it looks twice as far down the results (about $0.09).
 - Everyone together stops at `EXA_MONTHLY_BUDGET_USD` (default $9) in a calendar month (UTC). Then the card says the free searches are used up until the 1st.
 - Someone is shown only if their profile says they work at the company **now**. Every reason tag ("From BIT Mesra", "Same role", "Recruiter · Bengaluru", "Also worked at …") comes from their profile.
 - Exa gets the company, the role, the job's city and the user's college's name. Nothing else about the user.
@@ -1261,9 +1261,9 @@ Hunter, PDL and Tomba all refuse personal and college email addresses at sign-up
 ### C. Check it
 
 1. Open a job without a PDL key saved. The "People who could refer you" card says **"Free: 5 of 5 searches left today."** (admins: "Free.").
-2. Click **Find people at …**. Within about 15 seconds, everyone found appears under headings (From your college, Same role, Recruiters and HR, Founders, leaders and managers, Others), each with **Open LinkedIn** or **Open profile**.
+2. Click **Find people at …**. Within about 15 seconds, up to 20 people appear, 10 a page, under headings (From your college, Same role, Recruiters and HR, Founders, leaders and managers, Others), each with **Open LinkedIn** or **Open profile**.
 3. Vercel → web → **Logs**, search `exa people`. Each search logs one line like `exa people results=10 person=10 work=10 school=9 highlights=0 hosts=linkedin.com dates=9999-99-99,None cost=0.0070`. It shows counts, link hosts and the shape of dates only, never anyone's name.
-4. Exa's dashboard → **Usage** shows the spend. It should match about $0.04 a search ($0.10 for Find more people).
+4. Exa's dashboard → **Usage** shows the spend. It should match about $0.035 a search.
 
 ### D. When it goes wrong
 

@@ -65,9 +65,19 @@ class RoleTarget:
 
 # Job titles by role, for people found by web search (Exa), where there's no PDL role.
 # Matched case-insensitively as whole words (wrapped in \b where used).
+# A plain "Engineer" ("Founding Engineer", "Principal Engineer II") counts, except
+# engineers of something else ("Technical Support Engineer", "Sales Engineer").
+_NOT_SOFTWARE = "".join(
+    rf"(?<!{word} )"
+    for word in (
+        "support", "sales", "solutions", "solution", "customer", "field", "success",
+        "hardware", "mechanical", "electrical", "civil", "network", "test", "qa", "data",
+        "security", "devops", "reliability", "implementation", "presales",
+    )
+)  # fmt: skip
 _SOFTWARE = (
     r"(software|sde|swe|developer|programmer|back[- ]?end|front[- ]?end|full[- ]?stack|"
-    r"web|mobile|android|ios|member of technical staff|mts)"
+    rf"web|mobile|android|ios|member of technical staff|mts|{_NOT_SOFTWARE}engineer)"
 )
 _TITLES = {
     "data_engineering": r"(data engineer\w*|etl|big data|analytics engineer\w*)",

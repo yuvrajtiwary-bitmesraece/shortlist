@@ -20,7 +20,8 @@ from shortlist.profiles.services import get_profile
 from shortlist.referrers import exa, services
 from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 
-from .test_referrers import job_for, with_key
+from .test_jobs import AI
+from .test_referrers import _notes_reply, job_for, with_key
 
 pytestmark = pytest.mark.django_db
 
@@ -106,9 +107,7 @@ class FakeExa:
         results = (
             ALUMNI
             if "studied at" in query
-            else MANAGERS
-            if "managers" in query
-            else LEADERS
+            else [*MANAGERS, *LEADERS]
             if "founders" in query
             else RECRUITERS
             if "recruiters" in query
@@ -174,11 +173,11 @@ def test_exa_finds_everyone_who_works_there_now_ranked_with_reasons(
     page = find(signed_in, job, fake)
 
     queries = [b["query"] for b in fake.bodies]
-    assert len(queries) == 6 and all(b["category"] == "people" for b in fake.bodies)
+    assert len(queries) == 5 and all(b["category"] == "people" for b in fake.bodies)
     assert all(b["numResults"] == 10 for b in fake.bodies)
     assert "people who work at Northwind Labs and studied at EIT Ranchi" in queries
     assert "recruiters and talent acquisition at Northwind Labs in Bengaluru" in queries
-    assert "founders and leaders at Northwind Labs" in queries
+    assert "founders, engineering managers and tech leads at Northwind Labs" in queries
     assert "people who work at Northwind Labs in Bengaluru" in queries
     alumni_ask = next(b for b in fake.bodies if "studied at" in b["query"])
     assert alumni_ask["contents"]["highlights"]["query"] == "studied at EIT Ranchi"
@@ -202,7 +201,8 @@ def test_exa_finds_everyone_who_works_there_now_ranked_with_reasons(
     assert "Open profile" in page and "Open LinkedIn" in page
     assert "Found 9 people at Northwind Labs. 4 free searches left today." in page
     assert "found by searching the web" in page
-    assert "9 people at Northwind Labs, under 5 headings." in page
+    assert "9 people at Northwind Labs. Start with the first few under each heading." in page
+    assert "Page 1 of" not in page  # 9 fit on one page
     headings = [
         "From EIT Ranchi", "Same role", "Recruiters and HR", "Founders, leaders and managers",
         "Others at Northwind Labs",
@@ -212,7 +212,7 @@ def test_exa_finds_everyone_who_works_there_now_ranked_with_reasons(
     assert page.index("Rita Recruiter") < page.index("Far Away") < page.index("Lena Founder")
 
     search = ReferrerSearch.objects.get(user=user, job=job)
-    assert search.provider == "exa" and search.cost_usd_micros == 42_000
+    assert search.provider == "exa" and search.cost_usd_micros == 35_000
     assert search.credits_used == 0
 
 
@@ -292,3 +292,96 @@ def test_a_working_pdl_key_still_comes_first(user: User) -> None:
 def test_without_an_exa_key_nothing_changes(settings: Any, user: User) -> None:
     settings.EXA_API_KEY = ""
     assert services.source(user) == ""
+
+
+def stored(user: User, job: Job, counts: dict[str, int]) -> list[ReferrerCandidate]:
+    """People already found for the job, made up: `counts` by kind."""
+    search = ReferrerSearch.objects.create(
+        user=user, job=job, company_domain="", steps={"kind": "find"}, provider="exa"
+    )
+    kinds: dict[str, dict[str, Any]] = {
+        "same": {"bucket": "same_role", "job_title": "Software Engineer"},
+        "hr": {"bucket": "longest", "role": "recruiting", "job_title": "Recruiter"},
+        "lead": {"bucket": "longest", "title_levels": ["cxo"], "job_title": "Co-founder"},
+        "other": {"bucket": "longest", "job_title": "Designer"},
+    }
+    rows = [
+        ReferrerCandidate(
+            search=search,
+            user=user,
+            job=job,
+            provider="exa",
+            provider_person_id=f"{kind}-{n}",
+            full_name=f"{kind.title()} Person{chr(65 + n)}",
+            rank=n,
+            **kinds[kind],
+        )
+        for kind, count in counts.items()
+        for n in range(count)
+    ]
+    return ReferrerCandidate.objects.bulk_create(rows)
+
+
+def names_on(page: str) -> set[str]:
+    return {
+        name
+        for name in (
+            f"{k} Person{chr(65 + n)}" for k in ("Same", "Hr", "Lead", "Other") for n in range(20)
+        )
+        if f'<p class="font-medium">{name}</p>' in page
+    }
+
+
+def test_the_best_20_show_10_a_page_and_the_rest_wait_in_reserve(
+    signed_in: Client, user: User
+) -> None:
+    job = job_for(user)
+    stored(user, job, {"same": 18, "hr": 4, "lead": 4, "other": 4})  # 30 found
+    first = signed_in.get(f"/jobs/{job.id}/referrers").content.decode()
+    second = signed_in.get(f"/jobs/{job.id}/referrers?page=2").content.decode()
+    one, two = names_on(first), names_on(second)
+    assert len(one) == 10 and len(two) == 10 and not one & two
+    assert "20 people at Northwind Labs, 10 a page: this is page 1 of 2." in first
+    assert "Next 10 →" in first and "← Best 10" in second
+    # Each page mixes the headings: not just the 18 engineers.
+    assert {"Hr PersonA", "Lead PersonA", "Other PersonA"} <= one
+    assert {"Hr PersonC", "Lead PersonC", "Other PersonB"} <= two
+    assert "Find more people" not in first  # 20 is the most the card shows
+    shown = services.shortlist(user, job)
+    assert len(shown.shown) == 20 and shown.reserve == 10
+
+    # Someone on page 2 left: the next one in reserve moves up, for free, and the card
+    # stays on page 2.
+    gone = ReferrerCandidate.objects.get(user=user, job=job, full_name="Lead PersonC")
+    page = signed_in.post(
+        f"/jobs/{job.id}/referrers/{gone.id}/status", {"status": "left", "page": "2"}
+    ).content.decode()
+    assert "page 2 of 2" in page and "Lead PersonC</span> left the company." in page
+    assert "Lead PersonD" in names_on(page)
+    assert "Replace" not in page  # nothing to search for: the reserve covers it
+    assert len(services.shortlist(user, job).shown) == 20
+
+
+def test_notes_are_written_only_for_the_20_on_the_card(signed_in: Client, user: User) -> None:
+    job = job_for(user)
+    stored(user, job, {"same": 25, "hr": 3})
+    asked: list[str] = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        asked.extend(p["id"] for p in json.loads(request.content)["people"])
+        return _notes_reply(request)
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.post(f"{AI}/v1/outreach/people").mock(side_effect=reply)
+        signed_in.post(f"/jobs/{job.id}/referrers/notes")
+    shown = {str(c.id) for c in services.shortlist(user, job).shown}
+    assert len(asked) == 20 and set(asked) == shown
+
+
+def test_a_person_being_worked_with_stays_even_past_20(signed_in: Client, user: User) -> None:
+    job = job_for(user)
+    rows = stored(user, job, {"same": 30})
+    late = rows[-1]  # 30th: in reserve
+    ReferrerCandidate.objects.filter(pk=late.pk).update(status="request_sent")
+    shown = services.shortlist(user, job).shown
+    assert late.id in {c.id for c in shown} and len(shown) == 21

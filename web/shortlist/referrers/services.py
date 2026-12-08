@@ -6,13 +6,15 @@ With the user's own PDL key:
 2. Run the cascade: never more than 5 credits, never more than the credits left.
 3. Save who was found, count the credits, and note what PDL said is left.
 
-Without one, Shortlist's own Exa key searches public profiles: six searches at once
-(alumni, the same role, managers, founders and leaders, recruiters, anyone there),
-everyone kept whose record says they work at the company now, ranked like the cascade.
-Each user gets a few searches a day, and all of them stay inside a monthly budget.
+Without one, Shortlist's own Exa key searches public profiles: five searches at once
+(alumni, the same role, founders and managers, recruiters, anyone there), everyone kept
+whose record says they work at the company now, ranked like the cascade. Each user gets
+a few searches a day, and all of them stay inside a monthly budget.
 
-A Find adds people to the card and never takes anyone away (delta 2026-12-08), so
-"Find more people" only widens the list.
+The card shows the best 20, 10 a page, taking turns between its headings so each page
+mixes alumni, the same role, recruiters and leaders (delta 2026-12-08). Everyone else
+found is kept in reserve: when someone is marked as having left, the next one moves up
+for free. A search adds people and never takes anyone away.
 
 Searches for one (user, job) are serialised with a transaction-level advisory lock, so
 a double click can't spend credits twice.
@@ -20,6 +22,7 @@ a double click can't spend credits twice.
 
 import contextlib
 import contextvars
+from collections import deque
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -70,6 +73,21 @@ EXA_PARTLY = "Some searches didn't answer, so try Find more people later."
 EXA_SEARCH_USD = 0.007
 EXA_EXTRA_RESULT_USD = 0.001
 EXA_HIGHLIGHT_USD = 0.001
+
+SHOWN = 20  # people on the card, 10 a page
+PAGE_SIZE = 10
+# Whose turn it is, heading by heading, so each page mixes them. A heading that has
+# run out is skipped.
+DRAFT = (
+    ranking.ALUMNI_GROUP,
+    ranking.SAME_ROLE_GROUP,
+    ranking.HR_GROUP,
+    ranking.ALUMNI_GROUP,
+    ranking.SAME_ROLE_GROUP,
+    ranking.LEADERS_GROUP,
+    ranking.SAME_ROLE_GROUP,
+    ranking.OTHERS_GROUP,
+)
 
 SETTABLE = (
     ReferrerCandidate.Status.SHOWN,
@@ -195,7 +213,44 @@ def _order(c: ReferrerCandidate) -> tuple[Any, ...]:
 def visible(user: User, job: Job) -> list[ReferrerCandidate]:
     """Everyone found for this job, from every search: finding more only adds people.
     People who left go last."""
-    return sorted(ReferrerCandidate.objects.filter(user=user, job=job), key=_order)
+    rows = ReferrerCandidate.objects.filter(user=user, job=job).order_by("created_at", "rank", "id")
+    return sorted(rows, key=_order)
+
+
+def group(c: ReferrerCandidate) -> int:
+    return ranking.group_of(alumni=c.alumni, bucket=c.bucket, role=c.role, levels=c.title_levels)
+
+
+def draft(people: list[ReferrerCandidate]) -> list[ReferrerCandidate]:
+    """`people` (ranked) in the card's order: the headings take turns, as in DRAFT."""
+    queues: dict[int, deque[ReferrerCandidate]] = {}
+    for c in people:
+        queues.setdefault(group(c), deque()).append(c)
+    out: list[ReferrerCandidate] = []
+    while any(queues.values()):
+        for g in DRAFT:
+            queue = queues.get(g)
+            if queue:
+                out.append(queue.popleft())
+    return out
+
+
+@dataclass(frozen=True)
+class Listing:
+    shown: list[ReferrerCandidate]  # the best 20, in the card's order
+    left: list[ReferrerCandidate]  # marked as having left the company
+    reserve: int  # found but not shown: they move up when someone leaves
+
+
+def shortlist(user: User, job: Job) -> Listing:
+    """Who the card shows. Anyone the user is working with (request sent, accepted)
+    stays on it even if better people turn up later."""
+    everyone = visible(user, job)
+    left = [c for c in everyone if c.status == ReferrerCandidate.Status.LEFT]
+    order = draft([c for c in everyone if c.status != ReferrerCandidate.Status.LEFT])
+    shown = order[:SHOWN]
+    shown += [c for c in order[SHOWN:] if c.status != ReferrerCandidate.Status.SHOWN]
+    return Listing(shown, left, reserve=len(order) - len(shown))
 
 
 # --- Searching ---
@@ -396,9 +451,11 @@ def exa_asks(company: str, college: str, role: roles.RoleTarget | None, city: st
         )
     if role:
         asks.append(Ask(q.SAME_ROLE, f"{role.words}s working at {company}"))
-    if role is None or role.role == roles.ENGINEERING:
-        asks.append(Ask("managers", f"engineering managers and tech leads at {company}"))
-    asks.append(Ask("leaders", f"founders and leaders at {company}"))
+    engineering = role is None or role.role == roles.ENGINEERING
+    leaders = (
+        "founders, engineering managers and tech leads" if engineering else "founders and leaders"
+    )
+    asks.append(Ask("leaders", f"{leaders} at {company}"))
     where = f" in {city}" if city else ""
     asks.append(Ask(q.HR_CITY, f"recruiters and talent acquisition at {company}{where}"))
     asks.append(Ask("anyone", f"people who work at {company}{where}"))
@@ -452,6 +509,8 @@ def _exa_summary(
         text = (
             f"Found only {found} {who} at {company} whose public profile says they work there now."
         )
+    elif found > SHOWN and not again:
+        text = f"Found {found} people at {company}. Here are the best {SHOWN}, {PAGE_SIZE} a page."
     else:
         text = f"Found {found} {'more ' if again else ''}{who} at {company}."
     if left is not None:
