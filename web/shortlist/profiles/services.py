@@ -18,6 +18,8 @@ from django.utils import timezone
 
 from shortlist.accounts.models import User
 from shortlist.common import ratelimit
+from shortlist.keys import own
+from shortlist.keys.models import ApiCredential
 from shortlist.runs import ai_client
 
 from . import contact as contact_mod
@@ -33,7 +35,10 @@ MAX_MASKED_CHARS = 40_000  # the AI service's limit
 # 3: other sections (open source, publications, leadership, …).
 READER_VERSION = 3
 TOO_LONG = "This resume has more text than we can read. Upload a shorter version."
-UPLOAD_LIMIT = "You've uploaded 10 resumes today. Try again tomorrow."
+UPLOAD_LIMIT = (
+    "You've uploaded 10 resumes today. Add your free Gemini key to keep going, or try "
+    "again tomorrow."
+)
 
 
 class UploadLimitReached(Exception):
@@ -113,11 +118,14 @@ def process_upload(user: User, data: bytes, github_username: str = "") -> Upload
 
     if len(masked.text) > MAX_MASKED_CHARS:
         raise pdf.ResumeFileError(TOO_LONG)
-    if not ratelimit.hit(user, ratelimit.RESUME_UPLOADS):
+    # The user's own Gemini key reads it with no daily cap (delta 2026-12-08).
+    mine = own.has_own(user, ApiCredential.Provider.GEMINI)
+    if not mine and not ratelimit.hit(user, ratelimit.RESUME_UPLOADS):
         raise UploadLimitReached()
 
     # Only the masked text leaves this service. The PDF and raw text are dropped here.
-    extraction = {**ai_client.extract_profile(masked.text), "reader": READER_VERSION}
+    reading = ai_client.extract_profile(masked.text, user.pk)
+    extraction = {**reading, "reader": READER_VERSION}
 
     with transaction.atomic():
         _save_contact(profile, masked.contact, github_username)

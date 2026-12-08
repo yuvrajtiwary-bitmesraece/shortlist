@@ -76,6 +76,7 @@ SAMPLE_PARAMS = {
     },
     "APP_USAGE_TODAY": {"day": datetime.date(2026, 12, 7)},
     "MARK_GEMINI_KEY": {"user_id": uuid.uuid4(), "status": "invalid"},
+    "USER_GEMINI_KEY": {"user_id": uuid.uuid4()},
     "TOUCH_GEMINI_KEY": {"user_id": uuid.uuid4()},
     "RUN_FOR_USER": {"run_id": uuid.uuid4(), "user_id": uuid.uuid4()},
     "CLAIM_QUEUED_RUN": {"run_id": uuid.uuid4()},

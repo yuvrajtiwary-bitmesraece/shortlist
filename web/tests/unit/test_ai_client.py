@@ -12,10 +12,10 @@ from shortlist.runs import ai_client
 @respx.mock
 def test_calls_carry_a_fresh_service_token() -> None:
     route = respx.post("http://ai.test/v1/profile/extract").respond(json={"profile": {}})
-    ai_client.extract_profile("[NAME] built things")
+    ai_client.extract_profile("[NAME] built things", "u1")
 
     request = route.calls.last.request
-    assert json.loads(request.content) == {"text": "[NAME] built things"}
+    assert json.loads(request.content) == {"text": "[NAME] built things", "user_id": "u1"}
     token = request.headers["Authorization"].removeprefix("Bearer ")
     claims = jwt.decode(
         token, settings.AI_JWT_SECRET, algorithms=["HS256"], audience="shortlist-ai"

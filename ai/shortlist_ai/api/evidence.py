@@ -1,21 +1,27 @@
 """Embeddings and hybrid search over a user's evidence (spec 3.4).
 
 Service token only: the web service decides which user is asking. The browser never
-calls these directly. Both run on Shortlist's key and are counted in today's usage;
-the budget doesn't block them (evidence must be searchable for any run to work).
+calls these directly. Both run on the user's own Gemini key if they saved one (delta
+2026-12-08; same embedding model, so the vectors stay comparable), else on Shortlist's
+key: counted in today's usage, but not blocked by the budget (evidence must be
+searchable for any run to work). If Google refuses the user's key or it hits its daily
+limit, Shortlist's key steps in.
 """
 
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from .. import quota
 from ..auth import ServicePrincipal
-from ..deps import DB, EmbedderDep
+from ..deps import DB, LLM, EmbedderDep
 from ..embed import search as hybrid
+from ..embed.embedder import Embedder
 from ..embed.store import embed_pending
 from ..llm import LLMError, LLMOverloaded, LLMRateLimited
+from ..settings import Settings, get_settings
 from .errors import overloaded
 
 router = APIRouter()
@@ -63,14 +69,32 @@ def _ai_error(exc: LLMError) -> HTTPException:
     return HTTPException(code, exc.message)
 
 
+SettingsDep = Annotated[Settings, Depends(get_settings)]
+
+
+def _embedder(payer: quota.Payer | None, db: DB, embedder: Embedder) -> Embedder:
+    return payer.embedder if payer else quota.MeteredEmbedder(embedder, db, quota.APP)
+
+
 @router.post("/v1/embed")
 async def embed(
-    body: EmbedRequest, _: ServicePrincipal, db: DB, embedder: EmbedderDep
+    body: EmbedRequest,
+    _: ServicePrincipal,
+    db: DB,
+    llm: LLM,
+    embedder: EmbedderDep,
+    settings: SettingsDep,
 ) -> EmbedResponse:
-    metered = quota.MeteredEmbedder(embedder, db, quota.APP)
-    try:
+    own = await quota.saved_payer(db, settings, body.user_id, llm, embedder)
+
+    async def run(payer: quota.Payer | None) -> int:
         async with db.connection() as conn:
-            count = await embed_pending(conn, metered, body.user_id, body.evidence_ids)
+            return await embed_pending(
+                conn, _embedder(payer, db, embedder), body.user_id, body.evidence_ids
+            )
+
+    try:
+        count = await quota.own_first(db, body.user_id, own, run)
     except LLMError as exc:
         raise _ai_error(exc) from exc
     return EmbedResponse(embedded=count, model=embedder.model)
@@ -78,14 +102,25 @@ async def embed(
 
 @router.post("/v1/evidence/search")
 async def search(
-    body: SearchRequest, _: ServicePrincipal, db: DB, embedder: EmbedderDep
+    body: SearchRequest,
+    _: ServicePrincipal,
+    db: DB,
+    llm: LLM,
+    embedder: EmbedderDep,
+    settings: SettingsDep,
 ) -> SearchResponse:
     queries = [q.strip()[:500] for q in body.queries]
     if not all(queries):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Empty query.")
+    own = await quota.saved_payer(db, settings, body.user_id, llm, embedder)
+
+    async def run(payer: quota.Payer | None) -> list[list[hybrid.Hit]]:
+        return await hybrid.search(
+            db, _embedder(payer, db, embedder), body.user_id, queries, body.k
+        )
+
     try:
-        metered = quota.MeteredEmbedder(embedder, db, quota.APP)
-        results = await hybrid.search(db, metered, body.user_id, queries, body.k)
+        results = await quota.own_first(db, body.user_id, own, run)
     except LLMError as exc:
         raise _ai_error(exc) from exc
     return SearchResponse(results=[[SearchHit(**hit.__dict__) for hit in hits] for hits in results])
