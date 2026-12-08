@@ -6,13 +6,19 @@ can't get a key. Shortlist finds addresses itself, only from public sources:
 1. The company's email domain: PDL's, an address or link in the job post, the job
    post's own site, or Exa's company search (one search, about $0.007).
 2. Addresses published at that domain, looked for at the same time:
-   - the company's own site (home, contact, careers, about, team, privacy, security.txt),
-     including addresses Cloudflare hides from scrapers;
-   - pages across the web that mention "@domain" (one Exa search with page text, about
-     $0.017), except GitHub's.
+   - the company's own site: the usual pages (home, contact, careers, about, team,
+     privacy, security.txt) and the ones its sitemap and home page link to that are
+     likely to name people (team, leadership, press, news, blog authors), up to 30
+     pages, as its robots.txt allows; including addresses Cloudflare hides;
+   - pages across the web that mention "@domain" (one Exa "lite" search with page
+     text, about $0.034), except GitHub's and LinkedIn's.
+   Each address is paired with the name written next to it when the name fits it
+   ("Priya Nair, priya@…"), which tells whose it is and how the company's look.
 3. The company's pattern ("firstname.lastname@"), only when at least 2 people's public
    addresses agree and 60% of them fit it. Applied to someone's name it gives a
    *likely* address: shown as likely, because nothing checks it and it can bounce.
+4. On request, one person: pages that mention their name and "@domain" (one Exa "lite"
+   search, about $0.012). What turns up also helps work out the pattern.
 
 Nothing is sent to anyone. Names and addresses are never logged, only counts.
 
@@ -23,6 +29,7 @@ and no GitHub token is involved.
 """
 
 import contextvars
+import html
 import logging
 import re
 import unicodedata
@@ -32,7 +39,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
+from urllib.robotparser import RobotFileParser
 
 import httpx
 
@@ -248,8 +256,8 @@ def same_person(a: object, b: object) -> bool:
 @dataclass(frozen=True)
 class Seen:
     email: str
-    name: str = ""  # whose, when the source says (a commit's author)
-    where: str = ""  # the page or repository it was on
+    name: str = ""  # whose: the name the page writes next to it, if it fits it
+    where: str = ""  # the page it was on
 
 
 PUBLIC = "public"
@@ -294,6 +302,85 @@ def samples(seen: Sequence[Seen], names: Iterable[str]) -> list[tuple[str, str]]
             if fits(s.email.split("@", 1)[0], first, last) - LOOSE_FORMS:
                 pairs.append((name, s.email))
     return pairs
+
+
+# --- Whose address it is: the name written next to it ---
+
+_DROP = re.compile(r"<(script|style|noscript|svg|template|head)\b.*?</\1\s*>", re.I | re.S)
+_ANGLED = re.compile(r"<([^<>\s@\"']{1,64}@[^<>\s\"']{1,255})>")  # Asha <asha@x.com>
+_CF_TAG = re.compile(
+    r"<a\b[^>]*?href=[\"']?/cdn-cgi/l/email-protection#([0-9a-f]{4,400})[^>]*>"
+    r"|<[a-z]+\b[^>]*?data-cfemail=[\"']?([0-9a-f]{4,400})[^>]*>[^<]*</[a-z]+\s*>",
+    re.I,
+)
+_MAILTO = re.compile(r"<a\b[^>]*?href=[\"']?mailto:([^\"'?>\s]+)[^>]*>", re.I)
+_TAG = re.compile(r"<[^>]*>")
+
+
+def plain(page: str) -> str:
+    """A page's words, one space apart, with each address written out where it was: in
+    a mailto link, hidden by Cloudflare, or in angle brackets."""
+    text = _DROP.sub(" ", page)
+    text = _ANGLED.sub(r" \1 ", text)
+    text = _CF_TAG.sub(lambda m: f" {cf_decode(m.group(1) or m.group(2))} ", text)
+    text = _MAILTO.sub(lambda m: f" {unquote(m.group(1))} ", text)
+    text = _TAG.sub(" ", text)
+    return " ".join(html.unescape(text).split())
+
+
+NEAR = 120  # characters either side of an address to look for its owner's name
+_CAPITALISED = re.compile(r"[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ'’-]*\.?")
+_TRIM = ',;:()[]{}<>|"“”·•–—/!?'
+# Capitalised words beside an address that aren't names ("Contact Asha", "Email Ravi").
+_NOT_NAMES = frozenset(
+    {"contact", "email", "mail", "write", "reach", "call", "phone", "tel", "the", "our",
+     "team", "hello", "hi", "dear", "for", "and", "or", "at", "to", "by", "from", "with",
+     "ceo", "cto", "coo", "cfo", "founder", "cofounder", "co", "head", "lead", "vp",
+     "director", "manager", "press", "media", "sales", "support", "careers", "jobs",
+     "hiring", "office", "inquiries", "questions", "send", "about", "us", "via", "on"}
+)  # fmt: skip
+
+
+def name_near(words: str, email: str) -> str:
+    """The name written closest to the address that fits it ("Priya Nair, priya@…"):
+    two or three capitalised words, the middle one maybe an initial. Fitting it fully
+    ("priya.nair@") beats fitting only a first or last name ("priya@")."""
+    local = email.split("@", 1)[0]
+    best: tuple[bool, int, str] | None = None
+    for hit in list(re.finditer(re.escape(email), words, re.I))[:5]:
+        start = max(0, hit.start() - NEAR)
+        window = words[start : hit.end() + NEAR]
+        at, end = hit.start() - start, hit.end() - start
+        tokens = [(m.start(), m.end(), m.group().strip(_TRIM)) for m in re.finditer(r"\S+", window)]
+        for i in range(len(tokens)):
+            for size in (2, 3):
+                span = tokens[i : i + size]
+                if len(span) < size or not (span[-1][1] <= at or span[0][0] >= end):
+                    continue
+                texts = [t for _, _, t in span]
+                if not all(_CAPITALISED.fullmatch(t) for t in texts):
+                    continue
+                if any(fold(t) in _NOT_NAMES for t in texts):
+                    continue
+                name = " ".join(t.rstrip(".") if len(t) > 2 else t for t in texts)
+                forms = fits(local, *name_parts(name))
+                if not forms:
+                    continue
+                distance = at - span[-1][1] if span[-1][1] <= at else span[0][0] - end
+                rank = (not (forms - LOOSE_FORMS), distance, name)
+                if best is None or rank < best:
+                    best = rank
+    return best[2] if best else ""
+
+
+def found_in(page: str, domain: str, where: str) -> list[Seen]:
+    """The addresses at `domain` on a page (HTML or text), each with its owner's name
+    when the page writes one next to it that fits."""
+    emails = addresses(page, domain)
+    if not emails:
+        return []
+    words = plain(page)
+    return [Seen(e, name_near(words, e) if kind(e) == PERSON else "", where) for e in emails]
 
 
 # --- The company's domain ---
@@ -385,52 +472,223 @@ SITE_PAGES = (
     "", "contact", "contact-us", "careers", "jobs", "about", "about-us", "team", "company",
     "privacy", "privacy-policy", "legal", "imprint", ".well-known/security.txt",
 )  # fmt: skip
+SITE_MAX_PAGES = 30  # pages read on the company's site, besides robots.txt and sitemaps
 SITE_MAX_BYTES = 1_000_000
+SITEMAP_MAX_BYTES = 5_000_000
+SITEMAPS_AT_ONCE = 3  # sitemaps read from an index, or that robots.txt lists, per round
+SITE_THREADS = 16
+AGENT = "Shortlist"  # our name in robots.txt rules (fetch.USER_AGENT has it)
+_XML = "application/xml,text/xml,text/plain"
+
+# Pages likely to name people. A link scores its best word, less 1 a level below the top.
+_PEOPLE_WORDS = {
+    "team": 10, "our-team": 10, "meet-the-team": 10, "people": 10, "leadership": 10,
+    "founders": 10, "staff": 9, "management": 9, "contact": 9, "contact-us": 9,
+    "about": 8, "about-us": 8, "who-we-are": 8, "press": 7, "newsroom": 7, "imprint": 7,
+    "impressum": 7, "directory": 7, "company": 6, "careers": 6, "board": 6, "advisors": 6,
+    "author": 6, "authors": 6, "media": 5, "jobs": 5, "news": 4, "speakers": 4,
+    "legal": 3, "investors": 3, "blog": 2,
+}  # fmt: skip
+_ENGLISH = frozenset({"en", "en-us", "en-gb", "en-in", "us", "in", "uk"})
+_FILE = re.compile(r"\.(?!html?$)[a-z0-9]{2,5}$")
+_HREF = re.compile(r"<a\b[^>]*?href=[\"']?([^\"'\s>#]+)", re.I)
+_LOC = re.compile(r"<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)", re.I)
+_INDEX = re.compile(r"<sitemapindex\b", re.I)
+_GOOD_MAPS = ("page", "team", "company", "about", "people", "static", "main", "author")
 
 
 def _in_threads(jobs: Sequence[Callable[[], Any]], workers: int) -> list[Any]:
     """Run each at once; a thread only calls outside services, never the database."""
+    if not jobs:
+        return []
     with ThreadPoolExecutor(max_workers=max(1, min(workers, len(jobs)))) as pool:
         futures = [pool.submit(contextvars.copy_context().run, job) for job in jobs]
         return [future.result() for future in futures]
 
 
-def _page(url: str) -> tuple[str, str]:
+def _page(
+    url: str, *, accept: str = "text/html,text/plain", max_bytes: int = SITE_MAX_BYTES
+) -> tuple[str, str]:
+    """(where it ended up, its text), or (url, "") if it couldn't be read."""
     try:
-        got = fetch.fetch(url, max_bytes=SITE_MAX_BYTES, accept="text/html,text/plain")
+        got = fetch.fetch(url, max_bytes=max_bytes, accept=accept)
     except fetch.FetchError:
         return url, ""
     return got.url, got.body.decode(got.encoding or "utf-8", "ignore")
 
 
+def _key(url: str) -> str:
+    """One page whatever its spelling: "https://www.x.com/Team/" → "x.com/team"."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower().removeprefix("www.")
+    return f"{host}{parts.path.lower().rstrip('/')}"
+
+
+def _on_site(url: str, domain: str) -> bool:
+    parts = urlsplit(url)
+    return parts.scheme in ("http", "https") and registrable(parts.hostname) == domain
+
+
+def score(url: str, domain: str) -> int:
+    """How likely a page on the company's site is to name people with their addresses:
+    0 for none, files, other sites and other languages."""
+    if not _on_site(url, domain):
+        return 0
+    path = urlsplit(url).path.lower().rstrip("/")
+    segments = [s for s in path.split("/") if s]
+    if not segments or len(segments) > 3 or _FILE.search(path):
+        return 0
+    if re.fullmatch(r"[a-z]{2}(-[a-z]{2})?", segments[0]):
+        if segments[0] not in _ENGLISH:
+            return 0
+        segments = segments[1:] or segments
+    best = 0
+    for segment in segments:
+        words = {segment, *re.split(r"[-_.]", segment)}
+        best = max(best, *(_PEOPLE_WORDS.get(w, 0) for w in words))
+    return max(0, best - (len(segments) - 1))
+
+
+def pick(urls: Iterable[str], domain: str, skip: Iterable[str], limit: int) -> list[str]:
+    """The best `limit` pages to read, none of them in `skip` (keys)."""
+    done = set(skip)
+    best: dict[str, tuple[int, str]] = {}
+    for url in urls:
+        key = _key(url)
+        if key in done or key in best:
+            continue
+        points = score(url, domain)
+        if points > 0:
+            best[key] = (points, url)
+    ranked = sorted(best.values(), key=lambda p: (-p[0], len(p[1]), p[1]))
+    return [url for _, url in ranked[: max(0, limit)]]
+
+
+def _links(page: str, base: str) -> list[str]:
+    return [urljoin(base, html.unescape(h)) for h in _HREF.findall(page)][:2000]
+
+
+def _locs(xml: str) -> list[str]:
+    return [html.unescape(u) for u in _LOC.findall(xml)][:50_000]
+
+
+def _rules(robots_txt: str) -> RobotFileParser | None:
+    if not robots_txt.strip() or "<html" in robots_txt[:500].lower():
+        return None
+    rules = RobotFileParser()
+    rules.parse(robots_txt.splitlines())
+    return rules
+
+
+def _allowed(rules: RobotFileParser | None, url: str) -> bool:
+    return rules is None or rules.can_fetch(AGENT, url)
+
+
+def _sitemap_pages(first: str, listed: Sequence[str], domain: str) -> list[str]:
+    """Page addresses from the site's sitemaps: /sitemap.xml (already read), those its
+    robots.txt lists, and a few an index points to (pages and team ones first), two
+    levels deep at most."""
+    docs, read, pages = [first], set(), []
+    queue = list(listed)
+    for depth in range(3):
+        for doc in docs:
+            if _INDEX.search(doc[:3000]):
+                maps = _locs(doc)
+                queue += sorted(maps, key=lambda u: not any(w in u.lower() for w in _GOOD_MAPS))
+            else:
+                pages += _locs(doc)
+        queue = [u for u in dict.fromkeys(queue) if u not in read and _on_site(u, domain)]
+        queue = queue[:SITEMAPS_AT_ONCE]
+        if not queue or depth == 2:
+            break
+        read.update(queue)
+        jobs = [partial(_page, u, accept=_XML, max_bytes=SITEMAP_MAX_BYTES) for u in queue]
+        docs = [text for _, text in _in_threads(jobs, len(jobs))]
+        queue = []
+    return pages
+
+
 def site(domain: str) -> list[Seen]:
-    """Addresses on the company's own pages."""
-    jobs = [partial(_page, f"https://{domain}/{path}") for path in SITE_PAGES]
-    pages = _in_threads(jobs, len(jobs))
-    return [Seen(email, "", url) for url, text in pages for email in addresses(text, domain)]
+    """Addresses on the company's own pages: the usual ones, and the ones its home page
+    and sitemap link to that are likely to name people, as robots.txt allows."""
+    home = f"https://{domain}/"
+    first = [
+        partial(_page, f"https://{domain}/robots.txt", accept="text/plain"),
+        partial(_page, f"https://{domain}/sitemap.xml", accept=_XML, max_bytes=SITEMAP_MAX_BYTES),
+        partial(_page, home),
+    ]
+    (_, robots_txt), (_, sitemap), (home_url, home_page) = _in_threads(first, 3)
+    rules = _rules(robots_txt)
+    if not _allowed(rules, home):
+        return []  # the site asks not to be read
+    listed = [u for u in (rules.site_maps() or []) if _on_site(u, domain)] if rules else []
+    mapped = _sitemap_pages(sitemap, listed, domain)
+    usual = [f"https://{domain}/{path}" for path in SITE_PAGES if path]
+    skip = {_key(home), _key(home_url), *(_key(u) for u in usual)}
+    room = SITE_MAX_PAGES - len(usual)
+    linked = pick([*_links(home_page, home_url), *mapped], domain, skip, room)
+    urls = [u for u in [*usual, *linked] if _allowed(rules, u)]
+    pages = [(home_url, home_page), *_in_threads([partial(_page, u) for u in urls], SITE_THREADS)]
+    logger.info(
+        "email site pages=%d read=%d linked=%d sitemap=%d robots=%s",
+        len(urls) + 1, sum(1 for _, text in pages if text), len(linked), len(mapped),
+        rules is not None,
+    )  # fmt: skip
+    return dedupe(s for url, text in pages for s in found_in(text, domain, url))
 
 
-# GitHub's policies forbid using its information for unsolicited email (module docstring).
-_NOT_FOR_EMAIL = ("github.com", "githubusercontent.com", "github.io")
+# Left out of the web searches: GitHub's policies forbid using its information for
+# unsolicited email (module docstring), and LinkedIn's pages are for LinkedIn.
+_NOT_FOR_EMAIL = ("github.com", "githubusercontent.com", "github.io", "linkedin.com")
+WEB_RESULTS = 20  # $0.004 a search, plus $0.001 a result beyond 10 and $0.001 a page's text
+PERSON_RESULTS = 8
+PAGE_CHARS = 10_000
 
 
-def _github_hosted(url: str) -> bool:
+def _left_out(url: str) -> bool:
     host = (urlsplit(url).hostname or "").lower()
     return any(host == h or host.endswith(f".{h}") for h in _NOT_FOR_EMAIL)
 
 
-def web(key: str, domain: str, company: str) -> tuple[list[Seen], float]:
-    """Pages anywhere that mention an address at the domain. Raises exa.ExaError."""
-    answer = exa.search(
-        key, f"{company} email address @{domain}", category=None, num_results=10, text_chars=6000
+def _on_pages(results: Iterable[dict[str, Any]], domain: str) -> list[Seen]:
+    return dedupe(
+        s
+        for result in results
+        if not _left_out(url := str(result.get("url") or ""))
+        for s in found_in(str(result.get("text") or ""), domain, url[:500])
     )
-    seen = [
-        Seen(email, "", str(result.get("url") or "")[:500])
-        for result in answer.results
-        if not _github_hosted(str(result.get("url") or ""))
-        for email in addresses(str(result.get("text") or ""), domain)
-    ]
-    return seen, answer.cost_usd
+
+
+def web(key: str, domain: str, company: str) -> tuple[list[Seen], float]:
+    """Pages anywhere that mention an address at the domain (about $0.034). Raises
+    exa.ExaError."""
+    answer = exa.search(
+        key,
+        f'"@{domain}" {company} email',
+        category=None,
+        search_type="lite",
+        num_results=WEB_RESULTS,
+        text_chars=PAGE_CHARS,
+        exclude_domains=_NOT_FOR_EMAIL,
+    )
+    return _on_pages(answer.results, domain), answer.cost_usd
+
+
+def person(key: str, name: str, domain: str) -> tuple[list[Seen], float]:
+    """Pages that mention this person and an address at the domain (about $0.012):
+    every address at the domain on them, named where the page names it. Raises
+    exa.ExaError."""
+    plain_name = " ".join(re.sub(r"[\"“”]", " ", name).split())
+    answer = exa.search(
+        key,
+        f'"{plain_name}" "@{domain}"',
+        category=None,
+        search_type="lite",
+        num_results=PERSON_RESULTS,
+        text_chars=PAGE_CHARS,
+        exclude_domains=_NOT_FOR_EMAIL,
+    )
+    return _on_pages(answer.results, domain), answer.cost_usd
 
 
 def mail_server(domain: str) -> bool | None:

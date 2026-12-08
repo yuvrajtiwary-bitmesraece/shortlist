@@ -8,9 +8,13 @@ Checked against Exa's docs in December 2026:
   People search doesn't take `excludeDomains` or published-date filters.
 - `category: "company"` returns company home pages. With no category it searches the
   whole web; `contents.text.maxCharacters` returns each page's text as `text`.
-- About $0.007 a search ("auto", up to 10 results); page text or highlights add $0.001
-  a page. The answer says what it cost in `costDollars.total`.
-- The free plan gives $10 of credit a month and 10 searches a second.
+- About $0.007 a search ("auto", up to 10 results), $0.004 for "lite"; each result
+  beyond 10 adds $0.001, and so does page text or highlights, per page. The answer says
+  what it cost in `costDollars.total`. `excludeDomains` leaves sites out (lite takes
+  it; people search refuses it). The old `includeText` filter is deprecated: to find
+  pages that mention something, quote it in the query and check the returned text.
+- The free plan gives $10 of credit a month (it resets on the 1st, and doesn't pile up)
+  and 10 searches a second. When it's used up, searches fail with 402; nothing is billed.
 
 Nothing about the people found is logged: only counts, link hosts and the shape of
 dates, so a change in Exa's answer shows up in the logs without anyone's details.
@@ -18,6 +22,7 @@ dates, so a change in Exa's answer shows up in the logs without anyone's details
 
 import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
@@ -68,16 +73,22 @@ def search(
     highlight: str = "",
     category: str | None = "people",
     text_chars: int = 0,
+    search_type: str = "auto",
+    exclude_domains: Sequence[str] = (),
 ) -> SearchResult:
     """One search (people, by default). `highlight`: also return the passages of each
     result that best match this text (used to show where someone studied). `text_chars`:
-    also return up to this much of each page's text. Raises ExaError."""
+    also return up to this much of each page's text. `search_type`: "auto", or "lite"
+    ($0.004, for the email searches). `exclude_domains`: sites to leave out (not with
+    people search, which refuses it). Raises ExaError."""
     if not 1 <= num_results <= MAX_RESULTS:
         raise ValueError(f"num_results must be from 1 to {MAX_RESULTS}")
     outside.guard("Exa")
-    body: dict[str, Any] = {"query": query, "type": "auto", "numResults": num_results}
+    body: dict[str, Any] = {"query": query, "type": search_type, "numResults": num_results}
     if category:
         body["category"] = category
+    if exclude_domains:
+        body["excludeDomains"] = list(exclude_domains)
     contents: dict[str, Any] = {}
     if highlight:
         contents["highlights"] = {"query": highlight, "maxCharacters": 500}

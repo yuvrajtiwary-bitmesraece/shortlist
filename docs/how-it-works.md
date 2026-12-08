@@ -43,10 +43,15 @@ With the user's own People Data Labs key (encrypted with Fernet, shown only by i
 
 No key is needed (`web/shortlist/emails/finder.py`). **Find their work emails** (referrers card) and **Find HR emails** (Email HR card) run one lookup for the company:
 - **Domain:** PDL's match, else an address or link in the job post, else the post's own site, else an earlier lookup for the same company name, else one Exa company search.
-- **Sources, at once:** the company's own pages (contact, careers, team, `security.txt`, Cloudflare-hidden addresses decoded), one Exa web search for pages mentioning `@domain` (pages on GitHub skipped), and an MX check through Google's public DNS. Never GitHub's commits or pages: GitHub's Acceptable Use Policies forbid using its information for unsolicited email.
-- **Per person:** an address published with their name, or one fitting their whole name, is **Public** with a link to where it was seen. Otherwise, if at least 2 public addresses agree on a pattern (and are 60% of them), the pattern gives a **Likely** address, labelled with the pattern and its count; nobody checked it. Each address goes to one person only.
+- **Sources, at once:** the company's own site, one Exa web search, and an MX check through Google's public DNS.
+  - **The site:** the usual pages (contact, careers, about, team, `security.txt`) plus up to 30 that its home page and sitemap link to and that are likely to name people (team, leadership, press, contact, blog authors), only as its `robots.txt` allows. Cloudflare-hidden addresses are decoded.
+  - **The web:** one Exa "lite" search for pages that quote `@domain` (20 results with their text, about $0.034), GitHub's and LinkedIn's pages left out.
+  - Each address found is paired with the name written next to it on the page, when the name fits the address ("Priya Nair, priya@…"). That tells whose it is and how the company's addresses look, even for people not on the card.
+  - Never GitHub's commits or pages: GitHub's Acceptable Use Policies forbid using its information for unsolicited email.
+- **Per person:** an address published with their name, or one fitting their whole name, is **Public** with a link to where it was seen. Otherwise, if at least 2 public addresses agree on a pattern (and are 60% of them), the pattern gives a **Likely** address, labelled with the pattern and its count; nobody checked it. Everyone found at the company for the user (shown or in reserve) helps tell public addresses apart. Each address goes to one person only.
+- **Search the web for their email:** under someone the lookup found nothing for, one Exa "lite" search for pages that mention their name and `@domain` (about $0.012). What it finds joins the company's cached addresses, so it can also give the pattern and a likely address to everyone else. 20 a day per user, each person once.
 - **Email HR:** the hiring inboxes the company publishes (an address in the job post first), or its general ones if it has none.
-- What the sources said is cached 7 days per domain (`company_mail`) for everyone, so a second lookup is free. Exa's part (about $0.024) counts against the monthly Exa budget. 10 lookups a day per user.
+- What the sources said is cached 7 days per domain (`company_mail`) for everyone, so a second lookup is free. Exa's part counts against the monthly Exa budget. 10 lookups a day per user.
 - The AI service writes the cold email to each person from the user's template with their first name, reusing the job's checked "why me" line. It gets only an id and a first name, never the address.
 - **Open in Gmail** opens a compose window addressed to them with the email filled in; the user sends it. Nothing goes out from Shortlist.
 

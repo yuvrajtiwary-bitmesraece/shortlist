@@ -35,6 +35,8 @@ EXA_PEOPLE = Limit("referrer_exa", 5, timedelta(days=1))
 # few a day, as the first look at a company spends a little of the Exa budget.
 EMAIL_LOOKUPS = Limit("email_lookup", 30, timedelta(minutes=1))
 EMAIL_SEARCHES = Limit("email_search", 10, timedelta(days=1))
+# Web searches for one person's address (about $0.012 each on Shortlist's Exa key).
+EMAIL_PEOPLE = Limit("email_person", 20, timedelta(days=1))
 
 _UPSERT = """
 INSERT INTO rate_counters (user_id, bucket, window_start, count)

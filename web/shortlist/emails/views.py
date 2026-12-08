@@ -1,7 +1,7 @@
 """Work emails on the job page (spec 3.10, delta 2026-12-08): "Find work emails" on the
-referrers card and the Email HR card, the emails to the company's inboxes, and "I sent
-it". HTMX partials. A lookup updates both cards: the one it was pressed on, and the
-other "out of band".
+referrers card and the Email HR card, "Search the web for their email" under one person,
+the emails to the company's inboxes, and "I sent it". HTMX partials. A lookup updates
+both cards: the one it was pressed on, and the other "out of band".
 
 Every lookup goes through the user's own `user_jobs` row and contacts, so nobody can
 see or change someone else's by guessing an id. Nothing is sent to anyone: the user
@@ -117,6 +117,16 @@ def find_for_people(request: HttpRequest, job_id: UUID) -> HttpResponse:
     """ "Find work emails" on the referrers card."""
     job = _job(request, job_id)
     result = services.find(_user(request), job)
+    return _both(request, job, "referrers", message=result.message, error=result.error)
+
+
+@login_required
+@require_POST
+def find_for_person(request: HttpRequest, job_id: UUID, candidate_id: UUID) -> HttpResponse:
+    """ "Search the web for their email" under one person on the referrers card. Only
+    people on this user's own card for this job can be searched for."""
+    job = _job(request, job_id)
+    result = services.find_person(_user(request), job, candidate_id)
     return _both(request, job, "referrers", message=result.message, error=result.error)
 
 
