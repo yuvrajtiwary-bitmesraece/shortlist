@@ -130,6 +130,7 @@ def confirm_data(**overrides: str) -> dict[str, str]:
         "edu-0-school": "Example Institute of Technology",
         "edu-0-degree": "B.Tech",
         "edu-0-field": "Computer Science",
+        "edu-0-location": "Pune",
         "edu-0-start": "2021",
         "edu-0-end": "2025",
         "edu-0-score": "CGPA 8.4/10",
@@ -148,6 +149,8 @@ def confirm_data(**overrides: str) -> dict[str, str]:
         "proj-MAX_NUM_FORMS": "20",
         "proj-0-name": "Habit Tracker",
         "proj-0-tech": "React, FastAPI",
+        "proj-0-start": "Mar 2024",
+        "proj-0-end": "May 2024",
         "proj-0-links": "\n".join(
             ["https://habits-demo.vercel.app", "github.com/ashav-test/habits"]
         ),
@@ -349,6 +352,9 @@ def test_confirm_saves_entries_and_masked_evidence(signed_in: Client, user: User
         "https://github.com/ashav-test/habits",  # typed without https://
     ]
     assert project.url == project.links[0]
+    assert (project.start_date, project.end_date) == ("Mar 2024", "May 2024")
+    school = ProfileEntry.objects.get(user=user, kind="education")
+    assert school.location == "Pune"
     assert items["Education › Example Institute of Technology"].text == (
         "B.Tech in Computer Science, Example Institute of Technology, 2021 – 2025, CGPA 8.4/10"
     )

@@ -179,6 +179,7 @@ class EducationForm(_Styled):
     school = forms.CharField(max_length=LINE_MAX)
     degree = forms.CharField(max_length=LINE_MAX, required=False)
     field = forms.CharField(label="Field of study", max_length=LINE_MAX, required=False)
+    location = forms.CharField(max_length=LINE_MAX, required=False)
     start = forms.CharField(max_length=40, required=False)
     end = forms.CharField(max_length=40, required=False)
     score = forms.CharField(label="CGPA / %", max_length=40, required=False)
@@ -197,9 +198,11 @@ class ExperienceForm(_EntryForm):
 class ProjectForm(_EntryForm):
     name = forms.CharField(max_length=LINE_MAX)
     tech = forms.CharField(label="Tech (comma-separated)", max_length=500, required=False)
+    start = forms.CharField(max_length=40, required=False)
+    end = forms.CharField(max_length=40, required=False)
     links = _links_field("For example the code and a live demo.")
 
-    field_order = ["name", "tech", "links", "bullets"]
+    field_order = ["name", "tech", "start", "end", "links", "bullets"]
 
     def clean_tech(self) -> list[str]:
         return [t[:60] for t in _items(self.cleaned_data["tech"])][:30]

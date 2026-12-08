@@ -272,7 +272,7 @@ async def test_unsupported_lines_are_redrafted_twice_then_reverted(
     assert '"Kafka" isn\'t in the evidence it cites.' in second_prompt
     assert [i["kind"] for i in interrupts] == ["review"]
     (saved,) = resumes.drafts
-    _, b2 = items(saved["content"], "experience")[0]["bullets"]
+    _, b2, _ = items(saved["content"], "experience")[0]["bullets"]  # e3 kept as written
     assert b2["text"] == b2["original_text"] and b2["change"] == "none"
     assert b2["note"].startswith('We kept your original line: "60%"')
 

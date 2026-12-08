@@ -126,16 +126,19 @@ def test_a_chosen_other_entry_keeps_its_heading_dates_and_links() -> None:
     assert other["bullets"][0]["source_id"] == E8
 
 
-def test_the_critic_and_settle_hold_other_entries_to_the_project_budget() -> None:
-    four = [bullet(f"b{n}", f"Fixed bug number {n} in the toolkit", "e1") for n in range(4)]
-    doc = _with_other(*(_other_item("Open Source", f"Fix {n}", four) for n in range(4)))
+def test_the_critic_and_settle_only_stop_runaway_other_sections() -> None:
+    def seven() -> list[dict[str, Any]]:
+        return [bullet(f"b{n}", f"Fixed bug number {n} in the toolkit", "e1") for n in range(7)]
+
+    doc = _with_other(*(_other_item("Open Source", f"Fix {n}", seven()) for n in range(16)))
     assert critique(doc, [], set())["budget"][:2] == [
-        "4 other entries; keep at most 3.",
-        "4 bullets under Fix 0; keep at most 3.",
+        "16 other entries; keep at most 15.",
+        "7 bullets under Fix 0; keep at most 6.",
     ]
     settled = review.settle(doc, {"bullets": {}}, {})
-    assert [o["title"] for o in items(settled, "other")] == ["Fix 0", "Fix 1", "Fix 2"]
-    assert all(len(o["bullets"]) <= 3 for o in items(settled, "other"))
+    assert [o["title"] for o in items(settled, "other")] == [f"Fix {n}" for n in range(15)]
+    assert all(len(o["bullets"]) <= 6 for o in items(settled, "other"))
+    assert sum(1 for _ in iter_bullets(settled)) == 40
 
 
 def test_page_fit_trims_other_bullets_first_and_drops_whole_entries_last() -> None:
@@ -170,16 +173,23 @@ def test_the_pdf_prints_each_heading_once_with_its_entries() -> None:
         _other_item("open source", "Maintainer", []),
     )
     data = renderer.document(doc, header(), "")
-    assert [(s["heading"], [i["title"] for i in s["items"]]) for s in data["other"]] == [
-        ("Open Source", ["Contributor", "Maintainer"]),
-        ("Publications", ["A Study of Retry Storms"]),
+    assert [s["heading"] for s in data["other"]] == ["Open Source", "Publications"]
+    contributor, maintainer = data["other"][0]["items"]
+    # With bullets: the organisation in bold, the role in italics, the dates on the right.
+    assert (contributor["name"], contributor["sub"]) == ("Example HTTP Toolkit", ["Contributor"])
+    assert contributor["dates"] == "Jan 2025 – Present"
+    assert contributor["links"] == [
+        {"url": "https://github.com/example/toolkit/pull/42", "label": "GitHub"}
     ]
-    assert data["other"][0]["items"][0]["when"] == "Jan 2025 – Present"
+    # Without: one line as the resume wrote it, its link labelled.
+    assert "".join(r["t"] for r in maintainer["line"]) == (
+        "Maintainer, Example HTTP Toolkit (Jan 2025 – Present) | GitHub"
+    )
     pdf = renderer.render(doc, header(), "").pdf
     text = " ".join(" ".join(p.extract_text().split()) for p in PdfReader(io.BytesIO(pdf)).pages)
     assert text.count("OPEN SOURCE") == 1
     assert "PUBLICATIONS" in text and "A Study of Retry Storms" in text
-    assert "Contributor, Example HTTP Toolkit" in text
+    assert "Example HTTP Toolkit" in text and "Contributor" in text
 
 
 def test_content_saved_before_other_sections_still_renders() -> None:

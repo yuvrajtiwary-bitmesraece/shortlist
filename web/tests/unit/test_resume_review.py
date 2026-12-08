@@ -121,11 +121,13 @@ def _review_html(**extra: Any) -> str:
     request = RequestFactory().get("/")
     evidence = {E1: SimpleNamespace(text="Evidence <b>one</b>", source_ref="Experience")}
     warnings = extra.pop("warnings", {})
+    sections = review.build(CONTENT, evidence, warnings, extra.pop("decisions", {}))
     context = {
         "closed": False,
         "run": SimpleNamespace(id=uuid.uuid4()),
         "question": {"question": "Check each line, then approve your resume."},
-        "sections": review.build(CONTENT, evidence, warnings, extra.pop("decisions", {})),
+        "sections": sections,
+        "reworded": review.reworded(sections),
         "skills": CONTENT["skills"],
         "warnings": warnings,
     }
@@ -144,6 +146,13 @@ def test_review_template_renders_diff_choices_and_escapes_text() -> None:
     assert "Evidence &lt;b&gt;one&lt;/b&gt;" in html
     assert 'data-action="approve"' in html
     assert "confirm_unproven" not in html
+    assert "1 line reworded" in html
+
+
+def test_reworded_counts_only_changed_lines() -> None:
+    sections = review.build(CONTENT, {}, warnings={}, decisions={})
+    assert review.reworded(sections) == 1
+    assert review.reworded([]) == 0
 
 
 def test_review_template_with_warnings_asks_for_confirmation() -> None:

@@ -20,8 +20,8 @@ SECTION_OF = {"experience": "experience", "project": "projects", "other": "other
 
 async def material(db: Database, user_id: UUID) -> dict[str, Any]:
     """Entries (experience, projects, other sections) with short ids x1…, every evidence
-    item with a short id e1… (entry bullets first, in resume order), education and
-    achievements."""
+    item with a short id e1… (entry bullets first, in resume order), education,
+    achievements, and the skills section's lines as written."""
     async with db.connection() as conn:
         entries = await (await conn.execute(sql.RESUME_ENTRIES, {"user_id": user_id})).fetchall()
         evidence = await (await conn.execute(sql.RESUME_EVIDENCE, {"user_id": user_id})).fetchall()
@@ -71,20 +71,26 @@ async def material(db: Database, user_id: UUID) -> dict[str, Any]:
                 "start": row["start_date"],
                 "end": row["end_date"],
                 "score": row["score"],
+                "location": row["location"],
             }
         )
         for item in by_entry.get(row["id"], []):  # education's own evidence line
             evidence_out.append(_evidence(f"e{len(evidence_out) + 1}", item, None))
     achievements = []
+    skill_lines: list[tuple[int, str]] = []
     for item in others:
         evidence_out.append(_evidence(f"e{len(evidence_out) + 1}", item, None))
         if item["source"] == "resume_bullet" and item["source_ref"].startswith("Achievements"):
             achievements.append(item["text"])
+        if item["source"] == "resume_skills":
+            number = item["source_ref"].rsplit(" ", 1)[-1]
+            skill_lines.append((int(number) if number.isdigit() else 0, item["text"]))
     return {
         "entries": out_entries,
         "evidence": evidence_out,
         "education": education,
         "achievements": achievements,
+        "skill_lines": [text for _, text in sorted(skill_lines, key=lambda s: s[0])],
         "skills": list(skills_row["skills"] or []) if skills_row else [],
     }
 

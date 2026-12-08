@@ -1,12 +1,13 @@
 """Resume drafting (spec 3.6 node 6, Appendix D).
 
-The model sees short ids: entries x1, x2, … and evidence e1, e2, …. It returns which
-entries to include, which of each entry's own bullets to use (by evidence id), how to
-word them (null keeps the original), and an ordered skills list. It never writes org
-names, titles or dates: `resolve()` copies those from the user's entries.
+The model sees short ids: entries x1, x2, … and evidence e1, e2, …. It returns the
+entries and each entry's own bullets (by evidence id) in order of relevance to the job,
+how to word them (null keeps the original), and an ordered skills list. It never writes
+org names, titles or dates: `resolve()` copies those from the user's entries.
 
-`resolve()` also makes the output safe: unknown ids are dropped, a bullet must come
-from its own entry, and every bullet cites at least the evidence it started from.
+`resolve()` keeps every entry and bullet, in the resume's order (delta 2026-12-08), and
+makes the output safe: unknown ids are dropped, a bullet must come from its own entry,
+and every bullet cites at least the evidence it started from.
 """
 
 import re
@@ -19,7 +20,7 @@ from ...profile.extract import prompt
 from ...resumes.content import renumber, same_wording
 
 MAX_OUTPUT_TOKENS = 6144
-MAX_SKILLS = 30
+MAX_SKILLS = 60
 MAX_BULLET_INPUT_CHARS = 300  # longer model text is cut; the critic flags > 180
 
 
@@ -113,33 +114,47 @@ async def draft(
 
 
 def resolve(output: Draft, material: dict[str, Any]) -> dict[str, Any]:
-    """The model's choices → resume content (see resumes/content.py)."""
+    """The model's choices → resume content (see resumes/content.py).
+
+    Every entry and every bullet of the resume is kept, in the resume's own order. The
+    model's order becomes each bullet's rank (what goes first if the page is full);
+    bullets it left out come after, keep their own wording, and rank last."""
     evidence = {e["short"]: e for e in material["evidence"]}
     entries = {e["short"]: e for e in material["entries"]}
-    used_entries: set[str] = set()
-    experience: list[dict[str, Any]] = []
-    projects: list[dict[str, Any]] = []
-    other: list[dict[str, Any]] = []
+    picked: dict[str, dict[str, DraftBullet]] = {}
+    rank: dict[str, int] = {}
     for chosen in output.entries:
         short = chosen.id.strip().lower()
         entry = entries.get(short)
-        if entry is None or short in used_entries:
+        if entry is None or short in picked:
             continue
-        used_entries.add(short)
-        bullets = []
-        seen_sources: set[str] = set()
+        picks = picked[short] = {}
         for b in chosen.bullets:
             source = b.source.strip().lower()
-            if source not in entry["bullets"] or source in seen_sources:
+            if source not in entry["bullets"] or source in picks:
                 continue  # bullets come only from the entry's own lines, once each
-            seen_sources.add(source)
+            picks[source] = b
+            rank[source] = len(rank)
+
+    experience: list[dict[str, Any]] = []
+    projects: list[dict[str, Any]] = []
+    other: list[dict[str, Any]] = []
+    for entry in material["entries"]:
+        picks = picked.get(entry["short"], {})
+        bullets = []
+        for source in entry["bullets"]:
             original = evidence[source]["text"]
-            text = " ".join((b.text or "").split())[:MAX_BULLET_INPUT_CHARS] or original
+            pick = picks.get(source)
+            text = original
             cited = [evidence[source]["id"]]
-            for extra in b.cites:
-                item = evidence.get(extra.strip().lower())
-                if item is not None and item["id"] not in cited:
-                    cited.append(item["id"])
+            if pick is not None:
+                text = " ".join((pick.text or "").split())[:MAX_BULLET_INPUT_CHARS] or original
+                for extra in pick.cites:
+                    item = evidence.get(extra.strip().lower())
+                    if item is not None and item["id"] not in cited:
+                        cited.append(item["id"])
+            if source not in rank:
+                rank[source] = len(rank)
             bullets.append(
                 {
                     "id": "",
@@ -149,6 +164,7 @@ def resolve(output: Draft, material: dict[str, Any]) -> dict[str, Any]:
                     "original_text": original,
                     "change": "none" if same_wording(text, original) else "edited",
                     "note": "",
+                    "rank": rank[source],
                 }
             )
         links = entry.get("links") or ([entry["url"]] if entry["url"] else [])
@@ -185,11 +201,13 @@ def resolve(output: Draft, material: dict[str, Any]) -> dict[str, Any]:
                     "tech": entry["tech"],
                     "url": entry["url"],
                     "links": links,
+                    "start": entry.get("start") or "",
+                    "end": entry.get("end") or "",
                     "bullets": bullets,
                 }
             )
     skills: list[str] = []
-    for skill in output.skills:
+    for skill in [*output.skills, *material["skills"]]:  # the model's order, then the rest
         name = " ".join(skill.split())[:60]
         if name and name.casefold() not in {s.casefold() for s in skills}:
             skills.append(name)
@@ -201,6 +219,7 @@ def resolve(output: Draft, material: dict[str, Any]) -> dict[str, Any]:
         ],
         "education": material["education"],
         "skills": skills[:MAX_SKILLS],
+        "skill_lines": list(material.get("skill_lines") or []),
         "achievements": material["achievements"],
     }
     renumber(content)

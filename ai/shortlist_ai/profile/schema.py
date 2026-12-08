@@ -32,6 +32,7 @@ class Education(_Strict):
     start: str | None = Field(default=None, description="Start date exactly as written.")
     end: str | None = Field(default=None, description="End date exactly as written.")
     score: str | None = Field(default=None, description="CGPA or percentage exactly as written.")
+    location: str | None = Field(default=None, description="The school's city, as written.")
 
 
 class Experience(_Strict):
@@ -52,6 +53,8 @@ class Project(_Strict):
     tech: Annotated[list[str], _first(30)] = Field(
         default_factory=list, description="Technologies named for this project."
     )
+    start: str | None = Field(default=None, description="Start date exactly as written.")
+    end: str | None = Field(default=None, description="End date exactly as written.")
     bullets: Annotated[list[str], _first(30)] = Field(
         default_factory=list, description="Each bullet copied verbatim."
     )

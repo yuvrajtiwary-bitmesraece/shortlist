@@ -18,10 +18,10 @@ The browser streams each step from the AI service over SSE (`fetch` with a 10-mi
 ## How a fit report becomes a one-page resume
 
 After the gate, the agent goes on: `draft_resume → verify_claims → critic`, redrafting at most twice, then `human_review → render_pdf → finalize`.
-- `draft_resume` picks and orders the user's own entries and lines, and may reword a line. The model never writes org names, titles or dates.
+- `draft_resume` ranks the user's own lines by how well they fit the job, and may reword a line. Every entry and every line is kept in the resume's own order; the ranking only decides what goes first if the page runs out. The model never writes org names, titles or dates. Limits (8 lines a job, 6 a project or other entry, 8 projects, 40 lines in all) only stop runaway drafts.
 - `verify_claims` checks every number and tech term in a line against the evidence it cites (code), then asks Gemini, in one batched call, whether the evidence supports each reworded line. A line still unsupported after two redrafts goes back to the user's original.
-- `human_review` pauses for the user: each line shows the changed words and its evidence, with keep / original / edit / remove. An edit that names something the evidence lacks needs a second "keep anyway".
-- `render_pdf` compiles the resume with Typst (built-in OFL font), drops the lowest-ranked lines until it fits one page (at most 3 re-renders), and uploads it to a private bucket. Downloads and the `/r/<token>` share link redirect to a link that works for 60 seconds.
+- `human_review` pauses for the user: it says how many lines were reworded, and each line shows the removed words (struck through on red) and added words (underlined on green) and its evidence, with keep / original / edit / remove. An edit that names something the evidence lacks needs a second "keep anyway".
+- `render_pdf` compiles the resume with Typst on A4 in XCharter (the free Bitstream Charter, bundled in `ai/shortlist_ai/pdf/fonts` with its licence), laid out like a classic LaTeX resume: name and two contact lines, blue section rules, bold org with dates on the right, an italic role and place line, and links as words ("GitHub", "Live", a PR's "#123") rather than raw URLs. If it runs past one page it first tightens the type and spacing (up to 4 steps), and only then drops the lowest-ranked lines, never an entry's only line (at most 16). It uploads the PDF to a private bucket. Downloads and the `/r/<token>` share link redirect to a link that works for 60 seconds.
 
 ## How an approved resume becomes messages
 

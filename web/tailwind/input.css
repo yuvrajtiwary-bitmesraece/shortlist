@@ -201,11 +201,13 @@
   .review-bullet:has(input[value="remove"]:checked) {
     @apply bg-slate-800/40 opacity-60;
   }
+  /* Reworded lines on the review screen: removed words struck through on red, added
+     words underlined on green, strong enough to see at a glance on the dark theme. */
   .diff-del {
-    @apply rounded-sm bg-red-500/15 px-0.5 text-red-300 line-through decoration-red-400;
+    @apply rounded bg-red-500/30 px-1 text-red-200 line-through decoration-red-300 decoration-2 ring-1 ring-red-400/50 ring-inset;
   }
   .diff-ins {
-    @apply rounded-sm bg-emerald-500/15 px-0.5 text-emerald-200 no-underline;
+    @apply rounded bg-emerald-500/30 px-1 font-medium text-emerald-100 underline decoration-emerald-300 decoration-2 underline-offset-2 ring-1 ring-emerald-400/50 ring-inset;
   }
   /* Messages (job page) and Settings: copy buttons, counters. */
   .message {

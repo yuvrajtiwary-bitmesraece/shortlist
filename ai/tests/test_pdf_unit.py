@@ -1,4 +1,4 @@
-"""The one-page resume PDF (spec 3.7), compiled for real with typst's embedded fonts."""
+"""The one-page resume PDF (spec 3.7), compiled for real with the XCharter fonts."""
 
 import io
 from typing import Any
@@ -23,10 +23,15 @@ def _text(pdf: bytes) -> str:
 
 
 def _many_jobs(jobs: int) -> dict[str, Any]:
+    """`jobs` jobs of 4 long bullets each; later jobs' later bullets rank lowest."""
     doc = content()
     item = doc["sections"][0]["items"][0]
     doc["sections"][0]["items"] = [
-        dict(item, org=f"Org {i}", bullets=[bullet(f"b{i}{k}", LONG, "e1") for k in range(4)])
+        dict(
+            item,
+            org=f"Org {i}",
+            bullets=[dict(bullet(f"b{i}{k}", LONG, "e1"), rank=4 * i + k) for k in range(4)],
+        )
         for i in range(jobs)
     ]
     return doc
@@ -35,7 +40,7 @@ def _many_jobs(jobs: int) -> dict[str, Any]:
 def test_a_resume_renders_to_one_page_with_real_contact_details() -> None:
     rendered = renderer.render(draft.original_content(material()), header(), "+91 90000 00000")
     assert rendered.pdf.startswith(b"%PDF-")
-    assert (rendered.pages, rendered.dropped, rendered.rerenders) == (1, 0, 0)
+    assert (rendered.pages, rendered.dropped, rendered.rerenders, rendered.density) == (1, 0, 0, 0)
     text = _text(rendered.pdf)
     for expected in (
         "Asha Verma",
@@ -46,12 +51,12 @@ def test_a_resume_renders_to_one_page_with_real_contact_details() -> None:
         "Backend Engineering Intern",
         "Acme Payments",
         "Built REST APIs in Django for the payments ledger serving 2,000 merchants",
-        "Published the tool at https://github.com/example-asha/ledger; 120 stars",
+        "Published the tool at github.com/example-asha/ledger; 120 stars",  # short, linked
         "Example Institute of Technology",
         "Won first place at a 24-hour campus hackathon",
     ):
         assert expected in text, expected
-    assert "[URL_1]" not in text
+    assert "[URL_1]" not in text and "https://" not in text
     assert "not a url" not in text  # only http(s) links go in the header
 
 
@@ -62,19 +67,23 @@ def test_user_text_is_never_read_as_typst_markup() -> None:
     assert '#strong[x] with *stars*, _under_, $x$, @ref, <tag> and "quotes" \\ ok' in text
 
 
-def test_an_overlong_resume_drops_its_lowest_lines_to_fit() -> None:
-    doc = _many_jobs(6)  # 24 long bullets: two pages
+def test_an_overlong_resume_tightens_its_layout_before_dropping_anything() -> None:
+    rendered = renderer.render(_many_jobs(6), header(), "")  # 24 long bullets
+    assert (rendered.pages, rendered.density, rendered.dropped) == (1, renderer.MAX_DENSITY, 0)
+
+
+def test_then_it_drops_the_lowest_ranked_lines_to_fit() -> None:
+    doc = _many_jobs(8)  # 32 long bullets
     rendered = renderer.render(doc, header(), "")
-    assert rendered.pages == 1
-    assert rendered.dropped == 4 and rendered.rerenders == 2
+    assert (rendered.pages, rendered.dropped) == (1, 8)
     kept = [len(i["bullets"]) for i in items(rendered.content, "experience")]
-    assert kept == [4, 4, 3, 3, 3, 3]  # from the end of the longest entries
+    assert kept == [4, 4, 4, 4, 4, 2, 1, 1]  # highest rank first, never an entry's last
     assert len(items(doc, "experience")[0]["bullets"]) == 4  # input not mutated
 
 
-def test_rendering_gives_up_after_three_rerenders() -> None:
+def test_rendering_gives_up_after_dropping_sixteen_lines() -> None:
     rendered = renderer.render(_many_jobs(10), header(), "")
-    assert (rendered.pages, rendered.dropped, rendered.rerenders) == (2, 6, 3)
+    assert (rendered.pages, rendered.dropped) == (2, renderer.MAX_DROPS)
 
 
 @pytest.mark.parametrize(
@@ -99,8 +108,8 @@ def test_a_project_shows_every_link() -> None:
     project["links"] = ["https://github.com/example-asha/ledger", "https://ledger.example.com"]
     shown = renderer.document(doc, header(), "")["projects"][0]["links"]
     assert shown == [
-        {"url": "https://github.com/example-asha/ledger", "text": "github.com/example-asha/ledger"},
-        {"url": "https://ledger.example.com", "text": "ledger.example.com"},
+        {"url": "https://github.com/example-asha/ledger", "label": "GitHub"},
+        {"url": "https://ledger.example.com", "label": "Live"},
     ]
-    words = set(_text(renderer.render(doc, header(), "").pdf).split())
-    assert {"github.com/example-asha/ledger", "ledger.example.com"} <= words
+    text = _text(renderer.render(doc, header(), "").pdf)
+    assert "Ledger CLI | GitHub | Live" in text  # its tech is in the bullet already
