@@ -7,7 +7,7 @@ company's inboxes). Nothing is sent from Shortlist: Gmail opens with the email f
 in and the user presses Send.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -26,7 +26,7 @@ from shortlist.referrers import services as referrers
 from shortlist.referrers.models import ReferrerCandidate
 from shortlist.referrers.ranking import first_name
 
-from . import services
+from . import checks, reoon, services
 from .models import CompanyMail, EmailContact
 
 
@@ -38,12 +38,59 @@ class EmailBox:
     gmail_url: str = ""
     gmail_cut: bool = False
     mailto_url: str = ""
+    # "Check it with the mail server" (delta 2026-12-08): what it costs, if it's offered
+    check: checks.Cost | None = None
+    checked_note: str = ""  # what the mail server said, once checked
 
 
-def box(contact: EmailContact, draft: OutreachDraft | None) -> EmailBox:
+def _domain(email: str) -> str:
+    return email.rsplit("@", 1)[-1]
+
+
+def checkable(contact: EmailContact) -> bool:
+    """A person's address nobody has checked yet (a company's inboxes are published by
+    the company itself, so they aren't offered a check)."""
+    return (
+        contact.source in (EmailContact.Source.LIKELY, EmailContact.Source.PUBLIC)
+        and not contact.checked
+        and contact.verification == EmailContact.Verification.UNKNOWN
+    )
+
+
+def check_costs(user: User, job: Job, contacts: Iterable[EmailContact]) -> dict[UUID, checks.Cost]:
+    """The Check button for each address that can be checked: not checked yet, at a
+    domain whose mail server doesn't accept every address."""
+    todo = [c for c in contacts if checkable(c)]
+    if not todo:
+        return {}
+    caught = set(
+        CompanyMail.objects.filter(
+            domain__in={_domain(c.email) for c in todo}, catch_all=True
+        ).values_list("domain", flat=True)
+    )
+    todo = [c for c in todo if _domain(c.email) not in caught]
+    if not todo:
+        return {}
+    cost = checks.cost(user, job)
+    return {c.id: cost for c in todo}
+
+
+def checked_note(contact: EmailContact) -> str:
+    if not contact.checked or contact.checked_at is None:
+        return ""
+    verdict = reoon.Verdict(contact.checked, catch_all=contact.checked == reoon.CATCH_ALL)
+    said = checks.said(verdict, contact.email, _domain(contact.email))
+    when = timezone.localtime(contact.checked_at)
+    return f"{said} (Checked {when.day} {when:%b}.)"
+
+
+def box(
+    contact: EmailContact, draft: OutreachDraft | None, check: checks.Cost | None = None
+) -> EmailBox:
     name = first_name(contact.full_name)
+    note = checked_note(contact)
     if draft is None:
-        return EmailBox(contact, name, None)
+        return EmailBox(contact, name, None, check=check, checked_note=note)
     url, cut = gmail.fit_gmail(contact.email, draft.subject, draft.body)
     return EmailBox(
         contact,
@@ -52,6 +99,8 @@ def box(contact: EmailContact, draft: OutreachDraft | None) -> EmailBox:
         gmail_url=url,
         gmail_cut=cut,
         mailto_url=gmail.mailto_url(contact.email, draft.subject, draft.body),
+        check=check,
+        checked_note=note,
     )
 
 
@@ -74,6 +123,9 @@ class Lookup:
     # Once the free share is used up, the user's own Exa key (delta 2026-12-08)
     own_exa: bool = False
     key_url: str = ""
+    # "Ask the mail server" (Reoon): whose name it would try, and what it costs
+    format_first: str = ""
+    format_cost: checks.Cost | None = None
 
 
 def _base(user: User, job: Job) -> tuple[bool, int | None, CompanyMail | None, bool, bool]:
@@ -109,6 +161,12 @@ def for_people(
         and referrers.exa_budget_left(timezone.now())
         and (searches_left is None or searches_left > 0)
     )
+    format_first, format_cost = "", None
+    if without and not waiting and fresh and mail is not None:
+        person = checks.format_to_try(user, job, mail)
+        if person is not None:
+            format_first = first_name(person.full_name) or person.full_name
+            format_cost = checks.cost(user, job, need=len(checks.FORMS))
     return Lookup(
         can_look,
         left,
@@ -122,6 +180,8 @@ def for_people(
         search_ready=search_free or (can_search and mine),
         own_exa=mine,
         key_url=_key_url(job),
+        format_first=format_first,
+        format_cost=format_cost,
     )
 
 

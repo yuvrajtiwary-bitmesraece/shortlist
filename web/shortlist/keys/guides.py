@@ -199,5 +199,61 @@ EXA = Guide(
     test_note="It runs one small search, about $0.004 of your free Exa credit.",
 )
 
+REOON = Guide(
+    provider="reoon",
+    name="Reoon",
+    used_for="Shortlist asks a company's mail server, through Reoon, whether a likely "
+    "address exists before you email it. Each user gets a few free checks a day on "
+    "Shortlist's key; with your own key you can keep going after those, on Reoon's free "
+    "checks instead.",
+    site_label="Reoon Email Verifier",
+    site_url="https://emailverifier.reoon.com/",
+    key_page_url="https://emailverifier.reoon.com/api-settings/",
+    shots=(
+        Shot(
+            "img/keys/reoon-1-sign-up.svg",
+            "Reoon Email Verifier's sign-up page",
+            "Sign up for Reoon Email Verifier with your email or Google account.",
+        ),
+        Shot(
+            "img/keys/reoon-2-api-keys.svg",
+            "Reoon's API & Integrations page, with Create New API Key",
+            "Open API & Integrations, press Create New API Key, name it Shortlist and copy it.",
+        ),
+    ),
+    notes=(
+        "Free: Reoon gives every account 20 checks a day, plus 100 one-time credits. It "
+        "doesn't ask for a card.",
+        "Don't buy credits or add a payment method on Reoon. Then it can never charge you: "
+        "when today's checks are used, they come back tomorrow.",
+        "Each check is one credit. Checking how a company's addresses look tries up to 3 "
+        "forms of one name, so up to 3 credits.",
+        "Your own key is used only after today's free checks on Shortlist's key are used, "
+        "so those stay free for you.",
+        "What goes where: your key is stored encrypted and is sent only to Reoon. Reoon "
+        "gets only the address being checked. It asks the company's mail server whether "
+        "the address exists; nothing is sent to that person. We only ever show the key's "
+        "last 4 characters.",
+        "You can delete the key here anytime.",
+    ),
+    faq=(
+        (
+            "Shortlist says my key isn't valid.",
+            "Open API & Integrations in Reoon, copy the key again and paste all of it here.",
+        ),
+        (
+            "It says my Reoon checks are used up.",
+            "Reoon's free checks come back the next day. Until then, a likely address can "
+            "still bounce, so LinkedIn is the safer way to reach that person.",
+        ),
+    ),
+    test_note="It only asks Reoon how many checks your key has left, so it uses none.",
+)
+
 # Hunter's guide went with Hunter (delta 2026-12-08): work emails need no key now.
-GUIDES = {GEMINI.provider: GEMINI, PDL.provider: PDL, EXA.provider: EXA}
+GUIDES = {
+    GEMINI.provider: GEMINI,
+    PDL.provider: PDL,
+    EXA.provider: EXA,
+    REOON.provider: REOON,
+}

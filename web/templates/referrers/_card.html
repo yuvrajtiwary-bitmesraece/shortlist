@@ -70,6 +70,14 @@
         </form>
       {% elif emails.mail and emails.without %}
         <p class="mt-3 text-xs text-slate-400">No work email for {{ emails.without }} {{ emails.without|pluralize:"person,people" }} here: {% if emails.mail.mx is False %}{{ emails.mail.domain }} doesn't seem to take email{% else %}we couldn't work one out from {{ emails.mail.domain }}'s public addresses{% endif %}. {% if emails.can_search %}“Search the web” under someone looks for pages that give their address ({% if emails.search_free %}free{% if emails.searches_left is not None %}, {{ emails.searches_left }} left today{% endif %}{% elif emails.own_exa %}the free searches are used up, so it uses your Exa key{% else %}the free searches are used up: <a href="{{ emails.key_url }}" class="link">add your free Exa key</a> to keep going{% endif %}); otherwise use LinkedIn for them.{% else %}Use LinkedIn for them.{% endif %}</p>
+        {% if emails.format_first %}
+          <form class="mt-2 flex flex-wrap items-center gap-3" hx-post="{% url 'email_format_check' job.id %}" hx-vals='{"page": "{{ page }}"}' hx-target="#referrers" hx-swap="innerHTML" hx-disabled-elt="find button">
+            <button type="submit" class="btn btn-secondary" {% if not emails.format_cost.ready %}disabled{% endif %}>Ask {{ emails.mail.domain }}'s mail server how its addresses look</button>
+            {% include "emails/_check_cost.html" with cost=emails.format_cost %}
+            <span class="htmx-indicator items-center gap-2 text-sm text-slate-400" role="status"><span class="spinner" aria-hidden="true"></span> Asking… this can take up to a minute.</span>
+          </form>
+          <p class="mt-1 text-xs text-slate-400">It asks whether {{ emails.format_first }} has an address like firstname.lastname@, firstname@ or initial + lastname@ (up to 3 checks). Nothing is sent to anyone. The form it accepts gives everyone here a likely address.</p>
+        {% endif %}
       {% endif %}
       <p class="mt-4 text-sm">{{ total }} {{ total|pluralize:"person,people" }} at {{ company }}{% if pages > 1 %}, {{ page_size }} a page: this is page {{ page }} of {{ pages }}{% endif %}. Start with the first few under each heading.</p>
       {% for group in groups %}

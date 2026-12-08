@@ -205,6 +205,7 @@ class Pattern:
     form: str
     support: int  # people whose public address fits it
     samples: int  # people with a known full name and address
+    checked: bool = False  # the company's mail server accepted it for someone (Reoon)
 
     def address(self, name: object, domain: str) -> str:
         first, last = name_parts(name)

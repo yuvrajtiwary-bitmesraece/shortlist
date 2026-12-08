@@ -67,6 +67,16 @@ urlpatterns = [
         emails.mark_sent,
         name="email_sent",
     ),
+    path(
+        "jobs/<uuid:job_id>/emails/<uuid:contact_id>/check",
+        emails.check_address,
+        name="email_check",
+    ),
+    path(
+        "jobs/<uuid:job_id>/referrers/email-format",
+        emails.check_format,
+        name="email_format_check",
+    ),
     path("applications", tracker.applications, name="applications"),
     path("applications/<uuid:application_id>", tracker.application, name="application"),
     path("applications/<uuid:application_id>/update", tracker.update, name="application_update"),
