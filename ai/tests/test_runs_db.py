@@ -926,6 +926,8 @@ async def test_evidence_is_embedded_on_the_users_own_key(
     carol = world["carol"]
     await save_key(db, carol)
     await _insert_evidence(db, carol)
+    # Left to embed, as after a resume is confirmed.
+    await _execute(db, "UPDATE evidence_items SET embedding = NULL WHERE user_id = %s", carol)
     app = make_app(to_review(), field_encryption_keys=FERNET_KEY)
     response = await post(app, "/v1/embed", {"user_id": str(carol)}, service_headers())
     assert response.status_code == 200, response.text
