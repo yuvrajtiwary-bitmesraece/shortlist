@@ -150,6 +150,6 @@
 #if data.skills.len() > 0 {
   section(data.skills_heading, "")
   for line in data.skills {
-    block(above: dense.item, below: dense.item, if line.label != "" [#strong(line.label + ":") #line.text] else [#line.text])
+    block(above: dense.item, below: dense.item, if line.label != "" [#strong(line.label + ":") #rich(line.runs)] else [#rich(line.runs)])
   }
 }
