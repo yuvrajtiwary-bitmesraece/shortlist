@@ -1,22 +1,30 @@
 {% if report %}
-<div class="border-t border-slate-800 pt-5">
-  <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-    <p class="text-4xl font-semibold">{{ report.score }}<span class="text-lg font-normal text-slate-400">/100</span></p>
-    <p class="font-medium">{{ recommendation }}</p>
+<div class="animate-rise border-t border-white/[0.07] pt-6">
+  <div class="flex flex-wrap items-center gap-5">
+    <span class="score-ring size-20">
+      <svg viewBox="0 0 36 36" aria-hidden="true"><circle class="track" cx="18" cy="18" r="15.5" fill="none" stroke-width="3"/><circle class="value" cx="18" cy="18" r="15.5" fill="none" stroke-width="3" pathLength="100" stroke-dasharray="{{ report.score }} 100"/></svg>
+      <b class="text-2xl">{{ report.score }}<span class="sr-only">/100</span></b>
+    </span>
+    <div class="min-w-0">
+      <p class="text-lg font-semibold text-white">{{ recommendation }}</p>
+      <p class="text-sm text-ink-400">Fit score, out of 100</p>
+    </div>
   </div>
-  {% if report.summary %}<p class="mt-2 max-w-2xl text-sm text-slate-300">{{ report.summary }}</p>{% endif %}
+  {% if report.summary %}<p class="mt-4 max-w-2xl text-sm leading-relaxed text-ink-300">{{ report.summary }}</p>{% endif %}
   {% if knockouts %}
-    <ul class="mt-3 space-y-1" aria-label="Deal-breakers">
+    <ul class="mt-4 space-y-1.5" aria-label="Deal-breakers">
       {% for k in knockouts %}<li class="flex items-start gap-2 text-sm"><span class="pill pill-{{ k.severity }}">{% if k.severity == "block" %}Deal-breaker{% elif k.severity == "warn" %}Check{% else %}Note{% endif %}</span> {{ k.detail }}</li>{% endfor %}
     </ul>
   {% endif %}
 
-  <h3 class="mt-6 font-medium">Must-haves</h3>
+  <h3 class="mt-7 text-sm font-semibold text-white">Must-haves</h3>
   {% include "jobs/_requirements.html" with rows=must %}
   {% if nice %}
-    <h3 class="mt-6 font-medium">Nice-to-haves <span class="text-sm font-normal text-slate-400">(count half)</span></h3>
-    {% include "jobs/_requirements.html" with rows=nice %}
+    <details class="card-fold mt-5">
+      <summary><h3 class="text-sm font-semibold text-white">Nice-to-haves <span class="font-normal text-ink-400">(count half)</span></h3></summary>
+      {% include "jobs/_requirements.html" with rows=nice %}
+    </details>
   {% endif %}
-  <p class="mt-4 text-xs text-slate-400">The score is worked out from these marks: proven counts 1, partly 0.5. A deal-breaker caps it at 40.</p>
+  <p class="mt-5 text-xs text-ink-500">The score is worked out from these marks: proven counts 1, partly 0.5. A deal-breaker caps it at 40.</p>
 </div>
 {% endif %}

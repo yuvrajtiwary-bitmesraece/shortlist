@@ -1,0 +1,7 @@
+{# The header's links (base.html draws them twice: in the bar, and on their own row on phones). #}
+<a href="{% url 'jobs' %}" class="nav-link shrink-0" {% if nav_section == "jobs" %}aria-current="page"{% endif %}>Jobs</a>
+<a href="{% url 'applications' %}" class="nav-link shrink-0" {% if nav_section == "applications" %}aria-current="page"{% endif %}>Applications</a>
+<a href="{% url 'stats' %}" class="nav-link shrink-0" {% if nav_section == "stats" %}aria-current="page"{% endif %}>Stats</a>
+<a href="{% url 'onboarding_done' %}" class="nav-link shrink-0" {% if nav_section == "evidence" %}aria-current="page"{% endif %}>Evidence</a>
+<a href="{% url 'settings' %}" class="nav-link shrink-0" {% if nav_section == "settings" %}aria-current="page"{% endif %}>Settings</a>
+{% if user.is_staff %}<a href="{% url 'status' %}" class="nav-link shrink-0" {% if nav_section == "status" %}aria-current="page"{% endif %}>Status</a>{% endif %}

@@ -3,8 +3,8 @@
 {% block content %}
 <section class="card max-w-xl">
   <h1 class="text-2xl font-semibold text-white">Try the demo</h1>
-  <p class="mt-2 text-slate-400">Look around a sample account: Asha, a made-up backend engineer, with her jobs, fit checks, tailored resumes, messages and applications. No sign-in and no keys.</p>
-  <p class="mt-2 text-sm text-slate-400">It's read-only: nothing you do there is saved or sent.{% if user.is_authenticated and not in_demo %} Trying it signs you out of your own account first.{% endif %}</p>
+  <p class="mt-2 text-ink-400">Look around a sample account: Asha, a made-up backend engineer, with her jobs, fit checks, tailored resumes, messages and applications. No sign-in and no keys.</p>
+  <p class="mt-2 text-sm text-ink-400">It's read-only: nothing you do there is saved or sent.{% if user.is_authenticated and not in_demo %} Trying it signs you out of your own account first.{% endif %}</p>
   <form method="post" action="{% url 'demo' %}" class="mt-5">
     {% csrf_token %}
     <button type="submit" class="btn btn-primary">Open the demo</button>

@@ -7,7 +7,7 @@ Shortlist checks your fit against a job using only what's in your own resume, wr
 <!-- Yuvraj: after the production deploy, replace the three "coming soon" items below (runbook §12, §14). -->
 **Live site:** coming soon · **Demo, no sign-in:** coming soon (the live site → **Try the demo**) · **Video (60–90 s):** coming soon
 
-> **Status:** all build blocks (0–14) are done and every workflow is green. Going live is a short list of sign-ups and settings, written step by step in [the runbook](docs/runbook.md). The site is dark-first.
+> **Status:** all build blocks (0–14) are done and every workflow is green. Going live is a short list of sign-ups and settings, written step by step in [the runbook](docs/runbook.md). The site is dark-first, in Shortlist's own look: ink and iris (black and violet), Geist type, and a logo of a list narrowing to a spark.
 
 ## How it works
 
@@ -97,7 +97,7 @@ The core promise: every claim on the resume and in a message can be traced to so
 
 | Part | Choice |
 |---|---|
-| Web | Django 6.1 (sign-in with django-allauth and Google; the Tasks framework), HTMX 2.0, Tailwind CSS 4.3, no JavaScript build step |
+| Web | Django 6.1 (sign-in with django-allauth and Google; the Tasks framework), HTMX 2.0, Tailwind CSS 4.3, no JavaScript build step, self-hosted Geist fonts (OFL) |
 | AI service | FastAPI, LangGraph 1.2 with Postgres checkpoints, the google-genai SDK, psycopg 3 (async) |
 | Models | Gemini 3.5 Flash-Lite (fallback: 3.1 Flash-Lite), Gemini Embedding 2 (768 dimensions), Gemma 4 31B as the eval judge |
 | Data | Supabase Postgres with pgvector (HNSW) and full-text search, combined with reciprocal rank fusion; Supabase Storage (S3 API) for private PDFs |

@@ -7,29 +7,29 @@
     {% if answered == "replied" %}
       <p class="text-4xl" aria-hidden="true">✓</p>
       <h1 id="check-heading" class="mt-2 text-2xl font-semibold text-white">Marked “Replied”</h1>
-      <p class="mt-2 text-slate-400">Good luck with {{ job.display_company|default:"them" }}. Set “Interview” or “Offer” on the application when it gets there.</p>
+      <p class="mt-2 text-ink-400">Good luck with {{ job.display_company|default:"them" }}. Set “Interview” or “Offer” on the application when it gets there.</p>
     {% elif answered == "rejected" %}
       <h1 id="check-heading" class="text-2xl font-semibold text-white">Marked “Rejected”</h1>
-      <p class="mt-2 text-slate-400">Sorry. It still counts: your stats show which channels get callbacks.</p>
+      <p class="mt-2 text-ink-400">Sorry. It still counts: your stats show which channels get callbacks.</p>
     {% else %}
       <h1 id="check-heading" class="text-2xl font-semibold text-white">Got it: no reply yet</h1>
-      <p class="mt-2 text-slate-400">{% if next_step %}{{ next_step }}{% else %}We'll keep it open.{% endif %}</p>
+      <p class="mt-2 text-ink-400">{% if next_step %}{{ next_step }}{% else %}We'll keep it open.{% endif %}</p>
     {% endif %}
     <div class="mt-6 flex flex-wrap justify-center gap-2">
       <a href="{% url 'application' a.id %}" class="btn btn-primary">Open the application</a>
       <a href="{% url 'applications' %}" class="btn btn-secondary">All applications</a>
     </div>
   {% else %}
-    <p class="text-sm font-medium tracking-wide text-indigo-300 uppercase">Applied {{ a.applied_at|date:"D j M" }}</p>
+    <p class="text-sm font-medium tracking-wide text-violet-300 uppercase">Applied {{ a.applied_at|date:"D j M" }}</p>
     <h1 id="check-heading" class="mt-2 text-2xl font-semibold text-white">Any reply from {{ job.display_company|default:"them" }}?</h1>
-    <p class="mt-1 text-slate-400">{{ job.display_title }}</p>
+    <p class="mt-1 text-ink-400">{{ job.display_title }}</p>
     <form method="post" class="mt-6 space-y-3">
       {% csrf_token %}
       <button type="submit" name="answer" value="replied" class="btn btn-primary btn-big">Yes, they replied</button>
       <button type="submit" name="answer" value="no_reply" class="btn btn-secondary btn-big">No reply yet</button>
       <button type="submit" name="answer" value="rejected" class="btn btn-secondary btn-big">Rejected</button>
     </form>
-    <p class="mt-4 text-xs text-slate-400">One tap. You can change it later on the application.</p>
+    <p class="mt-4 text-xs text-ink-400">One tap. You can change it later on the application.</p>
   {% endif %}
 </section>
 {% endwith %}

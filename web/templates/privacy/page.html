@@ -1,28 +1,28 @@
 {% extends "base.html" %}
 {% block head_title %}Privacy · Shortlist{% endblock head_title %}
 {% block content %}
-<p class="text-sm font-medium tracking-wide text-indigo-300 uppercase">Privacy</p>
+<p class="text-sm font-medium tracking-wide text-violet-300 uppercase">Privacy</p>
 <h1 class="mt-1 text-3xl font-semibold">What Shortlist keeps, and why</h1>
-<p class="mt-2 max-w-2xl text-slate-400">Shortlist prepares; you send. Nothing goes out on your behalf, nothing is scraped from LinkedIn, and every line on your resume comes from your own evidence. Here is every place your data goes.</p>
+<p class="mt-2 max-w-2xl text-ink-400">Shortlist prepares; you send. Nothing goes out on your behalf, nothing is scraped from LinkedIn, and every line on your resume comes from your own evidence. Here is every place your data goes.</p>
 
 <div class="mt-6 grid gap-4 sm:grid-cols-3">
   <div class="card">
     <p class="text-sm font-semibold text-white">Contact details stay out of the AI</p>
-    <p class="mt-1 text-sm text-slate-400">Your name, emails, phone numbers and links are replaced with placeholders before any text goes to Gemini.</p>
+    <p class="mt-1 text-sm text-ink-400">Your name, emails, phone numbers and links are replaced with placeholders before any text goes to Gemini.</p>
   </div>
   <div class="card">
     <p class="text-sm font-semibold text-white">Keys are locked away</p>
-    <p class="mt-1 text-sm text-slate-400">Encrypted at rest, never logged, never sent to your browser (only the last 4 characters) and never sent to the AI.</p>
+    <p class="mt-1 text-sm text-ink-400">Encrypted at rest, never logged, never sent to your browser (only the last 4 characters) and never sent to the AI.</p>
   </div>
   <div class="card">
     <p class="text-sm font-semibold text-white">You can leave with everything</p>
-    <p class="mt-1 text-sm text-slate-400">Download all of it as one file, or delete all of it in one step.</p>
+    <p class="mt-1 text-sm text-ink-400">Download all of it as one file, or delete all of it in one step.</p>
   </div>
 </div>
 
 <section class="card mt-6" aria-labelledby="map-heading">
   <h2 id="map-heading" class="heading">The data map</h2>
-  <p class="mt-1 text-sm text-slate-400">Stored in Supabase (Postgres and private file storage) in Mumbai, served by Vercel in Mumbai. Only you can see your data in the app; the people who run Shortlist can reach the database to keep it working.</p>
+  <p class="mt-1 text-sm text-ink-400">Stored in Supabase (Postgres and private file storage) in Mumbai, served by Vercel in Mumbai. Only you can see your data in the app; the people who run Shortlist can reach the database to keep it working.</p>
   <div class="mt-4 overflow-x-auto">
     <table class="data-map">
       <thead>
@@ -56,7 +56,7 @@
 
 <section class="card mt-6" aria-labelledby="gemini-heading">
   <h2 id="gemini-heading" class="heading">Gemini and the free tier</h2>
-  <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-300">
+  <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-300">
     <li>Shortlist uses Google's Gemini API on its free tier, with Shortlist's own key for your 2 free runs and then your own free key.</li>
     <li>On the free tier, Google says the content sent may be used to improve its products. That's why your name, emails, phone numbers and links are removed before anything is sent.</li>
     <li>Your key's free limits reset at midnight Pacific time (1:30 pm IST in winter, 12:30 pm during US daylight time).</li>
@@ -66,27 +66,27 @@
 
 <section class="card mt-6" aria-labelledby="demo-heading">
   <h2 id="demo-heading" class="heading">The demo</h2>
-  <p class="mt-2 text-sm text-slate-300">"Try the demo" shows a made-up account. Using it stores nothing about you beyond the sign-in cookie: nothing you do there is saved, and nothing is sent to Gemini or any other service.</p>
+  <p class="mt-2 text-sm text-ink-300">"Try the demo" shows a made-up account. Using it stores nothing about you beyond the sign-in cookie: nothing you do there is saved, and nothing is sent to Gemini or any other service.</p>
 </section>
 
 <section class="card mt-6" aria-labelledby="control-heading">
   <h2 id="control-heading" class="heading">Your controls</h2>
   {% if user.is_authenticated %}
     <div class="mt-3 grid gap-4 sm:grid-cols-2">
-      <form method="post" action="{% url 'privacy_export' %}" class="rounded-xl border border-slate-800 p-4">
+      <form method="post" action="{% url 'privacy_export' %}" class="rounded-xl border border-ink-800 p-4">
         {% csrf_token %}
         <p class="font-medium">Export my data</p>
-        <p class="mt-1 text-sm text-slate-400">One JSON file: profile, evidence, jobs, fit reports, resumes, messages, people, applications and key details (never the keys themselves).</p>
+        <p class="mt-1 text-sm text-ink-400">One JSON file: profile, evidence, jobs, fit reports, resumes, messages, people, applications and key details (never the keys themselves).</p>
         <button type="submit" class="btn btn-secondary mt-3">Download my data</button>
       </form>
       <div class="rounded-xl border border-red-500/30 bg-red-500/5 p-4">
         <p class="font-medium text-red-200">Delete everything</p>
-        <p class="mt-1 text-sm text-slate-400">Your account, every row about you, your PDFs and the AI's working notes, within a minute. It can't be undone.</p>
+        <p class="mt-1 text-sm text-ink-400">Your account, every row about you, your PDFs and the AI's working notes, within a minute. It can't be undone.</p>
         <a href="{% url 'privacy_delete' %}" class="btn btn-danger mt-3">Delete everything…</a>
       </div>
     </div>
   {% else %}
-    <p class="mt-2 text-sm text-slate-400">Sign in to download your data or delete everything.</p>
+    <p class="mt-2 text-sm text-ink-400">Sign in to download your data or delete everything.</p>
   {% endif %}
 </section>
 {% endblock content %}

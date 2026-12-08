@@ -2,10 +2,10 @@
 {% if approved %}
 <section class="card mt-6" aria-labelledby="messages-heading">
   <h2 id="messages-heading" class="text-lg font-semibold">Your messages</h2>
-  <p class="mt-1 text-sm text-slate-400">Edit them here if you like, then copy them or open the email in Gmail. You send them yourself: nothing goes out from Shortlist. Edits here aren't saved; to change every future message, edit your <a href="{% url 'settings' %}" class="link">templates</a>.</p>
+  <p class="mt-1 text-sm text-ink-400">Edit them here if you like, then copy them or open the email in Gmail. You send them yourself: nothing goes out from Shortlist. Edits here aren't saved; to change every future message, edit your <a href="{% url 'settings' %}" class="link">templates</a>.</p>
 
   {% if not note and not referral and not email %}
-    <p class="mt-4 text-sm text-slate-400">This resume was approved before Shortlist wrote messages. Check your fit again and approve the new resume to get them.</p>
+    <p class="mt-4 text-sm text-ink-400">This resume was approved before Shortlist wrote messages. Check your fit again and approve the new resume to get them.</p>
   {% else %}
     {% if note %}
       <div class="message">
@@ -14,7 +14,7 @@
           <span class="counter" data-count-for="msg-note">{{ note.char_count }} / {{ note.meta.char_limit }}</span>
         </div>
         <textarea id="msg-note" rows="3" class="message-text" data-counter data-limit="{{ note.meta.char_limit }}">{{ note.body }}</textarea>
-        {% if note_shortened %}<p class="mt-1 text-xs text-slate-400">To fit {{ note.meta.char_limit }} characters, we {{ note_shortened }}.</p>{% endif %}
+        {% if note_shortened %}<p class="mt-1 text-xs text-ink-400">To fit {{ note.meta.char_limit }} characters, we {{ note_shortened }}.</p>{% endif %}
         <p class="alert-warning mt-2">{{ linkedin_note_limit }}</p>
         <div class="mt-2"><button type="button" class="btn btn-secondary" data-copy="msg-note">Copy note</button></div>
       </div>
@@ -23,7 +23,7 @@
     {% if referral %}
       <div class="message">
         <label for="msg-referral" class="font-medium">Referral request</label>
-        <p class="text-xs text-slate-400">Send this once they accept your connection request.</p>
+        <p class="text-xs text-ink-400">Send this once they accept your connection request.</p>
         <textarea id="msg-referral" rows="7" class="message-text">{{ referral.body }}</textarea>
         <div class="mt-2"><button type="button" class="btn btn-secondary" data-copy="msg-referral">Copy message</button></div>
       </div>
@@ -39,8 +39,8 @@
           <span class="counter" data-count-for="msg-email">{{ email.meta.word_count }} / {{ email.meta.max_words }} words</span>
         </div>
         <textarea id="msg-email" rows="12" class="message-text" data-counter data-word-limit="{{ email.meta.max_words }}" data-email-body>{{ email.body }}</textarea>
-        {% if email.meta.why_me_left_out %}<p class="mt-1 text-xs text-slate-400">{{ email.meta.why_me_left_out }}</p>{% endif %}
-        <p class="mt-1 text-xs text-slate-400" data-gmail-cut {% if not gmail_cut %}hidden{% endif %}>The email is too long for a Gmail link, so Gmail opens with the end cut off. Copy it instead to send all of it.</p>
+        {% if email.meta.why_me_left_out %}<p class="mt-1 text-xs text-ink-400">{{ email.meta.why_me_left_out }}</p>{% endif %}
+        <p class="mt-1 text-xs text-ink-400" data-gmail-cut {% if not gmail_cut %}hidden{% endif %}>The email is too long for a Gmail link, so Gmail opens with the end cut off. Copy it instead to send all of it.</p>
         <div class="mt-2 flex flex-wrap gap-2">
           <a href="{{ gmail_url }}" class="btn btn-primary" target="_blank" rel="noopener noreferrer" data-gmail>Open in Gmail</a>
           <button type="button" class="btn btn-secondary" data-copy="msg-email">Copy email</button>
@@ -52,7 +52,7 @@
             <span class="pill pill-proven">Marked sent</span>
           {% else %}
             <button type="button" class="btn btn-secondary" hx-post="{% url 'job_email_sent' job_id %}" hx-target="#messages" hx-swap="innerHTML" hx-disabled-elt="this">I sent it</button>
-            <span class="text-xs text-slate-400">Once you've sent it: it goes into your tracker.</span>
+            <span class="text-xs text-ink-400">Once you've sent it: it goes into your tracker.</span>
           {% endif %}
         </div>
       </div>

@@ -7,9 +7,9 @@
     {% elif c.source == "guess" %}<span class="pill pill-warn">Guess</span>
     {% elif c.source == "public" or c.source == "inbox" %}<span class="pill pill-proven">Public</span>{% endif %}
   </p>
-  {% if c.basis %}<p class="mt-1 text-xs text-slate-400">{{ c.basis }}{% if c.found_at %} · <a href="{{ c.found_at }}" class="link" target="_blank" rel="noopener noreferrer nofollow">See it ↗&#xFE0E;</a>{% endif %}</p>{% endif %}
-  {% if not c.outcome and c.source == "likely" %}<p class="mt-1 text-xs text-slate-400">Nobody has checked this address, so it can bounce. If Gmail says it bounced, press “It bounced” below.</p>
-  {% elif not c.outcome and c.source == "guess" %}<p class="mt-1 text-xs text-slate-400">Nobody has checked this guess. Send your email, then tell us below whether it bounced{% if emails.provider %}: this company's mail runs on {{ emails.provider }}, which sends back a bounce for an address that doesn't exist{% endif %}. One that goes through gives everyone on the card an address.</p>{% endif %}
+  {% if c.basis %}<p class="mt-1 text-xs text-ink-400">{{ c.basis }}{% if c.found_at %} · <a href="{{ c.found_at }}" class="link" target="_blank" rel="noopener noreferrer nofollow">See it ↗&#xFE0E;</a>{% endif %}</p>{% endif %}
+  {% if not c.outcome and c.source == "likely" %}<p class="mt-1 text-xs text-ink-400">Nobody has checked this address, so it can bounce. If Gmail says it bounced, press “It bounced” below.</p>
+  {% elif not c.outcome and c.source == "guess" %}<p class="mt-1 text-xs text-ink-400">Nobody has checked this guess. Send your email, then tell us below whether it bounced{% if emails.provider %}: this company's mail runs on {{ emails.provider }}, which sends back a bounce for an address that doesn't exist{% endif %}. One that goes through gives everyone on the card an address.</p>{% endif %}
   {% if c.outcome == "bounced" %}<p class="alert-warning mt-2">This address bounced. Don't send to it again.</p>{% endif %}
   <div class="mt-2 flex flex-wrap gap-2">
     <button type="button" class="btn btn-secondary" data-copy-value="{{ c.email }}">Copy address</button>
@@ -24,7 +24,7 @@
         <span class="counter" data-count-for="email-{{ c.id }}">{{ box.draft.meta.word_count }} / {{ box.draft.meta.max_words }} words</span>
       </div>
       <textarea id="email-{{ c.id }}" rows="10" class="message-text" data-counter data-word-limit="{{ box.draft.meta.max_words }}" data-email-body>{{ box.draft.body }}</textarea>
-      <p class="mt-1 text-xs text-slate-400" data-gmail-cut {% if not box.gmail_cut %}hidden{% endif %}>The email is too long for a Gmail link, so Gmail opens with the end cut off. Copy it instead to send all of it.</p>
+      <p class="mt-1 text-xs text-ink-400" data-gmail-cut {% if not box.gmail_cut %}hidden{% endif %}>The email is too long for a Gmail link, so Gmail opens with the end cut off. Copy it instead to send all of it.</p>
       <div class="mt-2 flex flex-wrap gap-2">
         <a href="{{ box.gmail_url }}" class="btn btn-primary" target="_blank" rel="noopener noreferrer" data-gmail>Open in Gmail</a>
         <button type="button" class="btn btn-secondary" data-copy="email-{{ c.id }}">Copy email</button>
@@ -38,7 +38,7 @@
         <button type="button" class="btn btn-secondary px-3 py-1.5 text-xs" hx-post="{% url 'email_sent' job.id c.id %}" hx-vals='{"card": "{{ card_name }}", "sent": "0", "page": "{{ page|default:1 }}"}' hx-target="{{ target }}" hx-swap="innerHTML" hx-disabled-elt="this">Undo</button>
       {% else %}
         <button type="button" class="btn btn-secondary" hx-post="{% url 'email_sent' job.id c.id %}" hx-vals='{"card": "{{ card_name }}", "sent": "1", "page": "{{ page|default:1 }}"}' hx-target="{{ target }}" hx-swap="innerHTML" hx-disabled-elt="this">I sent it</button>
-        <span class="text-xs text-slate-400">Tell us once you've sent it: it goes into your tracker.</span>
+        <span class="text-xs text-ink-400">Tell us once you've sent it: it goes into your tracker.</span>
       {% endif %}
     </div>
   {% endif %}
@@ -48,7 +48,7 @@
         {% if c.outcome == "bounced" %}<span class="pill pill-block">Bounced</span>{% else %}<span class="pill pill-proven">Went through</span>{% endif %}
         <button type="button" class="btn btn-secondary px-3 py-1.5 text-xs" hx-post="{% url 'email_outcome' job.id c.id %}" hx-vals='{"card": "{{ card_name }}", "outcome": "", "page": "{{ page|default:1 }}"}' hx-target="{{ target }}" hx-swap="innerHTML" hx-disabled-elt="this">Undo</button>
       {% elif c.sent_at or c.source == "guess" or c.source == "likely" %}
-        <span class="text-xs text-slate-400">After you send it:</span>
+        <span class="text-xs text-ink-400">After you send it:</span>
         <button type="button" class="btn btn-secondary px-3 py-1.5 text-xs" hx-post="{% url 'email_outcome' job.id c.id %}" hx-vals='{"card": "{{ card_name }}", "outcome": "bounced", "page": "{{ page|default:1 }}"}' hx-target="{{ target }}" hx-swap="innerHTML" hx-disabled-elt="this">It bounced</button>
         <button type="button" class="btn btn-secondary px-3 py-1.5 text-xs" hx-post="{% url 'email_outcome' job.id c.id %}" hx-vals='{"card": "{{ card_name }}", "outcome": "went", "page": "{{ page|default:1 }}"}' hx-target="{{ target }}" hx-swap="innerHTML" hx-disabled-elt="this">No bounce after 30 minutes</button>
       {% endif %}

@@ -7,12 +7,12 @@ once the application has reached "Interview". Hidden while PREP_LINK_TEMPLATE is
         <div class="min-w-0">
           <p class="text-xs font-semibold uppercase tracking-wider text-emerald-300">Interview stage</p>
           <h2 id="practice-heading" class="heading mt-1">Get ready for {{ job.display_company|default:"this interview" }}</h2>
-          <p class="mt-1 text-sm text-slate-400">AI Mock Interview opens with this role, the company and its key skills filled in.</p>
+          <p class="mt-1 text-sm text-ink-400">AI Mock Interview opens with this role, the company and its key skills filled in.</p>
         </div>
         <a href="{{ practice.url }}" class="btn btn-primary shrink-0" target="_blank" rel="noopener noreferrer">Practice for this interview ↗&#xFE0E;</a>
       </div>
       {% if practice.gaps %}
-        <div class="mt-4 flex flex-wrap items-center gap-2 text-sm text-slate-400">
+        <div class="mt-4 flex flex-wrap items-center gap-2 text-sm text-ink-400">
           <span>Your fit check's gaps go with it:</span>
           {% for gap in practice.gaps %}<span class="chip">{{ gap }}</span>{% endfor %}
         </div>

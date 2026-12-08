@@ -8,6 +8,10 @@
 //
 // When the run pauses for the resume review, the review screen is an HTMX partial
 // (/runs/<id>/review); Approve sends the choices back to the AI service.
+//
+// Every event lands in #timeline (folded away as "every step, word for word"); the
+// stepper above it is drawn from those events alone, so the stream, the polling
+// fallback and a reload all show the same thing.
 (() => {
   "use strict";
 
@@ -31,6 +35,8 @@
   if (!root) return;
 
   const timeline = document.getElementById("timeline");
+  const runLog = document.getElementById("run-log");
+  const stepsBox = document.getElementById("run-steps");
   const questionBox = document.getElementById("question");
   const errorBox = document.getElementById("run-error");
   const startButton = root.querySelector('[data-action="start"]');
@@ -85,17 +91,242 @@
     return state.token;
   }
 
-  function addEvent(seq, type, message) {
+  function addEvent(seq, type, message, step = "") {
     if (seq && seq <= state.lastSeq) return; // already on the page
     if (seq) state.lastSeq = seq;
     if (!message) return;
     const item = document.createElement("li");
     item.className = "timeline-" + type;
     if (seq) item.dataset.seq = String(seq);
+    item.dataset.type = type;
+    item.dataset.step = step || "";
     item.textContent = message;
-    timeline.hidden = false;
     timeline.appendChild(item);
   }
+
+  // --- The stepper -------------------------------------------------------------
+  // The graph's nodes, grouped into the stages a person cares about.
+  const STAGES = [
+    { title: "Read the job", steps: ["load_context", "parse_job"] },
+    { title: "Match your evidence", steps: ["retrieve_evidence", "fit_check"] },
+    { title: "Check for deal-breakers", steps: ["knockout_gate"], quiet: "No deal-breakers." },
+    { title: "Tailor your resume", steps: ["draft_resume", "verify_claims", "critic"] },
+    { title: "Your review", steps: ["prepare_review", "human_review"] },
+    { title: "Make the one-page PDF", steps: ["render_pdf"] },
+    { title: "Write your messages", steps: ["draft_outreach", "finalize"] },
+  ];
+  const SVG = "http://www.w3.org/2000/svg";
+
+  function icon(className, path) {
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2.6");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("class", className);
+    const line = document.createElementNS(SVG, "path");
+    line.setAttribute("d", path);
+    line.setAttribute("pathLength", "24");
+    svg.appendChild(line);
+    return svg;
+  }
+
+  function sift(extra = "") {
+    const box = document.createElement("span");
+    box.className = ("sift " + extra).trim();
+    box.setAttribute("aria-hidden", "true");
+    box.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
+    return box;
+  }
+
+  const stepper = (() => {
+    if (!stepsBox) return null;
+    const status = document.createElement("div");
+    status.className = "run-status";
+    const statusText = document.createElement("p");
+    statusText.className = "run-status-text";
+    const statusLabel = document.createElement("span");
+    const doneMark = document.createElement("span");
+    doneMark.className = "logo-tile size-5 rounded-full p-1";
+    doneMark.setAttribute("aria-hidden", "true");
+    doneMark.appendChild(icon("", "M5 12.5l4.5 4.5L19 7.5"));
+    statusText.append(sift("text-violet-300"), doneMark, statusLabel);
+    const count = document.createElement("span");
+    count.className = "text-xs text-ink-400 tabular-nums";
+    // A finished run folds its stages away (the results matter now); this opens them.
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "text-xs font-medium text-violet-300 hover:text-violet-200";
+    toggle.hidden = true;
+    toggle.addEventListener("click", () => {
+      stepsBox.dataset.open = stepsBox.dataset.open === "yes" ? "no" : "yes";
+      renderSteps();
+    });
+    status.append(statusText, count, toggle);
+    const bar = document.createElement("div");
+    bar.className = "run-progress";
+    const fill = document.createElement("span");
+    bar.appendChild(fill);
+    const list = document.createElement("ol");
+    list.className = "stepper";
+    const rows = STAGES.map((stage) => {
+      const item = document.createElement("li");
+      item.className = "step";
+      item.dataset.state = "pending";
+      const node = document.createElement("span");
+      node.className = "step-node";
+      node.setAttribute("aria-hidden", "true");
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      const wait = document.createElement("span");
+      wait.className = "icon-wait";
+      node.append(dot, sift(), icon("icon-check", "M5 12.5l4.5 4.5L19 7.5"), wait,
+        icon("icon-x", "M7 7l10 10M17 7L7 17"));
+      const body = document.createElement("div");
+      body.className = "min-w-0";
+      const title = document.createElement("p");
+      title.className = "step-title";
+      title.textContent = stage.title;
+      const state = document.createElement("span");
+      state.className = "sr-only";
+      title.appendChild(state);
+      body.appendChild(title);
+      item.append(node, body);
+      list.appendChild(item);
+      return { item, body, state, detail: null, warn: null };
+    });
+    stepsBox.append(status, bar, list);
+    return { status, statusText, statusLabel, doneMark, count, toggle, list, fill, rows };
+  })();
+
+  const SPOKEN = {
+    pending: "not started", active: "in progress", done: "done",
+    waiting: "waiting for you", error: "stopped", skipped: "skipped",
+  };
+
+  // One line under a stage; replaced (so it eases in) only when its text changes.
+  function setLine(row, key, text, tone) {
+    const current = row[key];
+    if ((current?.textContent || "") === text && (current?.dataset.tone || "") === tone) return;
+    if (current) current.remove();
+    row[key] = null;
+    if (!text) return;
+    const line = document.createElement("p");
+    line.className = "step-detail";
+    if (tone) line.dataset.tone = tone;
+    line.textContent = text;
+    row.body.appendChild(line);
+    row[key] = line;
+  }
+
+  function stages() {
+    const found = STAGES.map(() => ({ state: "pending", detail: "", warn: "", tone: "" }));
+    let reached = -1;
+    let end = null;
+    for (const item of timeline.children) {
+      const type = item.dataset.type || "";
+      const text = item.textContent.trim();
+      if (type === "completed" || type === "error") {
+        end = { type, text };
+        continue;
+      }
+      const at = STAGES.findIndex((stage) => stage.steps.includes(item.dataset.step || ""));
+      if (at < 0) continue;
+      end = null; // the run went on after that (a retry)
+      if (at > reached) {
+        for (let k = 0; k < at; k += 1) {
+          if (found[k].state === "done") continue;
+          found[k].state = "done";
+          found[k].tone = "";
+          if (!found[k].detail && STAGES[k].quiet) found[k].detail = STAGES[k].quiet;
+        }
+        reached = at;
+      }
+      const stage = found[at];
+      stage.state = type === "awaiting_input" ? "waiting" : "active";
+      if (type === "warning") stage.warn = text;
+      else if (text) stage.detail = text;
+    }
+    return { found, reached, end };
+  }
+
+  function renderSteps() {
+    if (!stepper) return;
+    const status = root.dataset.runStatus || "";
+    const live = status === "running" || status === "queued";
+    const { found, end, reached: furthest } = stages();
+    let reached = furthest;
+    if (!timeline.children.length && !live) {
+      stepsBox.hidden = true;
+      if (runLog) runLog.hidden = true;
+      return;
+    }
+    stepsBox.hidden = false;
+    if (runLog) runLog.hidden = !timeline.children.length;
+    if (reached < 0) {
+      reached = 0;
+      found[0].state = live ? "active" : "pending";
+      if (live && !found[0].detail) found[0].detail = "Starting…";
+    }
+    const failed = status === "failed" || end?.type === "error";
+    const finished = !failed && (status === "completed" || end?.type === "completed");
+    if (failed) {
+      found[reached].state = "error";
+      found[reached].detail = end?.text || found[reached].detail || "This step stopped.";
+      found[reached].tone = "error";
+    } else if (finished) {
+      found.forEach((stage, k) => {
+        if (k <= reached) stage.state = "done";
+        else stage.state = "skipped";
+      });
+    } else if (!live && found[reached].state === "active" && status !== "awaiting_input") {
+      found[reached].state = "pending"; // nothing is running: don't spin
+    }
+
+    let done = 0;
+    stepper.rows.forEach((row, k) => {
+      const stage = found[k];
+      if (stage.state === "done") done += 1;
+      if (row.item.dataset.state !== stage.state) row.item.dataset.state = stage.state;
+      row.state.textContent = ", " + SPOKEN[stage.state];
+      if (stage.state === "active") row.item.setAttribute("aria-current", "step");
+      else row.item.removeAttribute("aria-current");
+      setLine(row, "detail", stage.state === "skipped" ? "" : stage.detail, stage.tone);
+      setLine(row, "warn", stage.warn, "warn");
+    });
+
+    const waiting = found.some((stage) => stage.state === "waiting");
+    let label = "Working on it";
+    if (failed) label = "Stopped";
+    else if (finished) label = end?.text || "Done";
+    else if (waiting) label = "Waiting for you";
+    else if (!live) label = "Paused";
+    stepper.statusLabel.textContent = label;
+    stepper.statusText.querySelector(".sift").hidden = !live || waiting;
+    stepper.doneMark.hidden = !finished;
+    stepper.count.textContent = finished ? "" : `${Math.min(done + 1, STAGES.length)} of ${STAGES.length}`;
+    const open = !finished || stepsBox.dataset.open === "yes";
+    stepper.list.hidden = !open;
+    if (runLog) runLog.hidden = !timeline.children.length || !open;
+    stepper.toggle.hidden = !finished;
+    stepper.toggle.textContent = open ? "Hide the steps" : "Show the steps";
+    stepper.toggle.setAttribute("aria-expanded", String(open));
+    stepper.fill.style.transform = `scaleX(${finished ? 1 : done / STAGES.length})`;
+  }
+
+  let drawQueued = false;
+  function scheduleSteps() {
+    if (drawQueued) return;
+    drawQueued = true;
+    window.requestAnimationFrame(() => {
+      drawQueued = false;
+      renderSteps();
+    });
+  }
+  // Polling adds events with an out-of-band swap; redraw whenever the list changes.
+  new MutationObserver(scheduleSteps).observe(timeline, { childList: true });
 
   function syncSeq() {
     for (const item of timeline.querySelectorAll("li[data-seq]")) {
@@ -213,6 +444,7 @@
     stopPolling();
     state.busy = false;
     root.dataset.runStatus = status;
+    scheduleSteps();
     if (status === "awaiting_input") {
       startButton.hidden = true;
       return;
@@ -268,18 +500,22 @@
       state.runId = data.run_id;
       root.dataset.runId = data.run_id;
     } else if (event === "awaiting_input") {
-      addEvent(id, event, data.message);
+      root.dataset.runStatus = "awaiting_input";
+      addEvent(id, event, data.message, data.step);
       showQuestion(data.data || {});
     } else if (event === "end") {
       stopped(data.status);
     } else {
-      addEvent(id, event, data.message);
+      addEvent(id, event, data.message, data.step);
     }
   }
 
   async function stream(path, body) {
     clearError();
     setBusy(true);
+    const before = root.dataset.runStatus || "";
+    root.dataset.runStatus = "running";
+    scheduleSteps();
     state.reviewing = Boolean(body && body.review);
     let ended = false;
     try {
@@ -321,6 +557,8 @@
       if (error instanceof RunError && error.status) {
         // The AI service said no before anything started.
         setBusy(false);
+        root.dataset.runStatus = state.runId ? before : "";
+        scheduleSteps();
         retryButton.hidden = root.dataset.runStatus !== "failed";
         const refused = error.status === 403 || error.status === 429;
         showError(error.message, refused && error.message.includes("Gemini key"));
@@ -329,6 +567,8 @@
         startPolling(); // the run exists: follow it from the database
       } else {
         setBusy(false);
+        root.dataset.runStatus = "";
+        scheduleSteps();
         showError(
           error instanceof RunError ? error.message : "We couldn't reach our AI service. Please try again.",
         );
@@ -342,7 +582,7 @@
     const action = button.dataset.action;
     if (action === "start") {
       timeline.replaceChildren();
-      timeline.hidden = true;
+      if (stepsBox) delete stepsBox.dataset.open;
       questionBox.replaceChildren();
       document.getElementById("fit").replaceChildren();
       state.runId = null;
@@ -371,4 +611,5 @@
     state.busy = true;
     startPolling();
   }
+  renderSteps();
 })();

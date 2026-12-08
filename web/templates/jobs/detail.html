@@ -4,34 +4,31 @@
 {% block extra_head %}<script src="{% static 'js/run.js' %}" defer></script>
 <script src="{% static 'js/outreach.js' %}" defer></script>{% endblock extra_head %}
 {% block content %}
-<a href="{% url 'jobs' %}" class="link text-sm">← All jobs</a>
-<h1 class="mt-2 text-2xl font-semibold">{{ job.display_title }}</h1>
-<p class="mt-1 text-slate-400">
-  {{ job.display_company|default:"" }}{% if job.location_raw %} · {{ job.location_raw }}{% endif %}
-  {% if job.url %} · <a href="{{ job.url }}" class="link" rel="noopener noreferrer" target="_blank">View the post ↗&#xFE0E;</a>{% endif %}
-</p>
-{% if user_job.origin == "earlybird" or job.closed_at %}
-  <div class="mt-2 flex flex-wrap items-center gap-2">
+<a href="{% url 'jobs' %}" class="inline-flex items-center gap-1.5 text-sm text-ink-400 transition-colors hover:text-white">
+  <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+  All jobs
+</a>
+
+<header class="mt-5">
+  {% if job.display_company or job.location_raw %}
+    <p class="eyebrow">{{ job.display_company|default:"" }}{% if job.display_company and job.location_raw %} · {% endif %}{{ job.location_raw|default:"" }}</p>
+  {% endif %}
+  <h1 class="mt-2 text-3xl font-semibold sm:text-4xl">{{ job.display_title }}</h1>
+  <div class="mt-4 flex flex-wrap items-center gap-2">
     {% if user_job.origin == "earlybird" %}<span class="pill pill-eb">From EarlyBird{% if user_job.eb_score is not None %} · match {{ user_job.eb_score }}{% endif %}</span>{% endif %}
     {% if job.closed_at %}<span class="pill pill-warn">Closed on {{ job.closed_at|date:"j M" }}</span>{% endif %}
+    {% if job.url %}<a href="{{ job.url }}" class="pill pill-info hover:text-white" rel="noopener noreferrer" target="_blank">View the post ↗&#xFE0E;</a>{% endif %}
   </div>
-{% endif %}
+</header>
 {% include "jobs/_practice.html" %}
 
-<section id="details" class="card mt-6" aria-labelledby="details-heading"
-         hx-get="{% url 'job_details' job.id %}" hx-trigger="load" hx-swap="innerHTML">
-  <h2 id="details-heading" class="text-lg font-semibold">What the job asks for</h2>
-  <p class="mt-3 flex items-center gap-2 text-sm text-slate-400" role="status">
-    <span class="spinner" aria-hidden="true"></span> Reading the job… this takes a few seconds.
-  </p>
-</section>
-
-<section class="card mt-6" aria-labelledby="fit-heading">
+<section class="card card-feature mt-8" aria-labelledby="fit-heading">
   <h2 id="fit-heading" class="text-lg font-semibold">Your fit</h2>
+  <p class="mt-1 text-sm text-ink-400">Each requirement is checked against your own evidence, then your resume is tailored from your own lines.</p>
   {% if not profile_ready %}
-    <p class="mt-2 text-sm text-slate-400">Your profile has no evidence yet. <a href="{% url 'onboarding' %}" class="link">Add your resume</a> first, then come back.</p>
+    <p class="mt-4 text-sm text-ink-300">Your profile has no evidence yet. <a href="{% url 'onboarding' %}" class="link">Add your resume</a> first, then come back.</p>
   {% else %}
-    <div id="run" class="mt-2"
+    <div id="run" class="mt-5"
          data-job-id="{{ job.id }}" data-ai-url="{{ ai_url }}"
          data-token-url="{% url 'ai_token' %}"
          data-events-url="{% url 'run_events' '00000000-0000-0000-0000-000000000000' %}"
@@ -42,13 +39,12 @@
          data-key-url="{{ gemini_key_url }}"
          {% if run %}data-run-id="{{ run.id }}" data-run-status="{{ run.status }}"{% endif %}
          data-last-seq="{{ last_seq }}">
-      <p class="text-sm text-slate-400">Each requirement is checked against your own evidence. You'll see every step as it happens.</p>
       {% if access.message %}
-        <p id="run-access" class="{% if access.can_start %}run-access{% else %}alert-warning{% endif %} mt-3">
+        <p id="run-access" class="{% if access.can_start %}run-access{% else %}alert-warning{% endif %}">
           {{ access.message }}
         </p>
       {% endif %}
-      <div class="mt-3 flex flex-wrap gap-2">
+      <div class="mt-4 flex flex-wrap gap-2">
         <button type="button" class="btn btn-primary" data-action="start"
                 {% if not access.can_start or run.status == "running" or run.status == "queued" or run.status == "awaiting_input" %}hidden{% endif %}>
           {% if run %}Check again{% elif user_job.origin == "earlybird" and access.billing == "trial" %}Prepare (uses 1 free run){% else %}Check my fit{% endif %}
@@ -58,29 +54,46 @@
         {% endif %}
         <button type="button" class="btn btn-secondary" data-action="retry" {% if run.status != "failed" %}hidden{% endif %}>Try again from where it stopped</button>
       </div>
-      <ol id="timeline" class="timeline" aria-live="polite" {% if not events %}hidden{% endif %}>
-        {% for event in events %}{% include "runs/_event.html" %}{% endfor %}
-      </ol>
-      <div id="question" class="mt-4">{% if question %}{% include "runs/_question.html" %}{% endif %}</div>
+      {# run.js draws the stages here from the events in #timeline. #}
+      <div id="run-steps" class="mt-6" aria-live="polite" hidden></div>
+      <details id="run-log" class="run-log" {% if not events %}hidden{% endif %}>
+        <summary>Every step, word for word</summary>
+        <ol id="timeline" class="timeline">
+          {% for event in events %}{% include "runs/_event.html" %}{% endfor %}
+        </ol>
+      </details>
+      <div id="question" class="mt-5">{% if question %}{% include "runs/_question.html" %}{% endif %}</div>
       <p id="run-error" class="alert-error mt-4" role="alert" hidden></p>
       <div id="poller"></div>
     </div>
   {% endif %}
-  <div id="fit" class="mt-6" {% if has_report %}hx-get="{% url 'job_fit' job.id %}" hx-trigger="load"{% endif %}></div>
+  <div id="fit" class="mt-6 empty:hidden" {% if has_report %}hx-get="{% url 'job_fit' job.id %}" hx-trigger="load"{% endif %}></div>
 </section>
 
 <div id="resume">{% include "resumes/_card.html" %}</div>
 
 <div id="messages">{% include "outreach/_messages.html" %}</div>
 
-<div id="tracker">{% include "tracker/_card.html" %}</div>
-
 <div id="referrers">{% include "referrers/_card.html" %}</div>
 
 <div id="emails">{% include "emails/_hr_card.html" %}</div>
 
-<details class="card mt-6">
-  <summary class="cursor-pointer font-medium">The job post</summary>
-  <div class="mt-3 text-sm whitespace-pre-line text-slate-300">{{ job.description }}</div>
+<div id="tracker">{% include "tracker/_card.html" %}</div>
+
+<details class="card card-fold mt-6" {% if not has_report %}open{% endif %}>
+  <summary><h2 id="details-heading" class="text-base font-semibold">What the job asks for</h2></summary>
+  <section id="details" class="mt-4" aria-labelledby="details-heading"
+           hx-get="{% url 'job_details' job.id %}" hx-trigger="load" hx-swap="innerHTML">
+    <div class="space-y-2.5" role="status" aria-label="Reading the job">
+      <div class="skeleton h-4 w-2/3"></div>
+      <div class="skeleton h-4 w-1/2"></div>
+      <div class="skeleton h-4 w-3/5"></div>
+    </div>
+  </section>
+</details>
+
+<details class="card card-fold mt-4">
+  <summary><h2 class="text-base font-semibold">The job post</h2></summary>
+  <div class="mt-4 text-sm leading-relaxed whitespace-pre-line text-ink-300">{{ job.description }}</div>
 </details>
 {% endblock content %}

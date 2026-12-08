@@ -8,10 +8,10 @@
   {% include "profiles/_field.html" with field=form.resume %}
   {% if gemini_key_url %}<p class="text-sm"><a href="{{ gemini_key_url }}" class="link">Add your free Gemini key →</a></p>{% endif %}
   {% include "profiles/_field.html" with field=form.github_username %}
-  <p class="text-sm text-slate-400">Before anything goes to our AI, we take out your name, email, phone number and links. We keep the text of your resume, never the file.</p>
+  <p class="text-sm text-ink-400">Before anything goes to our AI, we take out your name, email, phone number and links. We keep the text of your resume, never the file.</p>
   <div class="flex flex-wrap items-center gap-3">
     <button type="submit" class="btn btn-primary">Read my resume</button>
-    <span id="reading" class="htmx-indicator items-center gap-2 text-sm text-slate-400" role="status">
+    <span id="reading" class="htmx-indicator items-center gap-2 text-sm text-ink-400" role="status">
       <span class="spinner" aria-hidden="true"></span> Reading your resume… this takes up to 20 seconds.
     </span>
   </div>

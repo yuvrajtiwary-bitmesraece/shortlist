@@ -4,7 +4,7 @@ the knockout_confirm yes/no. run.js handles the buttons.
 {% endcomment %}
 {% if question.kind == "review" %}
 <div hx-get="{% url 'run_review' run.id %}" hx-trigger="load" hx-swap="outerHTML">
-  <p class="flex items-center gap-2 text-sm text-slate-400" role="status"><span class="spinner" aria-hidden="true"></span> Loading your tailored resume…</p>
+  <p class="flex items-center gap-2 text-sm text-ink-400" role="status"><span class="spinner" aria-hidden="true"></span> Loading your tailored resume…</p>
 </div>
 {% else %}
 <div class="alert-warning" role="group" aria-labelledby="question-text">

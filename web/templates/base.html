@@ -1,11 +1,16 @@
 {% load static %}<!DOCTYPE html>
-<html lang="en" class="bg-slate-950">
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#020617">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#08070c">
   <title>{% block head_title %}Shortlist{% endblock head_title %}</title>
   <meta name="description" content="Turn a job post into an honest, tailored application in minutes, then track what gets you callbacks.">
+  <link rel="icon" href="{% static 'img/brand/mark.svg' %}" type="image/svg+xml">
+  <link rel="icon" href="{% static 'img/brand/favicon-32.png' %}" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="{% static 'img/brand/apple-touch-icon.png' %}">
+  <link rel="manifest" href="{% static 'site.webmanifest' %}">
+  <link rel="preload" href="{% static 'fonts/geist-latin.woff2' %}" as="font" type="font/woff2" crossorigin>
   {# No eval, no inline styles or scripts from htmx: keeps the strict CSP intact. #}
   {# Reply handling: HTMX's usual, plus a 422 (a form with errors) is drawn like a 200. #}
   <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
@@ -14,37 +19,38 @@
   <script src="{% static 'js/app.js' %}" defer></script>
   {% block extra_head %}{% endblock extra_head %}
 </head>
-<body class="flex min-h-screen flex-col bg-slate-950 text-slate-100 antialiased" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+<body class="flex min-h-dvh flex-col" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
   <a href="#main" class="skip-link">Skip to content</a>
-  <header class="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/80 backdrop-blur">
-    <div class="page flex items-center justify-between gap-4 py-3">
-      <a href="{% url 'home' %}" class="flex items-center gap-2 rounded text-lg font-semibold tracking-tight text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400">
-        <span class="inline-flex size-7 items-center justify-center rounded-lg bg-indigo-500 text-sm font-bold text-white shadow-md shadow-indigo-950/60" aria-hidden="true">S</span>
-        Shortlist
+  <header class="site-header">
+    <div class="page flex items-center justify-between gap-3 py-3">
+      <a href="{% url 'home' %}" class="logo-link" aria-label="Shortlist home">
+        {% include "includes/logo_tile.html" %}
+        <span>Shortlist</span>
       </a>
-      <nav aria-label="Account">
-        {% if user.is_authenticated %}
-          <form method="post" action="{% url 'account_logout' %}" class="flex flex-wrap items-center justify-end gap-1 sm:gap-2">
-            {% csrf_token %}
-            <a href="{% url 'jobs' %}" class="nav-link">Jobs</a>
-            <a href="{% url 'applications' %}" class="nav-link">Applications</a>
-            <a href="{% url 'stats' %}" class="nav-link hidden sm:inline">Stats</a>
-            <a href="{% url 'onboarding_done' %}" class="nav-link hidden sm:inline">Evidence</a>
-            <a href="{% url 'settings' %}" class="nav-link">Settings</a>
-            {% if user.is_staff %}<a href="{% url 'status' %}" class="nav-link hidden md:inline">Status</a>{% endif %}
-            {% with count=unread_notifications %}
-            <a href="{% url 'notifications' %}" class="nav-link inline-flex items-center gap-1" aria-label="Notifications{% if count %}, {{ count }} unread{% endif %}">
-              <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-              {% if count %}<span class="badge">{{ count }}</span>{% endif %}
-            </a>
-            {% endwith %}
-            <button type="submit" class="btn btn-secondary ml-1 px-3 py-1.5">Sign out</button>
-          </form>
-        {% else %}
-          <a href="{% url 'account_login' %}" class="btn btn-secondary">Sign in</a>
-        {% endif %}
-      </nav>
+      {% if user.is_authenticated %}
+        <form method="post" action="{% url 'account_logout' %}" class="flex items-center gap-1 sm:gap-2">
+          {% csrf_token %}
+          <nav aria-label="Main" class="hidden items-center gap-1 md:flex">
+            {% include "includes/nav_links.html" %}
+          </nav>
+          {% with count=unread_notifications %}
+          <a href="{% url 'notifications' %}" class="nav-link relative inline-flex items-center gap-1 px-2" {% if nav_section == "notifications" %}aria-current="page"{% endif %} aria-label="Notifications{% if count %}, {{ count }} unread{% endif %}">
+            <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+            {% if count %}<span class="badge">{{ count }}</span>{% endif %}
+          </a>
+          {% endwith %}
+          <button type="submit" class="btn btn-secondary ml-1 px-3.5 py-1.5">Sign out</button>
+        </form>
+      {% else %}
+        <a href="{% url 'account_login' %}" class="btn btn-secondary">Sign in</a>
+      {% endif %}
     </div>
+    {% if user.is_authenticated %}
+      {# Phones: the same links on a row of their own, scrolling sideways if they must. #}
+      <nav aria-label="Main on small screens" class="page -mt-1 flex gap-1 overflow-x-auto pb-2.5 [mask-image:linear-gradient(90deg,#000_85%,transparent)] [scrollbar-width:none] md:hidden">
+        {% include "includes/nav_links.html" %}
+      </nav>
+    {% endif %}
   </header>
 
   {% if in_demo %}
@@ -60,18 +66,23 @@
   <div id="demo-notice" class="page mt-4 empty:hidden" aria-live="polite"></div>
 
   {% if messages %}
-    <div class="page mt-4 space-y-2" role="status">
+    <div class="page mt-5 space-y-2" role="status">
       {% for message in messages %}<p class="toast toast-{{ message.level_tag }}">{{ message }}</p>{% endfor %}
     </div>
   {% endif %}
 
-  <main id="main" class="page flex-1 py-8">
+  <main id="main" class="page flex-1 animate-rise py-8 sm:py-10">
     {% block body %}{% block content %}{% endblock content %}{% endblock body %}
   </main>
 
-  <footer class="border-t border-slate-800/80">
-    <p class="page py-6 text-sm text-slate-400">Shortlist prepares; you send. Nothing goes out on your behalf.{% if user.is_authenticated %} <span class="hidden sm:inline">Signed in as {{ user.email }}.</span>{% endif %}
-      <a href="{% url 'privacy' %}" class="link ml-1">Privacy</a></p>
+  <footer class="mt-8 border-t border-white/[0.06]">
+    <div class="page flex flex-col gap-3 py-7 text-sm text-ink-400 sm:flex-row sm:items-center sm:justify-between">
+      <p class="flex items-center gap-2.5">
+        {% include "includes/logo_tile.html" with size="size-5" %}
+        <span>Shortlist prepares; you send. Nothing goes out on your behalf.</span>
+      </p>
+      <p>{% if user.is_authenticated %}<span class="hidden sm:inline">Signed in as {{ user.email }} · </span>{% endif %}<a href="{% url 'privacy' %}" class="link">Privacy</a></p>
+    </div>
   </footer>
   <div id="request-error" class="request-error" role="alert" hidden>
     <span data-request-error-text></span>

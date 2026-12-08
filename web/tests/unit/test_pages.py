@@ -1,6 +1,9 @@
 """Pages anonymous visitors see. None of these touch the database."""
 
-from django.test import Client
+from django.test import Client, RequestFactory
+from django.urls import resolve
+
+from shortlist.accounts.context import nav
 
 
 def test_home_offers_google_sign_in(client: Client) -> None:
@@ -64,3 +67,18 @@ def test_friendly_404(client: Client) -> None:
     response = client.get("/no-such-page")
     assert response.status_code == 404
     assert "Page not found" in response.content.decode()
+
+
+def test_the_header_marks_the_section_a_page_belongs_to() -> None:
+    def section(path: str) -> str:
+        request = RequestFactory().get(path)
+        request.resolver_match = resolve(path)
+        return nav(request)["nav_section"]
+
+    assert section("/jobs/") == "jobs"
+    assert section("/jobs/new") == "jobs"
+    assert section("/applications") == "applications"
+    assert section("/settings") == "settings"
+    assert section("/keys/gemini") == "settings"
+    assert section("/privacy") == ""
+    assert nav(RequestFactory().get("/"))["nav_section"] == ""  # no match resolved

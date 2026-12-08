@@ -7,18 +7,18 @@
   {% if track.message %}<p class="toast mt-3" role="status">{{ track.message }}</p>{% endif %}
   {% if track.application %}
     {% with a=track.application %}
-    <p class="mt-2 text-sm text-slate-400">Applied {{ a.applied_at|date:"D j M" }}{% if track.used %} · {{ track.used|join:", " }}{% endif %}</p>
-    {% if track.next_step %}<p class="mt-1 text-sm text-slate-300">{{ track.next_step }}</p>{% endif %}
+    <p class="mt-2 text-sm text-ink-400">Applied {{ a.applied_at|date:"D j M" }}{% if track.used %} · {{ track.used|join:", " }}{% endif %}</p>
+    {% if track.next_step %}<p class="mt-1 text-sm text-ink-300">{{ track.next_step }}</p>{% endif %}
     <div class="mt-3 flex flex-wrap gap-2">
       <a href="{% url 'application' a.id %}" class="btn btn-secondary">Open the application</a>
       {% if a.is_open %}<a href="{% url 'application_check' a.id %}" class="btn btn-secondary">Any reply yet?</a>{% endif %}
     </div>
     {% endwith %}
   {% else %}
-    <p class="mt-1 text-sm text-slate-400">Applied? Tell us, and Shortlist keeps track: on day {{ track.days.check }} it asks whether they replied, on days {{ track.days.followup1 }} and {{ track.days.followup2 }} your follow-ups are ready, and on day {{ track.days.close }} it closes by itself.</p>
+    <p class="mt-1 text-sm text-ink-400">Applied? Tell us, and Shortlist keeps track: on day {{ track.days.check }} it asks whether they replied, on days {{ track.days.followup1 }} and {{ track.days.followup2 }} your follow-ups are ready, and on day {{ track.days.close }} it closes by itself.</p>
     <form class="mt-4" hx-post="{% url 'job_applied' job.id %}" hx-target="#tracker" hx-swap="innerHTML" hx-disabled-elt="find button">
       <fieldset>
-        <legend class="text-sm font-medium text-slate-200">How did you reach them?</legend>
+        <legend class="text-sm font-medium text-ink-200">How did you reach them?</legend>
         <div class="mt-2 flex flex-wrap gap-2">
           {% for c in track.channels %}
             <label class="chip inline-flex cursor-pointer items-center gap-2 text-sm">
@@ -27,7 +27,7 @@
             </label>
           {% endfor %}
         </div>
-        <p class="mt-2 text-xs text-slate-400">Ticked for you: what you marked sent on this page.</p>
+        <p class="mt-2 text-xs text-ink-400">Ticked for you: what you marked sent on this page.</p>
       </fieldset>
       <button type="submit" class="btn btn-primary mt-4">I applied</button>
     </form>

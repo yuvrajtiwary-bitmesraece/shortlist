@@ -5,7 +5,7 @@ Usage: {% include "profiles/_add_entry.html" with formset=x fields="profiles/_x_
 {% endcomment %}
 {% for form in formset.extra_forms %}
   <details class="entry"{% if not formset.initial_forms or form.has_changed %} open{% endif %}>
-    <summary class="cursor-pointer text-sm font-medium text-indigo-300 hover:text-indigo-200">+ {{ label }}</summary>
+    <summary class="cursor-pointer text-sm font-medium text-violet-300 hover:text-violet-200">+ {{ label }}</summary>
     <fieldset class="mt-4">
       <legend class="sr-only">{{ label }}</legend>
       {% include fields %}

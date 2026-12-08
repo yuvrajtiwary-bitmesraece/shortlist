@@ -91,6 +91,7 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "shortlist.tracker.context.unread",
                 "shortlist.accounts.context.demo_flags",
+                "shortlist.accounts.context.nav",
             ],
         },
     },
