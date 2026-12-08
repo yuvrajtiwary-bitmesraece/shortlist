@@ -437,81 +437,45 @@ It must be `false`.
 
 ---
 
-## 7. People who could refer you (Block 6)
+## 7. People who could refer you (Block 6, PDL removed 2026-12-08)
 
-On each job, Shortlist can find up to 5 people at the company with **your own** People Data Labs (PDL) key: alumni of your college first, then people in the same role, then HR, each with reasons and a note to send. It never contacts anyone: you open their LinkedIn and connect yourself. Without a key, the card shows labelled sample people and free LinkedIn search links.
+Block 6 first found people with each user's own People Data Labs (PDL) key. PDL, like Hunter, refuses personal and college email addresses at sign-up, so students couldn't get a key. On 2026-12-08 both were removed for good: people search runs on Exa (section 17) and work emails come from public pages (section 8). Shortlist never contacts anyone: you open their LinkedIn and connect yourself.
 
-### A. Sign up for PDL (you do this; I can't create accounts)
+### A. What the removal does when it deploys
 
-1. Open <https://www.peopledatalabs.com/signup>.
-2. PDL asks for a **work email** and refuses personal ones like Gmail. Try your college email.
-   - If any step asks for a card, **stop** and tell me. Never enter card details.
-   - If PDL refuses your college email, tell me: that matters for every student user.
-3. Confirm the email PDL sends you and finish its onboarding questions.
-4. In PDL's dashboard, open **Account** → **API Keys** and click the copy button next to the **Active Key**. Paste it only into Shortlist (step B5), nowhere else.
+The web build runs `migrate`, which:
+- deletes the PDL and Hunter keys saved on Shortlist (`api_credentials` rows with provider `pdl` or `hunter`). The keys still work at PDL and Hunter; only Shortlist's encrypted copies go;
+- drops `provider_usage` (PDL's monthly credit counts), the PDL-only columns (`jobs.company_linkedin_url`, `profiles.college_canonical`, `profiles.college_linkedin_url`, `referrer_candidates.job_last_verified`, `referrer_searches.credits_used`) and the PDL and Hunter counts on `/status`;
+- keeps the work addresses Hunter found, as the closest kind Shortlist still has: a person's becomes **Likely**, an HR one an inbox on the Email HR card. Hunter's "doesn't exist" check goes, so an address it said doesn't exist is deleted with the email written to it, unless you'd marked it sent;
+- keeps the people PDL found. They go with the usual 30-day clean-up like anyone else.
 
-### B. Locally
+### B. Check it
 
-1. Pull `main`, then run `uv sync` in both `web/` and `ai/`. No new packages.
-2. In `web/`, run `uv run python manage.py migrate`. This creates `api_credentials`, `provider_usage`, `security_events`, `referrer_searches` and `referrer_candidates`, and removes Supabase's `anon`/`authenticated` access to them.
-3. No new environment values.
-4. Start both services as in section 4A step 5. Open **Settings**: a new **Your keys** box says "People Data Labs: not added". Click **Add your free key**.
-5. The page shows 4 steps (the screenshots say "Screenshot coming soon" for now). Paste your key in **Your key** → **Test and save**.
-   - Expected: "✓ Connected to People Data Labs. You have N credits left this month." If the message has no number, PDL didn't send the credits header: tell me.
-   - The box at the top says "Key ending" and the last 4 characters.
-   - To test a refusal: paste `abc def`. A red line says the key has a space in it, and nothing is sent to PDL.
-6. Open a job at a real company → scroll to **People who could refer you**. It says "Uses up to 5 credits. You have N left this month." Click **Find people at <company>**.
-   - Up to 5 people appear, each with reason tags ("From <your college>", "4 yrs at <company>", "Same role", "Manager", "HR · <city>").
-   - A grey line names the website PDL matched, for example "razorpay.com". Check it's the right company.
-   - "Writing a note for each person…" shows for a moment, then each card has **Connection note for <first name>**.
-   - **Open LinkedIn ↗** opens their profile in a new tab. Don't send connection requests just to test.
-   - **Copy note** shows a "Copied." toast.
-7. Reload the page: the same people, and the same credits count. Reloading costs nothing. In PDL's dashboard, **Usage** should show at most 5 credits for that search.
-8. On one person, click **Request sent**, then **Accepted**: the referral request appears with **Copy referral request**. Click **Undo** twice to put it back.
-9. On another, click **Left the company**. Their card shrinks to one line with **Replace (1 credit)** → **OK**: one new person appears, and the credits count drops by 1.
-10. Click **Refresh: find new people** → **OK**. Up to 5 new people replace the list; anyone you marked **Request sent** or **Accepted** stays.
-11. **Settings** → **Your keys** → **Manage** → **Delete this key** → **OK**. Back on the job, the card shows "Sample people. Add your free PDL key…".
+1. **Settings** → **Your keys** lists only **Gemini** and **Exa**. Nothing mentions People Data Labs or Hunter.
+2. `/keys/pdl` and `/keys/hunter` are 404 pages.
+3. A job whose people were found before still shows them. With searches left (or your own Exa key), **Find more people** works; without, the card says "Add your free Exa key to find more people at <company>".
 
-### C. Dev site (Vercel)
-
-1. No new environment variables.
-2. Redeploy `shortlist-<x>` first (its build runs `migrate`), then `shortlist-ai-<x>`.
-3. Repeat steps B4–B10 on the dev site, with a real job.
-
-### D. Check the hardening
+### C. Check the hardening
 
 In Supabase, open **SQL Editor** → **New query** and run:
 
 ```sql
 select has_table_privilege('anon', 'public.api_credentials', 'select') as keys,
-       has_table_privilege('anon', 'public.referrer_candidates', 'select') as people,
-       has_table_privilege('anon', 'public.provider_usage', 'select') as usage;
+       has_table_privilege('anon', 'public.referrer_candidates', 'select') as people;
 select provider, last4, left(ciphertext, 6) as starts_with from api_credentials;
 ```
 
-The first three must be `false`. `starts_with` must be `gAAAAA` (an encrypted Fernet token), never the start of your key.
-
-### E. Real screenshots for the key screen
-
-Take two screenshots: PDL's sign-up page (the work email box), and its **API Keys** page with the copy button. **Blur or crop out the key itself.** Send them to me and I'll put them in place of `web/static/img/keys/pdl-1-sign-up.svg` and `pdl-2-api-keys.svg`.
-
-### F. Send me
-
-- whether PDL accepted your college email, and whether any step asked for a card;
-- the "✓ Connected" message, and whether it showed a credits number;
-- one search: the company, the website PDL matched, how many people came back, and the credits used per PDL's **Usage** page compared with what Shortlist said;
-- whether anyone came back tagged "HR · <city>" for a job in a city. That tells us whether location filters work on a free key;
-- anything that looked wrong (a wrong company, a wrong reason tag, a broken LinkedIn link), with the company name.
+The first two must be `false`. `provider` is only `gemini` or `exa`, and `starts_with` must be `gAAAAA` (an encrypted Fernet token), never the start of a key.
 
 ---
 
 ## 8. Work emails, without a key (Block 7, redone 2026-12-08)
 
-Hunter, like PDL, refuses personal and college email addresses at sign-up, so students can't get a key. Shortlist now finds work emails itself, from public sources only, with no key from the user. It never sends anything: **Open in Gmail** opens a filled-in draft and you press Send.
+Hunter, like PDL, refuses personal and college email addresses at sign-up, so students couldn't get a key; both are gone (section 7). Shortlist finds work emails itself, from public sources only, with no key from the user. It never sends anything: **Open in Gmail** opens a filled-in draft and you press Send.
 
 **Find their work emails** (referrers card) and **Find HR emails at <company>** (Email HR card) run the same lookup, which fills in both cards:
 
-1. **The company's email domain:** PDL's match if there was one, else an address or link in the job post, else the job post's own site, else what an earlier lookup found for the same company name, else one Exa company search (about $0.007).
+1. **The company's email domain:** the one saved on the job by an earlier lookup, else an address or link in the job post, else the job post's own site, else what an earlier lookup found for the same company name, else one Exa company search (about $0.007).
 2. **Public addresses at that domain, all at once (about 15 seconds at most):**
    - the company's own pages (home, contact, careers, about, team, privacy, `security.txt`), including addresses Cloudflare hides from scrapers;
    - pages anywhere that mention `@domain` (one Exa search with page text, about $0.017), except pages on GitHub;
@@ -535,7 +499,7 @@ What the sources said about a domain is kept 7 days (`company_mail`) and shared,
 
 ### B. When it goes wrong
 
-- **"We couldn't tell which website is <company>'s"**: no domain from PDL, the post or Exa. A job post that names the company's site or an address there fixes it.
+- **"We couldn't tell which website is <company>'s"**: no domain from the post, an earlier lookup or Exa. A job post that names the company's site or an address there fixes it.
 - **"<domain> doesn't seem to take email"**: no MX record. Nothing is guessed.
 - **"We found no addresses at <domain> for these people…"**: the company publishes few addresses. Use LinkedIn.
 - **Why not GitHub?** GitHub's Acceptable Use Policies and API terms forbid using information from GitHub "for the purposes of sending unsolicited emails to users", whether scraped or through the API. So the finder never reads commits or GitHub pages, and no GitHub token is needed for it. (`GITHUB_TOKEN` is only for importing a user's own public work.)
@@ -887,7 +851,7 @@ On a phone, signed in with your own Google account. Your dev data isn't there: p
 
 1. Sign in, upload your resume, confirm it.
 2. Paste a job → **Check my fit** → review and approve → download the PDF and open its share link.
-3. Add your PDL key again (the guided screen tests it). Find people, **Find their work emails**, **Open in Gmail** (don't send).
+3. Find people, **Find their work emails**, **Open in Gmail** (don't send).
 4. **I applied**. Then trigger the follow-up pass by hand against prod. In `web/`, PowerShell, with your day 5 (section 9 A6 shows how to count it):
    ```powershell
    $env:DATABASE_URL = "<prod transaction pooler URL>"
@@ -917,7 +881,7 @@ Four things arrived:
 - **Evals**: 3 made-up candidates and 30 labelled job posts go through the real agent; a second model (Gemma) checks every claim against its evidence; thresholds decide pass or fail.
 - **Langfuse**: one trace per run, with names, emails, phone numbers and links masked.
 - **Sentry**: errors from both services, with no personal data.
-- **`/status`**: one page for admins with today's budgets, EarlyBird's consumer, run failures and wait times, and PDL/Exa errors.
+- **`/status`**: one page for admins with today's budgets, EarlyBird's consumer, run failures and wait times, and Exa errors.
 
 Each is off until its key is set, so nothing changes until you do the steps below. All are free with no card: Langfuse Hobby (50k units a month, 30 days of data) and Sentry Developer (5k errors a month, 1 user, 30 days).
 
@@ -988,7 +952,7 @@ Signed in with an `ADMIN_EMAILS` account, **Status** is in the top bar (on a wid
 - **Today's budgets:** Shortlist's Gemini key against `APP_DAILY_LLM_BUDGET` / `APP_DAILY_EMBED_BUDGET` (amber at 80%, red when used up), and QStash messages against `QSTASH_DAILY_BUDGET`.
 - **Runs, last 7 days:** the failure rate, and how long people waited for the first stop (p50 and p95).
 - **EarlyBird:** "Polling" in green when the last good poll is under 40 minutes old; the lag after it (it should be 0 or close to it); pending alerts and dead letters.
-- **Background tasks** and **PDL and Exa errors** by kind (for example "busy" or "out of credits").
+- **Background tasks** and **Exa errors** by kind (for example "busy" or "out of credits").
 
 ### F. Send me
 
@@ -1007,7 +971,7 @@ Signed in with an `ADMIN_EMAILS` account, **Status** is in the top bar (on a wid
 
 1. On the production site, signed out, press **Try the demo**. You land on the jobs list with a blue "Demo" banner.
 2. Open Woodgrove Bank: the fit check (88/100), the resume card and the messages are filled in. **Download PDF** opens a sample PDF.
-3. Try a change, for example **Add a job**. Expected: "This is the read-only demo, so nothing here can be changed or sent." Nothing is saved and nothing is sent anywhere: every outside call (the AI service, PDL, Exa, GitHub, DNS, company sites, Gemini, Storage, QStash, EarlyBird) is refused while a demo page loads.
+3. Try a change, for example **Add a job**. Expected: "This is the read-only demo, so nothing here can be changed or sent." Nothing is saved and nothing is sent anywhere: every outside call (the AI service, Exa, GitHub, DNS, company sites, Gemini, Storage, QStash, EarlyBird) is refused while a demo page loads.
 4. **Leave the demo and use your own resume** signs out.
 
 The account is built on the first visit and rebuilt a week later, so its dates stay believable. To hide the demo, set `DEMO_ENABLED=false` on **`shortlist-<x>`** (web) in Vercel and redeploy. Preview deployments can't use Google sign-in, so check them through the demo.
@@ -1124,7 +1088,7 @@ Generate new random values in `web/` with the same commands as section 12 B4.
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | ai | Langfuse → the project → **Project Settings** → **API Keys** → **Create new API keys**. Replace both, redeploy ai, check a new trace appears, then delete the old pair in the same list. | Nothing. |
 | `SENTRY_DSN` | web and ai (each its own Sentry project) | Sentry → the project → **Settings** → **Client Keys (DSN)**: create a new key, put its DSN in Vercel, redeploy, then disable or remove the old key there. | Nothing. |
 
-Users' own PDL and Gemini keys are theirs: they replace or delete them in **Settings**. They're stored encrypted with `FIELD_ENCRYPTION_KEYS`.
+Users' own Gemini and Exa keys are theirs: they replace or delete them in **Settings**. They're stored encrypted with `FIELD_ENCRYPTION_KEYS`.
 
 ### B. Gemini budget exhaustion
 
@@ -1213,13 +1177,13 @@ Remove-Item Env:DATABASE_URL, Env:STORAGE_S3_ENDPOINT, Env:STORAGE_S3_REGION, En
 
 ## 17. People search with Shortlist's Exa key
 
-Hunter, PDL and Tomba all refuse personal and college email addresses at sign-up, so students can't get their own keys. Exa accepts a personal Gmail and gives **$10 of credit a month, with no card**. Shortlist uses one Exa key for everyone:
+Hunter, PDL and Tomba all refuse personal and college email addresses at sign-up, so students can't get their own keys (Shortlist dropped PDL and Hunter on 2026-12-08). Exa accepts a personal Gmail and gives **$10 of credit a month, with no card**. Shortlist uses one Exa key for everyone:
 
-- A user without a working PDL key gets **5 free people searches a day** (admins: no limit). Each search runs up to 5 Exa searches at once: alumni of their college, the same role, founders and engineering managers, recruiters in the job's city, and anyone who works there in that city. It costs about $0.035. Exa charges per search (up to 10 results each), not per person. The card shows the **best 20, 10 a page**, with the headings taking turns so each page mixes alumni, the same role, recruiters and leaders. Everyone else found is kept in reserve: when someone is marked as having left, the next one moves up for free. **Find more people** shows only while fewer than 20 are on the card; it looks twice as far down the results (about $0.09).
+- Each user gets **5 free people searches a day** (admins: no limit). Each search runs up to 5 Exa searches at once: alumni of their college, the same role, founders and engineering managers, recruiters in the job's city, and anyone who works there in that city. It costs about $0.035. Exa charges per search (up to 10 results each), not per person. The card shows the **best 20, 10 a page**, with the headings taking turns so each page mixes alumni, the same role, recruiters and leaders. Everyone else found is kept in reserve: when someone is marked as having left, the next one moves up for free. **Find more people** shows only while fewer than 20 are on the card; it looks twice as far down the results (about $0.09).
 - Everyone together stops at `EXA_MONTHLY_BUDGET_USD` (default $9) in a calendar month (UTC). Then the card says the free searches are used up until the 1st.
 - Someone is shown only if their profile says they work at the company **now**. Every reason tag ("From BIT Mesra", "Same role", "Recruiter · Bengaluru", "Also worked at …") comes from their profile.
 - Exa gets the company, the role, the job's city and the user's college's name. Nothing else about the user.
-- A user's own PDL key, if they have one, still comes first.
+- After those, the same searches run on the user's own free Exa key if they added one (**Settings** → **Your keys** → **Exa**).
 
 ### A. Make the key (you do this; I can't create accounts)
 
@@ -1234,7 +1198,7 @@ Hunter, PDL and Tomba all refuse personal and college email addresses at sign-up
 
 ### C. Check it
 
-1. Open a job without a PDL key saved. The "People who could refer you" card says **"Free: 5 of 5 searches left today."** (admins: "Free.").
+1. Open a job. The "People who could refer you" card says **"Free: 5 of 5 searches left today."** (admins: "Free.").
 2. Click **Find people at …**. Within about 15 seconds, up to 20 people appear, 10 a page, under headings (From your college, Same role, Recruiters and HR, Founders, leaders and managers, Others), each with **Open LinkedIn** or **Open profile**.
 3. Vercel → web → **Logs**, search `exa people`. Each search logs one line like `exa people results=10 person=10 work=10 school=9 highlights=0 hosts=linkedin.com dates=9999-99-99,None cost=0.0070`. It shows counts, link hosts and the shape of dates only, never anyone's name.
 4. Exa's dashboard → **Usage** shows the spend. It should match about $0.035 a search.

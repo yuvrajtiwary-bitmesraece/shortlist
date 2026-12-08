@@ -11,7 +11,7 @@ What goes, and when:
   domain's forms of address (mail_forms, counts only) a year after the last change;
 - read notifications after 60 days;
 - rate-limit windows after 2 days; finished task rows after 30; QStash day counts,
-  AI usage counts (llm_usage_daily) and PDL/Exa error counts after 90;
+  AI usage counts (llm_usage_daily) and Exa error counts after 90;
 - EarlyBird: jobs nobody has in their inbox after 14 days; processed events after 7;
   dead letters after 30; link codes a day after they expire. (Pending alerts go after
   24 hours, in the consumer itself.)

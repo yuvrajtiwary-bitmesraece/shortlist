@@ -13,7 +13,7 @@ Two Vercel projects from one repository, sharing one Postgres:
 - **`web`: Django 6.1.** Pages with HTMX, sign-in (allauth, Google), the ORM and **every Django migration**, sessions, CSRF, CSP, the admin, the Tasks framework. No AI libraries.
 - **`ai`: FastAPI.** Every LLM call, the LangGraph agent, embeddings, Typst. It uses plain SQL (psycopg 3, async) on the few tables it touches. A CI contract test runs each of those statements against web's migrated schema.
 - **Trust between them:** the browser gets a 10-minute JWT from `POST /ai/token` (CSRF-protected) and calls the AI service directly for streaming. Web calls the AI service with 2-minute service tokens.
-- **Who does what with keys and budgets:** the AI service enforces Gemini key routing, trials and the app's daily LLM budget; web reads the same numbers to show them before a run. Web stores the encrypted keys, calls PDL and Hunter with the user's own keys, tracks their credits, and counts the QStash budget.
+- **Who does what with keys and budgets:** the AI service enforces Gemini key routing, trials and the app's daily LLM budget; web reads the same numbers to show them before a run. Web stores the encrypted keys, calls PDL and Hunter with the user's own keys, tracks their credits, and counts the QStash budget. *(Update 2026-12-08: PDL and Hunter are gone. Web calls Exa, with Shortlist's key and then the user's own, and counts its monthly budget.)*
 
 ## Consequences
 

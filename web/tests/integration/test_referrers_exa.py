@@ -1,4 +1,4 @@
-"""Referrers without a PDL key (delta 2026-12-08): Shortlist's own Exa key searches
+"""Finding referrers (delta 2026-12-08): Shortlist's own Exa key searches
 public profiles, a few searches a day per user inside a monthly budget, and keeps
 everyone who works at the company now. Exa is mocked with respx; every person here is
 made up. Needs Postgres (CI)."""
@@ -25,7 +25,7 @@ from shortlist.referrers import exa, services
 from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 
 from .test_jobs import AI
-from .test_referrers import _notes_reply, job_for, with_key
+from .test_referrers import _notes_reply, job_for
 
 pytestmark = pytest.mark.django_db
 
@@ -155,9 +155,7 @@ def find(client: Client, job: Job, fake: FakeExa) -> str:
     return response.content.decode()
 
 
-def test_without_a_pdl_key_the_card_offers_free_people_search(
-    signed_in: Client, user: User
-) -> None:
+def test_the_card_offers_free_people_search(signed_in: Client, user: User) -> None:
     job = job_for(user)
     page = signed_in.get(f"/jobs/{job.id}").content.decode()
     assert "Free: 5 of 5 searches left today." in page
@@ -218,7 +216,6 @@ def test_exa_finds_everyone_who_works_there_now_ranked_with_reasons(
 
     search = ReferrerSearch.objects.get(user=user, job=job)
     assert search.provider == "exa" and search.cost_usd_micros == 35_000
-    assert search.credits_used == 0
 
 
 def test_finding_more_looks_further_adds_new_people_and_keeps_everyone(
@@ -286,12 +283,6 @@ def test_if_every_search_fails_the_daily_search_is_given_back(
     assert "People search didn&#x27;t answer. Try again in a minute." in page
     assert services.exa_left_today(user) == 5
     assert not ReferrerCandidate.objects.filter(user=user).exists()
-
-
-def test_a_working_pdl_key_still_comes_first(user: User) -> None:
-    assert services.source(user) == "exa"
-    with_key(user)
-    assert services.source(user) == "pdl"
 
 
 def test_without_an_exa_key_nothing_changes(settings: Any, user: User) -> None:
@@ -398,7 +389,7 @@ OWN_KEY = "exa-own-key-not-real-9876"
 
 
 def own_key(user: User) -> None:
-    keys.save(user, "exa", OWN_KEY, credits_left=None, now=timezone.now())
+    keys.save(user, "exa", OWN_KEY, now=timezone.now())
 
 
 def test_after_the_free_searches_your_own_exa_key_keeps_going(

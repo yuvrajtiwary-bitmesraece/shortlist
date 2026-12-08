@@ -1,9 +1,8 @@
 """Work emails found for the user (spec 3.3, 3.10, delta 2026-12-08).
 
 Only what the card shows: the address, the person's name and position (so the email
-greets them), where the address was seen or why it's likely, and, for addresses Hunter
-found before Shortlist stopped using it, Hunter's confidence and verification. Stored
-only after the user clicks, per (user, job); deleted after 30 days unless the user
+greets them), and where the address was seen or why it's likely. Stored only after the
+user clicks, per (user, job); deleted after 30 days unless the user
 applied to that job (tasks/maintenance.py).
 
 `CompanyMail` keeps what the public sources said about a company's domain for 7 days, so
@@ -25,18 +24,10 @@ from shortlist.referrers.models import ReferrerCandidate
 
 class EmailContact(models.Model):
     class Source(models.TextChoices):
-        PUBLIC = "public"  # published: the company's site, a web page, a commit
+        PUBLIC = "public"  # published: the company's site or a web page
         LIKELY = "likely"  # the company's pattern applied to the person's name
         GUESS = "guess"  # a common form, on request, when nothing shows the pattern
         INBOX = "inbox"  # a hiring or general inbox the company publishes
-        FINDER = "hunter_finder"  # Hunter's "Find email" (no longer offered)
-        DOMAIN = "hunter_domain"  # Hunter's "Find HR emails" (no longer offered)
-
-    class Verification(models.TextChoices):
-        UNKNOWN = "unknown", "Not checked"
-        VALID = "valid", "Verified"
-        RISKY = "risky", "Can't be sure"
-        INVALID = "invalid", "Doesn't exist"
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     user = models.ForeignKey(
@@ -58,9 +49,6 @@ class EmailContact(models.Model):
     source = models.CharField(max_length=20, choices=Source.choices)
     found_at = models.URLField(max_length=500, blank=True)  # the page or repository
     basis = models.CharField(max_length=200, blank=True)  # why a likely address is likely
-    verification = models.CharField(
-        max_length=10, choices=Verification.choices, default=Verification.UNKNOWN
-    )
     # The form a likely or guessed address was made with ("first.last"), so what happens
     # to it teaches Shortlist about the company's addresses.
     form = models.CharField(max_length=20, blank=True)

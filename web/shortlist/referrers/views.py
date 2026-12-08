@@ -34,7 +34,6 @@ from shortlist.tracker import services as tracker
 from shortlist.tracker.models import Application, ApplicationEvent
 
 from . import links, notes, samples, services
-from . import query as q
 from .models import ReferrerCandidate
 from .ranking import first_name
 
@@ -91,14 +90,18 @@ def _candidate(request: HttpRequest, job: Job, candidate_id: UUID) -> ReferrerCa
     return get_object_or_404(ReferrerCandidate, pk=candidate_id, user=_user(request), job=job)
 
 
-def key_url(job: Job, provider: str = "pdl") -> str:
+def key_url(job: Job, provider: str = "exa") -> str:
     back = reverse("job_detail", args=[job.id]) + "#referrers"
     return f"{reverse('key_page', args=[provider])}?{urlencode({'next': back})}"
 
 
-def _costs(user: User, source: str, left: int | None, company: str) -> dict[str, Any]:
-    """What a search costs, as the card says it, for whoever runs the searches."""
+def _costs(user: User, source: str, company: str) -> dict[str, Any]:
+    """What a search costs, as the card says it."""
     company = company or "this company"
+    intro = (
+        f"The best {services.SHOWN} people Shortlist can find at {company}, "
+        f"{services.PAGE_SIZE} a page, grouped by why they could help, each with a note to send."
+    )
     if source == services.EXA:
         now = timezone.now()
         today = services.exa_left_today(user, now)
@@ -122,31 +125,15 @@ def _costs(user: User, source: str, left: int | None, company: str) -> dict[str,
             cost_line = f"{used}, so searches now use your own Exa key." if mine else f"{used}."
             refresh_line = "Uses your Exa key" if mine else "No free searches left"
         return {
-            "intro": f"The best {services.SHOWN} people Shortlist can find at {company}, "
-            f"{services.PAGE_SIZE} a page, grouped by why they could help, each with a note "
-            "to send.",
+            "intro": intro,
             "can_find": free_now or mine,
             "cost_line": cost_line,
             "refresh_line": refresh_line,
             "refresh_confirm": f"Look further for more people at {company}? This uses "
             f"{free}. Everyone already on the list stays.",
-            "replace_label": "Replace",
-            "replace_confirm": f"Find someone else at {company}? This uses {free}.",
             "exa_needs_key": not free_now and not mine,
         }
-    return {
-        "intro": f"Up to {q.SLOTS} people at a time at {company}, with why each one is a "
-        "good bet and a note to send.",
-        "can_find": bool(left),
-        "cost_line": f"Uses up to {q.SLOTS} credits. You have {left} left this month.",
-        "refresh_line": f"Up to {q.SLOTS} credits · {left} left this month",
-        "refresh_confirm": f"Find {q.SLOTS} more people at {company}? This uses up to "
-        f"{q.SLOTS} credits. You have {left} left this month. Everyone already on the "
-        "list stays.",
-        "replace_label": "Replace (1 credit)",
-        "replace_confirm": f"Find someone else at {company}? This uses 1 credit. You have "
-        f"{left} left this month.",
-    }
+    return {"intro": intro, "can_find": False}
 
 
 def page_of(request: HttpRequest) -> int:
@@ -164,11 +151,7 @@ def card_context(
     auto_notes: bool = True,
     page: int = 1,
 ) -> dict[str, Any]:
-    now = timezone.now()
-    cred = services.credential(user)
-    has_key = services.usable(cred)
     source = services.source(user)
-    left = services.credits_left(cred, now) if cred is not None else None
     listing = services.shortlist(user, job)
     people = listing.shown + listing.left
     pages = max(1, -(-len(listing.shown) // services.PAGE_SIZE))
@@ -201,12 +184,8 @@ def card_context(
     return {
         "job": job,
         "company": company,
-        "has_key": has_key,
         "source": source,
-        **_costs(user, source, left, company),
-        "key_invalid": cred is not None and cred.status == ApiCredential.Status.INVALID,
-        "credits_left": left,
-        "max_credits": q.SLOTS,
+        **_costs(user, source, company),
         "searched": services.latest_find(user, job) is not None,
         "cards": this_page,
         "total": len(shown),
@@ -222,12 +201,11 @@ def card_context(
             company=company,
             role=services.job_role(job),
             city=services.job_city(job),
-            school_linkedin_url=profile.college_linkedin_url,
+            college=profile.college_name.strip(),
         ),
         "samples": samples.PEOPLE if not source else (),
         "sample_company": samples.COMPANY,
-        "key_url": key_url(job),
-        "exa_key_url": key_url(job, "exa"),
+        "exa_key_url": key_url(job),
         "message": message,
         "error": error,
         "linkedin_note_limit": LINKEDIN_NOTE_LIMIT,
@@ -253,14 +231,6 @@ def find(request: HttpRequest, job_id: UUID) -> HttpResponse:
     The notes are written by the card's next request, so neither request runs long."""
     job = _job(request, job_id)
     result = services.find(_user(request), job)
-    return _card(request, job, message=result.message, error=result.error)
-
-
-@login_required
-@require_POST
-def replace(request: HttpRequest, job_id: UUID, candidate_id: UUID) -> HttpResponse:
-    job = _job(request, job_id)
-    result = services.replace(_user(request), job, _candidate(request, job, candidate_id))
     return _card(request, job, message=result.message, error=result.error)
 
 

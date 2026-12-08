@@ -203,9 +203,9 @@ SECURE_CSP: dict[str, list[str]] = {
 
 # --- Shared with the AI service ---
 AI_JWT_SECRET = env.str("AI_JWT_SECRET", default="")
-# People search on Shortlist's own key (delta 2026-12-08). Empty: the card offers only
-# a PDL key and the free LinkedIn links. The budget keeps spend inside Exa's free $10 a
-# month; the key is a secret, like the others.
+# People search on Shortlist's own key (delta 2026-12-08). Empty: the card asks for the
+# user's own Exa key and shows the free LinkedIn links. The budget keeps spend inside
+# Exa's free $10 a month; the key is a secret, like the others.
 EXA_API_KEY = env.str("EXA_API_KEY", default="")
 EXA_MONTHLY_BUDGET_USD = env.float("EXA_MONTHLY_BUDGET_USD", default=9.0)
 # Fernet keys, comma-separated; the first one encrypts (phone numbers, users' API keys).

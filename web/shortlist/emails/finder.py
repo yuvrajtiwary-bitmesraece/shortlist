@@ -1,10 +1,9 @@
 """Finding work emails without anyone's key (delta 2026-12-08).
 
-Hunter, like PDL, refuses personal and college email addresses at sign-up, so students
-can't get a key. Shortlist finds addresses itself, only from public sources:
+Shortlist finds addresses itself, only from public sources:
 
-1. The company's email domain: PDL's, an address or link in the job post, the job
-   post's own site, or Exa's company search (one search, about $0.007).
+1. The company's email domain: the one saved on the job, an address or link in the job
+   post, the job post's own site, or Exa's company search (one search, about $0.007).
 2. Addresses published at that domain, looked for at the same time:
    - the company's own site: the usual pages (home, contact, careers, about, team,
      privacy, security.txt) and the ones its sitemap and home page link to that are

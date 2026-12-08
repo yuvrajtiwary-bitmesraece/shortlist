@@ -5,15 +5,12 @@
     <span class="font-mono break-all">{{ c.email }}</span>
     {% if c.source == "likely" %}<span class="pill pill-warn">Likely</span>
     {% elif c.source == "guess" %}<span class="pill pill-warn">Guess</span>
-    {% elif c.source == "public" or c.source == "inbox" %}<span class="pill pill-proven">Public</span>
-    {% elif c.verification == "invalid" %}<span class="pill pill-block">Doesn't exist</span>
-    {% elif c.verification == "valid" %}<span class="pill pill-proven">Verified</span>{% endif %}
+    {% elif c.source == "public" or c.source == "inbox" %}<span class="pill pill-proven">Public</span>{% endif %}
   </p>
   {% if c.basis %}<p class="mt-1 text-xs text-slate-400">{{ c.basis }}{% if c.found_at %} · <a href="{{ c.found_at }}" class="link" target="_blank" rel="noopener noreferrer nofollow">See it ↗&#xFE0E;</a>{% endif %}</p>{% endif %}
   {% if not c.outcome and c.source == "likely" %}<p class="mt-1 text-xs text-slate-400">Nobody has checked this address, so it can bounce. If Gmail says it bounced, press “It bounced” below.</p>
   {% elif not c.outcome and c.source == "guess" %}<p class="mt-1 text-xs text-slate-400">Nobody has checked this guess. Send your email, then tell us below whether it bounced{% if emails.provider %}: this company's mail runs on {{ emails.provider }}, which sends back a bounce for an address that doesn't exist{% endif %}. One that goes through gives everyone on the card an address.</p>{% endif %}
   {% if c.outcome == "bounced" %}<p class="alert-warning mt-2">This address bounced. Don't send to it again.</p>{% endif %}
-  {% if c.verification == "invalid" %}<p class="alert-warning mt-2">This address doesn't exist. Don't send to it: the email would bounce.</p>{% endif %}
   <div class="mt-2 flex flex-wrap gap-2">
     <button type="button" class="btn btn-secondary" data-copy-value="{{ c.email }}">Copy address</button>
   </div>

@@ -33,7 +33,6 @@ class Job(models.Model):
     title = models.CharField(max_length=300, blank=True)
     company = models.CharField(max_length=200, blank=True)
     company_domain = models.CharField(max_length=200, blank=True)
-    company_linkedin_url = models.URLField(max_length=500, blank=True)
     location_raw = models.CharField(max_length=300, blank=True)
     url = models.URLField(max_length=2000, blank=True)
     description = models.TextField()  # ≤ DESCRIPTION_MAX characters (checked on input)

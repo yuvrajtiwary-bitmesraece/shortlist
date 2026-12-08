@@ -347,6 +347,8 @@ One entry per build block: what was built, why, the alternatives, what breaks fi
 
 ## Block 6: keys and people who could refer you (2026-12-07)
 
+> **Update 2026-12-08:** People Data Labs was removed. It refuses personal and college email addresses at sign-up, so students couldn't get a key. People search runs on Exa (Shortlist's key, then the user's own); the saved PDL keys, its credit counts and its columns were deleted. The notes below describe Block 6 as it was built.
+
 ### What was built
 
 - **Keys (web, `keys/`):** users' own API keys, encrypted at rest with MultiFernet (`FIELD_ENCRYPTION_KEYS`), stored with their last 4 characters for display. `security_events` logs each key added or removed. `provider_usage` counts credits per user, provider and month. A `rotate_encryption` command re-encrypts every key and phone number after a key change.
@@ -396,6 +398,8 @@ One entry per build block: what was built, why, the alternatives, what breaks fi
    - Every query is scoped to the signed-in user, adding and removing a key is logged in `security_events`, and Supabase's API roles have no access to the table.
 
 ## Block 7: work emails with Hunter (2026-12-07)
+
+> **Update 2026-12-08:** Hunter was removed for the same reason as PDL. Work emails now come from public pages with no key (see how-it-works). Addresses Hunter found were kept as likely or inbox addresses. The notes below describe Block 7 as it was built.
 
 ### What was built
 

@@ -266,7 +266,7 @@ def test_your_own_gemini_key_reads_past_the_daily_limit(
 ) -> None:
     for _ in range(10):
         ratelimit.hit(user, ratelimit.RESUME_UPLOADS)
-    keys.save(user, "gemini", "gemini-own-key-not-real-1234", credits_left=None, now=timezone.now())
+    keys.save(user, "gemini", "gemini-own-key-not-real-1234", now=timezone.now())
     response = upload(signed_in)
     assert response.status_code == 302, response.content
     assert ai["extract"].call_count == 1

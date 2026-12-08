@@ -93,7 +93,7 @@ def contact(
         email=email,
         full_name=name,
         position="Talent Acquisition",
-        source=EmailContact.Source.DOMAIN,
+        source=EmailContact.Source.INBOX,
         sent_at=sent_at,
     )
 

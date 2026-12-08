@@ -46,8 +46,6 @@ class Profile(models.Model):
     city = models.CharField(max_length=100, blank=True)
     links = models.JSONField(default=dict, blank=True)  # {"linkedin", "github", "portfolio"}
     college_name = models.CharField(max_length=LINE_MAX, blank=True)
-    college_canonical = models.CharField(max_length=200, blank=True)
-    college_linkedin_url = models.URLField(max_length=500, blank=True)
     degree = models.CharField(max_length=LINE_MAX, blank=True)
     field = models.CharField(max_length=LINE_MAX, blank=True)
     grad_year = models.PositiveSmallIntegerField(null=True, blank=True)

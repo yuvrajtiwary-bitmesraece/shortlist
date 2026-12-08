@@ -58,7 +58,7 @@ def set_trials(user: User, left: int) -> None:
 
 
 def key(user: User, status: str = ApiCredential.Status.OK) -> None:
-    services.save(user, "gemini", KEY, credits_left=None, now=timezone.now())
+    services.save(user, "gemini", KEY, now=timezone.now())
     ApiCredential.objects.filter(user=user).update(status=status)
 
 
@@ -152,7 +152,7 @@ def test_the_job_page_offers_the_key_when_runs_run_out(signed_in: Client, user: 
     page = _job_page(signed_in, user)
     assert "You&#x27;ve used your 2 free runs." in page
     assert "Add your free Gemini key (2 minutes)</a>" in page
-    # The Gemini key, not the PDL key the referrer card links to further down.
+    # The Gemini key, not the Exa key the referrer card links to further down.
     assert '<a href="/keys/gemini?next=%2Fjobs%2F' in page
     assert "hidden" in _start_button(page)
 

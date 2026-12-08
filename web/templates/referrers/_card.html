@@ -13,18 +13,14 @@
     </div>
   {% endif %}
 
-  {% if source == "exa" and key_invalid %}
-    <p class="alert-warning mt-4">PDL stopped accepting your key, so Shortlist's own people search is used instead. <a href="{{ key_url }}" class="link">Add the key again</a></p>
+  {% if not source %}
+    <div class="alert-warning mt-4">
+      <p>{% if searched %}Add your free Exa key to find more people at {{ company|default:"this company" }}{% else %}Sample people. Add your free Exa key to see real people at {{ company|default:"this company" }}{% endif %}: Exa gives $10 of free credit a month, no card.</p>
+      <a href="{{ exa_key_url }}" class="btn btn-primary mt-2">Add your free Exa key (2 minutes)</a>
+    </div>
   {% endif %}
 
-  {% if not source %}
-    {% if key_invalid %}
-      <p class="alert-warning mt-4">PDL stopped accepting your key. <a href="{{ key_url }}" class="link">Add it again</a> to see real people.</p>
-    {% endif %}
-    <div class="alert-warning mt-4">
-      <p>Sample people. Add your free PDL key to see real people at {{ company|default:"this company" }}.</p>
-      <a href="{{ key_url }}" class="btn btn-primary mt-2">Add your free PDL key (2 minutes)</a>
-    </div>
+  {% if not source and not searched %}
     <ul class="mt-4 space-y-3" aria-label="Sample people at {{ sample_company }}">
       {% for sample in samples %}
         <li class="person opacity-75">
@@ -48,8 +44,7 @@
       </div>
     </form>
   {% else %}
-    {% if source == "exa" %}<p class="mt-4 text-xs text-slate-400">People whose public profile says they work at {{ company }} now, found by searching the web. Open each profile to check before you write.</p>
-    {% elif job.company_domain %}<p class="mt-4 text-xs text-slate-400">People whose current job is at {{ job.company_domain }}, PDL's match for “{{ company }}”. If that's the wrong company, use the LinkedIn links below.</p>{% endif %}
+    <p class="mt-4 text-xs text-slate-400">People whose public profile says they work at {{ company }} now, found by searching the web. Open each profile to check before you write.</p>
 
     {% if needs_notes %}
       <p class="mt-3 flex items-center gap-2 text-sm text-slate-400" role="status" hx-post="{% url 'referrers_notes' job.id %}" hx-vals='{"page": "{{ page }}"}' hx-trigger="load" hx-target="#referrers" hx-swap="innerHTML">
@@ -93,10 +88,6 @@
           <li class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-slate-700 p-3 text-sm">
             <span><span class="font-medium">{{ card.person.full_name }}</span> left the company.</span>
             <span class="flex flex-wrap gap-2">
-              {% if source != "exa" and can_find_more %}
-                <button type="button" class="btn btn-primary" hx-post="{% url 'referrer_replace' job.id card.person.id %}" hx-vals='{"page": "{{ page }}"}' hx-target="#referrers" hx-swap="innerHTML" hx-disabled-elt="this"
-                        hx-confirm="{{ replace_confirm }}" {% if not can_find %}disabled{% endif %}>{{ replace_label }}</button>
-              {% endif %}
               <button type="button" class="btn btn-secondary" hx-post="{% url 'referrer_status' job.id card.person.id %}" hx-vals='{"status": "shown", "page": "{{ page }}"}' hx-target="#referrers" hx-swap="innerHTML">Undo</button>
             </span>
           </li>
@@ -104,7 +95,7 @@
       </ul>
     {% endif %}
 
-    {% if can_find_more %}
+    {% if can_find_more and source %}
     <form class="mt-5" hx-post="{% url 'referrers_find' job.id %}" hx-target="#referrers" hx-swap="innerHTML" hx-disabled-elt="find button"
           hx-confirm="{{ refresh_confirm }}">
       <div class="flex flex-wrap items-center gap-3">

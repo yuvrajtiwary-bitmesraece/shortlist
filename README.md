@@ -14,7 +14,7 @@ Shortlist checks your fit against a job using only what's in your own resume, wr
 1. **Your resume becomes evidence.** Upload a PDF. Your name, emails, phone numbers and links are replaced with placeholders *before* anything reaches the AI. You confirm what was extracted, and each line becomes a searchable piece of evidence. You can also import your public GitHub work.
 2. **A job becomes a fit check.** Paste a job or its link (or get it from EarlyBird). Gemini marks each requirement proven, partial or missing, citing your evidence. The score is computed in code, and deal-breakers (years of experience, seniority, location, a required degree) pause the run and ask you first.
 3. **A one-page resume, checked line by line.** The agent picks and rewords only your own lines. Every number and tool is checked against the evidence it cites, then a second model call checks each reworded line. You review every change (keep, original, edit, remove) before a Typst PDF is made, with a private share link.
-4. **People and messages.** With your own free keys: up to 5 people at the company who could refer you (People Data Labs), and work emails (Hunter). Shortlist writes the LinkedIn note, referral request and cold email from your templates. **Open in Gmail** fills in a draft. You press Send.
+4. **People and messages.** People at the company who could refer you, found in public profiles with Exa (5 free searches a day, then your own free Exa key), and their work emails from public pages, with no key. Shortlist writes the LinkedIn note, referral request and cold email from your templates. **Open in Gmail** fills in a draft. You press Send.
 5. **Tracking that learns.** **I applied** starts the clock: a one-tap "any reply?" check on day 5, follow-ups on days 7 and 14, a close on day 21. **Stats** shows your callback rate per channel (applied on the site, referral, cold email).
 
 Each step in detail: [docs/how-it-works.md](docs/how-it-works.md).
@@ -34,8 +34,8 @@ flowchart LR
   W -->|60 s presigned link| B
   W -->|public data, read-only token| GH[GitHub GraphQL]
   B -.->|compose link; the user presses Send| GM[Gmail]
-  W -->|the user's own key| PDL[People Data Labs]
-  W -->|the user's own key| H[Hunter]
+  W -->|Shortlist's key, then the user's own| X[Exa]
+  W -->|public pages, as robots.txt allows| CS[Company websites]
   B -.->|the user opens profiles| LI[LinkedIn]
   W -->|publish task ids; schedules| Q[QStash]
   Q -->|signed POST /internal/...| W
@@ -121,8 +121,7 @@ No service here is paid, and billing is never turned on. Limits checked in Decem
 | Gemini API free tier | Per-project daily and per-minute limits (shown in AI Studio), reset at midnight Pacific; Google may use free-tier data | Contact details masked before any call; a daily app budget (400 calls, 800 embeddings) with the reset time shown in IST; a fallback model on rate limits; 2 free runs per user, then their own free key |
 | Upstash QStash | 1,000 messages a day and 10 schedules, shared with EarlyBird | Shortlist's own budget of 250 a day with an admin warning; 3 schedules; only task ids are sent; every delivery verified and idempotent |
 | Aiven Kafka (EarlyBird's) | All free topics already used by EarlyBird | No new topics: one consumer group reads 3 existing ones every 15 minutes, 25 s at most |
-| People Data Labs | 100 credits a month, per user's own key | At most 5 credits per job, cost shown before spending, results cached so reloading is free |
-| Hunter | 50 credits a month, per user's own key | Only on click, cost and credits left shown first, found emails kept |
+| Exa | $10 of credit a month, resets on the 1st; no card | Shortlist's key stops at `EXA_MONTHLY_BUDGET_USD` ($9) a month for everyone; 5 people searches and 10 email lookups a day per user, then their own free Exa key; results and company lookups cached |
 | Langfuse Hobby | 50k units a month | One trace per run, masked |
 | GitHub Actions | Free for public repositories | All Docker work and evals run there |
 
@@ -180,7 +179,7 @@ Tests that touch the database are marked `integration` automatically and run in 
 
 ### Demo, Docker and security scans
 
-**Demo:** **Try the demo** on the home page signs a visitor in, without Google, as a made-up backend engineer with sample jobs, fit checks, resumes, messages and applications. It's read-only: every write gets a polite note, every page runs in a database transaction that's rolled back, and every client of an outside service (the AI service, PDL, Hunter, GitHub, Gemini, Storage, QStash, EarlyBird) refuses before sending anything. The PDF link opens a static sample. `DEMO_ENABLED=false` hides it.
+**Demo:** **Try the demo** on the home page signs a visitor in, without Google, as a made-up backend engineer with sample jobs, fit checks, resumes, messages and applications. It's read-only: every write gets a polite note, every page runs in a database transaction that's rolled back, and every client of an outside service (the AI service, Exa, GitHub, DNS, company sites, Gemini, Storage, QStash, EarlyBird) refuses before sending anything. The PDF link opens a static sample. `DEMO_ENABLED=false` hides it.
 
 **Docker (CI only; no Docker needed to develop):** `web/Dockerfile` and `ai/Dockerfile` are multi-stage `python:3.13-slim` images, installed with `uv` from the lockfiles, running as a non-root user with a health check (gunicorn for web, uvicorn for ai). [`docker.yml`](.github/workflows/docker.yml) builds both and starts [`docker-compose.yml`](docker-compose.yml) (web, ai, Postgres with pgvector, and Adobe S3Mock in place of Supabase Storage) in fake LLM mode. Then [`smoke.py`](.github/scripts/smoke.py) walks the demo, runs one fake application from a made-up profile through the review to a PDF in storage, and times each demo page.
 
@@ -212,7 +211,7 @@ LLM_MODE=real uv run python -m evals.run --suite quick   # 10 jobs; --suite full
 - **Langfuse:** one trace per run (trace id = run id), a span per graph step, every model call with its tokens, and the prompt version (git SHA + a hash of the prompt files). The SDK's mask runs before anything leaves: names, emails, phone numbers and links become placeholders and user ids a salted hash. A test sends a real graph through a real Langfuse client and checks nothing personal comes out.
 - **Sentry:** both services, release = git SHA, 10% of requests traced. sentry-sdk 3's `data_collection` keeps users, cookies, headers, bodies, query strings and local variables out; `before_send` scrubs what's left.
 - **Logs:** JSON lines with the request id (Vercel's `x-vercel-id`), also returned as `X-Request-Id`.
-- **`/status`** (staff only): Shortlist's Gemini budget and QStash messages today, EarlyBird's last poll and lag, pending alerts and dead letters, the run failure rate and p50/p95 wait, failed tasks, PDL/Hunter errors.
+- **`/status`** (staff only): Shortlist's Gemini budget and QStash messages today, EarlyBird's last poll and lag, pending alerts and dead letters, the run failure rate and p50/p95 wait, failed tasks, Exa errors.
 
 Each is off until its key is set: the runbook's section 13 has the sign-ups.
 
@@ -251,8 +250,8 @@ Full details: [docs/privacy.md](docs/privacy.md) (also on the site at `/privacy`
 
 ## Limitations
 
-- **Free-tier quotas:** when Shortlist's daily Gemini budget runs out, free runs wait until the reset (midnight Pacific); users with their own key aren't affected. PDL and Hunter credits are per user and monthly.
-- **PDL data can be stale:** people change jobs. Shortlist asks only for recently verified records with a LinkedIn profile, but check the profile before reaching out.
+- **Free-tier quotas:** when Shortlist's daily Gemini budget runs out, free runs wait until the reset (midnight Pacific); users with their own key aren't affected. Exa's free credit is monthly: once Shortlist's share is used, people search needs the user's own free Exa key until the 1st.
+- **Public profiles can be stale:** people change jobs. Shortlist shows someone only if their profile says they work at the company now, but check the profile before reaching out.
 - **No Gmail sending or reading, by design:** Open in Gmail prefills a draft; you send it. One-click sending would need Google's review of a send permission.
 - **One resume template**, in English.
 - **No automatic backups** on Supabase's free plan: backups are a manual `pg_dump` (runbook §15).

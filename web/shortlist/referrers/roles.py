@@ -1,16 +1,15 @@
-"""From a job's role category (EarlyBird's list, spec 3.5) to PDL's canonical job-title
-role and sub-roles (spec 3.9).
+"""From a job's role category (EarlyBird's list, spec 3.5) to a job-title role and
+sub-roles (spec 3.9), and the words of job titles in each.
 
-PDL's lists below are copied from its docs (December 2026):
-https://docs.peopledatalabs.com/docs/job-title-roles,
-https://docs.peopledatalabs.com/docs/title-subroles-to-roles and
-https://docs.peopledatalabs.com/docs/job-title-levels. A test checks every mapped
-value is on them.
+ROLES, SUB_ROLES and LEVELS are the names Shortlist sorts people by: a person found by
+web search gets a role and levels from the words of their title (people.py), and the
+card's headings and reason tags come from them. A test checks every mapped value is
+on these lists.
 """
 
 from dataclasses import dataclass, replace
 
-PDL_ROLES = frozenset(
+ROLES = frozenset(
     {
         "advisory", "analyst", "creative", "education", "engineering", "finance",
         "fulfillment", "health", "hospitality", "human_resources", "legal", "manufacturing",
@@ -21,7 +20,7 @@ PDL_ROLES = frozenset(
 )  # fmt: skip
 
 # Sub-roles by parent role, for the roles we map to.
-PDL_SUB_ROLES = {
+SUB_ROLES = {
     "engineering": frozenset(
         {
             "chemical", "data_engineering", "data_science", "devops", "electrical", "hardware",
@@ -34,13 +33,13 @@ PDL_SUB_ROLES = {
     "product": frozenset({"product_design", "product_management"}),
 }  # fmt: skip
 
-PDL_LEVELS = frozenset(
+LEVELS = frozenset(
     {"cxo", "director", "entry", "manager", "owner", "partner", "senior", "training",
      "unpaid", "vp"}
 )  # fmt: skip
 
 HR_ROLE = "human_resources"
-RECRUITING = "recruiting"  # "HR means PDL's HR role, preferring the recruiting sub-role"
+RECRUITING = "recruiting"  # HR, preferring recruiters
 ENGINEERING = "engineering"
 SENIOR_LEVELS = ("manager", "director", "senior", "vp")  # preferred in "same role"
 
@@ -63,7 +62,7 @@ class RoleTarget:
     titles: str = ""  # a regex for job titles in this role, for people found by web search
 
 
-# Job titles by role, for people found by web search (Exa), where there's no PDL role.
+# Job titles by role, for people found by web search (Exa).
 # Matched case-insensitively as whole words (wrapped in \b where used).
 # A plain "Engineer" ("Founding Engineer", "Principal Engineer II") counts, except
 # engineers of something else ("Technical Support Engineer", "Sales Engineer").

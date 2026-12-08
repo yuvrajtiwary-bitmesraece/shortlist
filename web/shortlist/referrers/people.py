@@ -324,7 +324,7 @@ def levels(title: str) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class College:
-    names: tuple[str, ...]  # the user's spellings: as on their resume, and PDL's
+    names: tuple[str, ...]  # the user's spellings of it
     phrases: tuple[tuple[str, ...], ...]
 
     @classmethod
@@ -339,8 +339,8 @@ class College:
 
 
 def facts(person: Person, t: q.Target, college: College) -> q.Facts:
-    """The cascade's facts for a person found by web search: the role comes from the
-    words of their title, in PDL's terms, so ranking and reasons work the same."""
+    """What ranking and reasons need about a person found by web search: the role comes
+    from the words of their title, in the role names of roles.py."""
     title = person.title
     hr = bool(HR.search(title))
     pattern = re.compile(rf"\b{t.role.titles}\b", re.I) if t.role and t.role.titles else None
@@ -358,7 +358,6 @@ def facts(person: Person, t: q.Target, college: College) -> q.Facts:
         sub_role=sub_role,
         levels=levels(title),
         start=person.start,
-        verified=None,
         alumni=bool(college.names) and college.includes(person),
         in_city=bool(location) and any(city in location for city in t.cities),
     )
@@ -372,27 +371,15 @@ class Pick:
 
 
 def _order(person: Person, f: q.Facts, bucket: str) -> tuple[Any, ...]:
-    return ranking.sort_key(bucket, f.start, f.verified, f.sub_role, f.levels)
+    return ranking.sort_key(bucket, f.start, f.sub_role, f.levels)
 
 
-def choose(
-    found: Sequence[tuple[Person, q.Facts]],
-    t: q.Target,
-    *,
-    slots: int | None,
-    alumni_taken: int = 0,
-) -> list[Pick]:
-    """The best `slots` people (everyone, if None), in the cascade's order: alumni,
-    long-serving people in the same role, the same role, HR in the job's city, then the
-    rest by time at the company. With a few slots, alumni take at most 3."""
-    room = len(found) if slots is None else max(0, q.ALUMNI_CAP - alumni_taken)
-    alumni = sorted((x for x in found if x[1].alumni), key=lambda x: _order(x[0], x[1], q.ALUMNI))
-    chosen = alumni[:room]
-    taken = {x[0].id for x in chosen}
-    pool = [Pick(p, f, q.ALUMNI) for p, f in chosen]
-    pool += [Pick(p, f, q.classify(f, t, alumni_room=False)) for p, f in found if p.id not in taken]
+def choose(found: Sequence[tuple[Person, q.Facts]], t: q.Target) -> list[Pick]:
+    """Everyone found, in order: alumni, long-serving people in the same role, the same
+    role, HR in the job's city, then the rest by time at the company."""
+    pool = [Pick(p, f, q.ALUMNI if f.alumni else q.classify(f, t)) for p, f in found]
     pool.sort(key=lambda pick: _order(pick.person, pick.facts, pick.bucket))
-    return pool if slots is None else pool[:slots]
+    return pool
 
 
 def worked_together(person: Person, my_companies: Sequence[str]) -> str:

@@ -27,7 +27,7 @@ from .test_resumes import _resume
 pytestmark = pytest.mark.django_db
 
 BUCKET = "https://projectref.storage.supabase.co/storage/v1/s3/pdfs"
-PDL_KEY = "pdl-test-key-not-real-1234abcd"
+EXA_KEY = "exa-test-key-not-real-1234abcd"
 
 
 @pytest.fixture
@@ -63,7 +63,7 @@ def everything(user: User) -> ResumeVersion:
     profile.full_name = "Asha Verma"
     profile.phone = "+91 98765 43210"
     profile.save()
-    keys.save(user, "pdl", PDL_KEY, credits_left=None, now=timezone.now())
+    keys.save(user, "exa", EXA_KEY, now=timezone.now())
     _, _, version = _resume(user, run_status=Run.Status.COMPLETED, status="approved")
     version.share_token = secrets.token_urlsafe(16)  # 22 characters, unique per user
     version.save(update_fields=["share_token"])
@@ -126,14 +126,14 @@ def test_the_export_has_everything_and_no_secrets(
     assert version.share_token and version.share_token not in body
     assert data["keys"] == [
         {
-            "provider": "pdl",
+            "provider": "exa",
             "last4": "abcd",
             "status": "ok",
             "created_at": data["keys"][0]["created_at"],
         }
     ]
     credential = ApiCredential.objects.get(user=user)
-    assert credential.ciphertext not in body and PDL_KEY not in body
+    assert credential.ciphertext not in body and EXA_KEY not in body
     # Only this user's rows.
     assert str(other.pk) not in body and other.email not in body
     assert SecurityEvent.objects.filter(user=user, type="export").count() == 1

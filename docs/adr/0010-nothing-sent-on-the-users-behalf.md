@@ -9,7 +9,7 @@ Shortlist writes connection notes, referral requests, cold emails and follow-ups
 ## Decision
 
 - **Email:** "Open in Gmail" opens a compose window with the address, subject and body filled in. The user presses Send. Shortlist never asks for Gmail permissions and never reads mail.
-- **LinkedIn:** Shortlist shows the person's public profile link and the message; the user opens LinkedIn and sends it. No scraping and no automation. People come from People Data Labs on the user's own key, which returns public LinkedIn URLs.
+- **LinkedIn:** Shortlist shows the person's public profile link and the message; the user opens LinkedIn and sends it. No scraping and no automation. People come from People Data Labs on the user's own key, which returns public LinkedIn URLs. *(Update 2026-12-08: they now come from Exa's search of public profiles; PDL is gone.)*
 - **Applications:** no auto-apply. The user marks what they did ("I applied", "Request sent", "I sent it"), and the tracker plans follow-ups from that.
 
 ## Consequences

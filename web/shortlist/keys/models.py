@@ -1,4 +1,4 @@
-"""Users' own API keys, provider credit counts and the security log (spec 3.3, 3.12).
+"""Users' own API keys and the security log (spec 3.3, 3.12).
 
 A key is stored only encrypted (MultiFernet over FIELD_ENCRYPTION_KEYS), with its last
 4 characters for display. It's decrypted only to call that provider. It's never
@@ -14,8 +14,6 @@ from shortlist.common.ids import uuid7
 class ApiCredential(models.Model):
     class Provider(models.TextChoices):
         GEMINI = "gemini", "Gemini"
-        PDL = "pdl", "People Data Labs"
-        HUNTER = "hunter", "Hunter"  # no longer offered (delta 2026-12-08)
         # Used once the user's free daily share of Shortlist's key runs out (delta 2026-12-08)
         EXA = "exa", "Exa"
 
@@ -34,8 +32,8 @@ class ApiCredential(models.Model):
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.OK)
     validated_at = models.DateTimeField(null=True, blank=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
-    # What the provider last reported as left (PDL's x-totallimit-remaining header), and
-    # when. Null when it hasn't reported any; then we count our own use instead.
+    # 0, and when, once the provider said the key's credit is used up: it's tried again
+    # when the credit comes back (keys/own.py). Null otherwise.
     credits_left = models.IntegerField(null=True, blank=True)
     credits_checked_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -50,27 +48,6 @@ class ApiCredential(models.Model):
 
     def __str__(self) -> str:
         return f"{self.provider} key …{self.last4}"
-
-
-class ProviderUsage(models.Model):
-    """Credits we spent on a provider for one user in one month (period `YYYY-MM`)."""
-
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
-    provider = models.CharField(max_length=20, choices=ApiCredential.Provider.choices)
-    period = models.CharField(max_length=7)
-    unit = models.CharField(max_length=20)
-    count = models.PositiveIntegerField(default=0)
-
-    class Meta:
-        db_table = "provider_usage"
-        constraints = [
-            models.UniqueConstraint(
-                fields=["user", "provider", "period", "unit"], name="provider_usage_unique"
-            )
-        ]
-
-    def __str__(self) -> str:
-        return f"{self.provider} {self.period} {self.unit}={self.count}"
 
 
 class SecurityEvent(models.Model):

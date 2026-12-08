@@ -8,7 +8,7 @@ sample account. No Google sign-in, no keys, no API calls.
 - `DemoMiddleware` (middleware.py) refuses every write for this account and runs each of
   its requests in a transaction that is rolled back, so even a page that marks
   notifications read changes nothing. While a demo request runs, `guard()` makes every
-  client of an outside service (the AI service, PDL, Exa, GitHub, DNS, Gemini, Storage,
+  client of an outside service (the AI service, Exa, GitHub, DNS, Gemini, Storage,
   QStash, EarlyBird, job links and company sites) refuse before it sends anything.
 """
 

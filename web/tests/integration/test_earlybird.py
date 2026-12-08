@@ -474,7 +474,7 @@ def test_without_a_link_or_with_earlybird_off_nothing_is_sent(user: User) -> Non
 
 def ready_for_auto_prepare(user: User, min_score: int = 70) -> None:
     linked(user)
-    keys.save(user, "gemini", GEMINI_KEY, credits_left=None, now=timezone.now())
+    keys.save(user, "gemini", GEMINI_KEY, now=timezone.now())
     evidence(user, "Built a Django REST API used by 2,000 people")
     profile = get_profile(user)
     profile.auto_prepare, profile.auto_prepare_min_score = True, min_score

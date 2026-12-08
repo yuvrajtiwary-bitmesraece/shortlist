@@ -37,7 +37,7 @@ from shortlist.tracker import followups
 from shortlist.tracker.models import Application
 
 from .test_jobs import AI
-from .test_referrers import FULL, MEERA, ROHAN, FakePDL, find, job_for, with_key
+from .test_referrers import found, job_for
 from .test_referrers_exa import stored
 
 pytestmark = pytest.mark.django_db
@@ -97,13 +97,11 @@ def signed_in(client: Client, user: User) -> Client:
 
 
 def people(client: Client, user: User) -> tuple[Job, ReferrerCandidate, ReferrerCandidate]:
-    """A job with referrers found through PDL, whose domain PDL gave (northwind.example)."""
+    """A job with referrers already found, whose company domain is known
+    (northwind.example)."""
     job = job_for(user)
-    with_key(user)
-    find(client, job, FakePDL(FULL))
+    meera, rohan = found(user, job)
     job.refresh_from_db()
-    meera = ReferrerCandidate.objects.get(user=user, provider_person_id=MEERA["id"])
-    rohan = ReferrerCandidate.objects.get(user=user, provider_person_id=ROHAN["id"])
     return job, meera, rohan
 
 
@@ -120,7 +118,7 @@ def for_hr(client: Client, job: Job) -> str:
 
 
 def hr_job(user: User) -> Job:
-    """A job without PDL's domain, whose post names an address at the company."""
+    """A job without a known domain, whose post names an address at the company."""
     job = job_for(user)
     Job.objects.filter(pk=job.pk).update(
         description=f"{job.description}\n\nQuestions? Write to jobs@{DOMAIN}."
@@ -253,7 +251,6 @@ def test_only_the_20_on_the_card_get_an_address(
     signed_in: Client, user: User, lookup: FakeLookup
 ) -> None:
     job = domain_job(user)
-    with_key(user)  # a real card, not the samples
     people = stored(user, job, {"same": 15, "hr": 5, "lead": 5})  # 25 found, 20 shown
     page = for_people(signed_in, job)
     given = EmailContact.objects.filter(user=user, job=job, candidate__isnull=False)
@@ -647,10 +644,58 @@ def test_addresses_from_the_github_days_are_redone(user: User) -> None:
     assert [d.meta["email_contact_id"] for d in drafts] == [str(sent.id)]
 
 
-def test_hunters_pages_are_gone(signed_in: Client, user: User) -> None:
+def test_hunters_addresses_become_the_closest_kind_shortlist_has(user: User) -> None:
+    """Migration 0009 run for real: back to 0008, where Hunter's sources and its
+    "doesn't exist" check still exist, then forward again."""
+    from django.db import connection
+    from django.db.migrations.executor import MigrationExecutor
+
+    before = [("emails", "0008_test_sends")]
+    job = domain_job(user)
+    executor = MigrationExecutor(connection)
+    executor.migrate(before)
+    old = executor.loader.project_state([*before, ("outreach", "0001_initial")]).apps
+    contacts = old.get_model("emails", "EmailContact").objects
+    drafts = old.get_model("outreach", "OutreachDraft").objects
+
+    def contact(name: str, source: str, verification: str = "unknown", **fields: Any) -> Any:
+        return contacts.create(
+            user_id=user.pk, job_id=job.pk, email=f"{name}@{DOMAIN}", source=source,
+            verification=verification, **fields,
+        )  # fmt: skip
+
+    contact("meera", "hunter_finder", "valid")
+    contact("careers", "hunter_domain", "risky")
+    dead = contact("nobody", "hunter_finder", "invalid")
+    sent = contact("rohan.das", "hunter_finder", "invalid", sent_at=timezone.now())
+    contact("asha", "public")
+    for c in (dead, sent):
+        drafts.create(
+            user_id=user.pk, job_id=job.pk, kind="cold_email", subject="s", body="Hi",
+            meta={"email_contact_id": str(c.id)},
+        )  # fmt: skip
+    with connection.cursor() as cursor:
+        # Postgres won't alter a table with foreign key checks still waiting on new rows.
+        cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+    executor.loader.build_graph()
+    executor.migrate([("emails", "0009_remove_hunter")])
+
+    assert dict(EmailContact.objects.values_list("email", "source")) == {
+        f"meera@{DOMAIN}": "likely",
+        f"careers@{DOMAIN}": "inbox",
+        f"rohan.das@{DOMAIN}": "likely",  # Hunter said it doesn't exist, but it was sent
+        f"asha@{DOMAIN}": "public",
+    }
+    left = OutreachDraft.objects.filter(kind="cold_email")
+    assert [d.meta["email_contact_id"] for d in left] == [str(sent.id)]
+
+
+def test_hunters_and_pdls_pages_are_gone(signed_in: Client, user: User) -> None:
     job, meera, _ = people(signed_in, user)
     assert signed_in.post(f"/jobs/{job.id}/referrers/{meera.id}/email").status_code == 404
+    assert signed_in.post(f"/jobs/{job.id}/referrers/{meera.id}/replace").status_code == 404
     assert signed_in.get("/keys/hunter").status_code == 404
+    assert signed_in.get("/keys/pdl").status_code == 404
 
 
 def test_email_actions_need_sign_in_and_post(client: Client, user: User) -> None:
@@ -696,7 +741,7 @@ def test_after_todays_free_lookups_your_own_exa_key_keeps_going(
     page = for_hr(signed_in, job)
     assert escape(services.DAILY) in page and not lookup.calls
     assert "add your free Exa key</a> to keep going" in page
-    keys.save(user, "exa", OWN_KEY, credits_left=None, now=timezone.now())
+    keys.save(user, "exa", OWN_KEY, now=timezone.now())
     page = for_hr(signed_in, job)
     assert lookup.calls == [(DOMAIN, "Northwind Labs", OWN_KEY)]
     assert "This search used your own Exa key." in page
@@ -716,7 +761,7 @@ def test_a_person_search_on_your_own_exa_key(
         ratelimit, "EMAIL_PEOPLE", ratelimit.Limit("email_person", 0, timedelta(days=1))
     )
     job, meera, _ = looked(signed_in, user, lookup)
-    keys.save(user, "exa", OWN_KEY, credits_left=None, now=timezone.now())
+    keys.save(user, "exa", OWN_KEY, now=timezone.now())
     card = signed_in.get(f"/jobs/{job.id}/referrers").content.decode()
     assert "so it uses your Exa key" in card
     assert "disabled>Search the web for Meera" not in card

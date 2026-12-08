@@ -227,7 +227,7 @@ def _found(*items: dict[str, Any]) -> list[tuple[people.Person, q.Facts]]:
     return out
 
 
-def test_alumni_first_at_most_three_then_same_role_then_hr_then_the_rest() -> None:
+def test_alumni_first_then_long_in_the_role_then_the_role_then_hr_then_the_rest() -> None:
     alumni = [
         result(f"Alum {n}", "Analyst", ident=f"a{n}", schools=("BIT Mesra",))
         for n in ("Ana", "Bea", "Cy", "Dev")
@@ -239,17 +239,15 @@ def test_alumni_first_at_most_three_then_same_role_then_hr_then_the_rest() -> No
         result("Ola Oldtimer", "Senior Software Engineer", ident="o", start="2019-01"),
         *alumni,
     )
-    picks = people.choose(found, TARGET, slots=5)
+    picks = people.choose(found, TARGET)
     assert [p.bucket for p in picks] == [
-        q.ALUMNI, q.ALUMNI, q.ALUMNI, q.TENURE_SAME_ROLE, q.SAME_ROLE,
+        q.ALUMNI, q.ALUMNI, q.ALUMNI, q.ALUMNI, q.TENURE_SAME_ROLE, q.SAME_ROLE, q.HR_CITY,
+        q.LONGEST,
     ]  # fmt: skip
-    assert [p.person.id for p in picks][3:] == ["o", "e"]
-    later = people.choose(found, TARGET, slots=9, alumni_taken=3)
-    assert q.ALUMNI not in [p.bucket for p in later]
-    assert [p.bucket for p in later][:3] == [q.TENURE_SAME_ROLE, q.SAME_ROLE, q.HR_CITY]
+    assert [p.person.id for p in picks][4:] == ["o", "e", "r", "s"]
 
 
-def test_with_no_slot_limit_everyone_is_kept_and_every_alum_comes_first() -> None:
+def test_everyone_found_is_kept_and_every_alum_comes_first() -> None:
     found = _found(
         result("Sam Sales", "Sales Executive", ident="s", start="2015-01"),
         result("Rita Recruiter", "Technical Recruiter", ident="r"),
@@ -259,7 +257,7 @@ def test_with_no_slot_limit_everyone_is_kept_and_every_alum_comes_first() -> Non
         ),
         result("Eve Engineer", "Software Engineer", ident="e", start="2025-06"),
     )
-    picks = people.choose(found, TARGET, slots=None)
+    picks = people.choose(found, TARGET)
     assert len(picks) == len(found) == 8
     assert [p.bucket for p in picks] == [
         q.ALUMNI, q.ALUMNI, q.ALUMNI, q.ALUMNI, q.ALUMNI, q.SAME_ROLE, q.HR_CITY, q.LONGEST,
