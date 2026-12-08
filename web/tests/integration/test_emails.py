@@ -260,13 +260,13 @@ def test_only_the_20_on_the_card_get_an_address(
     assert given.count() == 20
     assert "so 20 more people have a likely address" in page
     # Someone leaves: the next one moves up, and a press gives them theirs from the cache.
-    shown = {c.candidate_id for c in given}
+    shown = set(given.values_list("candidate_id", flat=True))  # leaves `given` unevaluated
     gone = next(p for p in people if p.id in shown)
     ReferrerCandidate.objects.filter(pk=gone.pk).update(status=ReferrerCandidate.Status.LEFT)
     assert "Find their work emails" in signed_in.get(f"/jobs/{job.id}/referrers").content.decode()
     again = for_people(signed_in, job)
-    said = re.findall(r'class="(?:toast|alert-error)[^"]*"[^>]*>([^<]*)<', again)
-    assert given.count() == 21 and len(lookup.calls) == 1, said
+    assert "so 1 more person has a likely address" in again
+    assert given.count() == 21 and len(lookup.calls) == 1
 
 
 def test_a_domain_that_takes_no_email_gets_no_guesses(
