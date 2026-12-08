@@ -424,6 +424,7 @@ def _look(
         defaults={
             "company_key": "".join(company_key(company))[:200],
             "mx": found.mx,
+            "provider": found.provider[:20],
             "seen": [asdict(s) for s in found.seen],
             "counts": found.counts,
             "checked_at": now,

@@ -896,3 +896,13 @@ def test_nobody_marks_or_guesses_for_another_user(
     assert escape(services.NOT_ON_CARD) in page
     assert not MailForm.objects.exists()
     assert not EmailContact.objects.filter(user=other).exists()
+
+
+def test_the_card_says_who_runs_the_mail(signed_in: Client, user: User, lookup: FakeLookup) -> None:
+    lookup.found = replace(ONE_ADDRESS, provider=finder.GOOGLE)
+    job, meera, _ = people(signed_in, user)
+    page = for_people(signed_in, job)
+    assert CompanyMail.objects.get(domain=DOMAIN).provider == finder.GOOGLE
+    assert f"{DOMAIN}'s mail runs on Google Workspace" in page
+    page = guess_for(signed_in, job, meera)
+    assert "runs on Google Workspace, which sends back a bounce" in page
