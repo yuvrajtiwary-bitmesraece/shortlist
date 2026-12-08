@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 
 from django.db import migrations
 
-GITHUB_DROPPED = datetime(2026, 12, 8, 7, 15, tzinfo=UTC)  # after PR #35 was live
+GITHUB_DROPPED = datetime(2026, 12, 8, 7, 10, tzinfo=UTC)  # PR #35 was live by then
 
 
 def forget(apps, schema_editor):
