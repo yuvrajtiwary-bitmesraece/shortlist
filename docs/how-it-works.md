@@ -33,12 +33,11 @@ After the gate, the agent goes on: `draft_resume → verify_claims → critic`, 
 
 ## How a job finds people who could refer you
 
-With the user's own People Data Labs key (encrypted with Fernet, shown only by its last 4 characters, tested for free by PDL's company cleaner), web looks the company's website up once and runs a cascade of Person Search queries: alumni of the user's college (up to 3), 3+ years in the same role, the same role, HR in the job's city, then longest at the company. Every query requires a LinkedIn URL and a recent verification, and excludes everyone shown before.
-- Each step asks for exactly the empty slots (PDL charges per person returned), so a search never costs more than 5 credits; the card shows the count before any are spent, and reloading is free.
-- Results are ranked in code (PDL has no sort), each with reason tags taken from the record, and only the fields the card shows are stored. No emails or phones are ever requested.
+Shortlist's own Exa key searches public profiles: 5 searches a day per user, within a monthly Exa budget for everyone (`EXA_MONTHLY_BUDGET_USD`), then the user's own free Exa key. One search runs up to 5 Exa queries at once (alumni of the user's college, the same role, founders and managers, recruiters in the job's city, anyone there in that city) and keeps only people whose profile says they work at the company now.
+- Results are ranked in code, each with reason tags taken from the profile, and only the fields the card shows are stored. The card shows the best 20; the rest wait in reserve for when someone is marked as having left.
 - Each person gets a connection note and referral request with their first name, written by the AI service from the user's templates; the user opens LinkedIn and sends them themselves.
-- Without a PDL key, Shortlist's own Exa key searches public profiles: 5 searches a day per user, within a monthly Exa budget for everyone (`EXA_MONTHLY_BUDGET_USD`).
-- Without either, the card shows labelled sample people. Free LinkedIn search links (alumni, the role, recruiters) are always there.
+- When no search can run (the free searches are used and the user has no Exa key of their own) and nobody was found yet, the card shows labelled sample people. People already found stay either way. Free LinkedIn search links (people from the user's college, the role, recruiters) are always there.
+- People Data Labs (each user's own key) was used until 2026-12-08. It refuses personal and college email addresses at sign-up, so students couldn't get a key; it was removed, with the keys saved for it.
 
 ## When the free share runs out: the user's own key
 
@@ -50,7 +49,7 @@ Shortlist's keys pay first (`web/shortlist/keys/own.py`). Once the user's free s
 ## How a person's email is found
 
 No key is needed (`web/shortlist/emails/finder.py`). **Find their work emails** (referrers card) and **Find HR emails** (Email HR card) run one lookup for the company:
-- **Domain:** PDL's match, else an address or link in the job post, else the post's own site, else an earlier lookup for the same company name, else one Exa company search.
+- **Domain:** the one saved on the job by an earlier lookup, else an address or link in the job post, else the post's own site, else an earlier lookup for the same company name, else one Exa company search.
 - **Sources, at once:** the company's own site, one Exa web search, and an MX check through Google's public DNS. The MX hosts also say who runs the company's mail (Google Workspace, Microsoft 365 or Zoho Mail), which the card mentions next to a guess.
   - **The site:** the usual pages (contact, careers, about, team, `security.txt`) plus up to 30 that its home page and sitemap link to and that are likely to name people (team, leadership, press, contact, blog authors), only as its `robots.txt` allows. Cloudflare-hidden addresses are decoded.
   - **The web:** one Exa "lite" search for pages that quote `@domain` (20 results with their text, about $0.034), GitHub's and LinkedIn's pages left out.

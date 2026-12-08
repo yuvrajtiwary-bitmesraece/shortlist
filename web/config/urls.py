@@ -45,11 +45,6 @@ urlpatterns = [
         name="referrer_status",
     ),
     path(
-        "jobs/<uuid:job_id>/referrers/<uuid:candidate_id>/replace",
-        referrers.replace,
-        name="referrer_replace",
-    ),
-    path(
         "jobs/<uuid:job_id>/referrers/emails",
         emails.find_for_people,
         name="referrers_emails",

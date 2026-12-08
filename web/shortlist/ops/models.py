@@ -2,8 +2,8 @@ from django.db import models
 
 
 class ProviderErrorDay(models.Model):
-    """Failed PDL and Exa calls (Hunter's too, before 2026-12-08) per UTC day and kind,
-    for /status (spec 3.18). Counts only: no user, no request, no key."""
+    """Failed Exa calls on Shortlist's key, per UTC day and kind, for /status (spec 3.18).
+    Counts only: no user, no request, no key."""
 
     day = models.DateField()
     provider = models.CharField(max_length=20)

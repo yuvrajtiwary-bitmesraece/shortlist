@@ -102,11 +102,11 @@ async def _insert_user(db: Database, years: float = 1, staff: bool = False) -> u
     await _execute(
         db,
         """INSERT INTO profiles (user_id, full_name, contact_email, phone_enc, city, links,
-               college_name, college_canonical, college_linkedin_url, degree, field, grad_year,
+               college_name, degree, field, grad_year,
                years_experience, skills, github_username, brief_line, linkedin_premium,
                templates, followup_days, auto_prepare, auto_prepare_min_score, trial_runs_left,
                onboarding_state, is_demo, created_at, updated_at)
-           VALUES (%s, '', '', '', 'Bengaluru', '{}', '', '', '', 'B.Tech', '', NULL, %s,
+           VALUES (%s, '', '', '', 'Bengaluru', '{}', '', 'B.Tech', '', NULL, %s,
                '{}', '', '', false, '{}', '{}', false, 70, 2, 'done', false, now(), now())""",
         user_id,
         years,
@@ -135,9 +135,8 @@ async def _insert_job(db: Database, owner: uuid.UUID) -> uuid.UUID:
     await _execute(
         db,
         """INSERT INTO jobs (id, source, owner_id, title, company, company_domain,
-               company_linkedin_url, location_raw, url, description, description_sha256,
-               parsed_model, created_at)
-           VALUES (%s, 'paste', %s, '', '', '', '', '', '', %s, %s, '', now())""",
+               location_raw, url, description, description_sha256, parsed_model, created_at)
+           VALUES (%s, 'paste', %s, '', '', '', '', '', %s, %s, '', now())""",
         job_id,
         owner,
         "Backend Engineer at Northwind Labs. Must have Django and PostgreSQL.",

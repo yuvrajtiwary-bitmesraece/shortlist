@@ -162,13 +162,8 @@ def taken_by(user: User, job: Job) -> set[str]:
 
 
 def hr(user: User, job: Job) -> list[EmailContact]:
-    """The Email HR card's addresses: hiring inboxes first, then general ones (and any
-    HR people Hunter found, before Shortlist stopped using it)."""
-    rows = EmailContact.objects.filter(
-        user=user,
-        job=job,
-        source__in=(EmailContact.Source.INBOX, EmailContact.Source.DOMAIN),
-    )
+    """The Email HR card's addresses: hiring inboxes first, then general ones."""
+    rows = EmailContact.objects.filter(user=user, job=job, source=EmailContact.Source.INBOX)
 
     def order(c: EmailContact) -> tuple[Any, ...]:
         return (finder.kind(c.email) == finder.GENERAL, -(c.confidence or 0), c.created_at)

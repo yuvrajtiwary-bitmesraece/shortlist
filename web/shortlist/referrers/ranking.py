@@ -1,7 +1,8 @@
-"""Order and reason tags for the people found (spec 3.9), and safe display of PDL fields.
+"""Order and reason tags for the people found (spec 3.9), and safe display of their
+records.
 
-Every tag comes from a field of the person's PDL record, never from a guess. PDL data
-is outside input: names and titles are shown as text, and a LinkedIn link is kept only
+Every tag comes from what the person's record says, never from a guess. Records are
+outside input: names and titles are shown as text, and a LinkedIn link is kept only
 if it really is a linkedin.com/in/ profile.
 """
 
@@ -18,10 +19,10 @@ BUCKET_ORDER = {bucket: n for n, bucket in enumerate(q.BUCKETS)}
 
 # The card's headings, in order (delta 2026-12-08).
 ALUMNI_GROUP, SAME_ROLE_GROUP, HR_GROUP, LEADERS_GROUP, OTHERS_GROUP = range(5)
-HR_ROLES = frozenset({roles.HR_ROLE, *roles.PDL_SUB_ROLES[roles.HR_ROLE]})
+HR_ROLES = frozenset({roles.HR_ROLE, *roles.SUB_ROLES[roles.HR_ROLE]})
 LEADER_LEVELS = frozenset({"cxo", "owner", "partner", "vp", "director", "manager"})
 
-# Upper-cased in job titles when PDL sends them lower-case.
+# Upper-cased in job titles that come all in lower case.
 ACRONYMS = frozenset(
     {"ai", "api", "cto", "ceo", "cfo", "coo", "hr", "hrbp", "ii", "iii", "iv", "it", "ml",
      "qa", "sde", "sdet", "sre", "ui", "ux", "vp"}
@@ -30,7 +31,7 @@ _PROFILE = re.compile(r"^/in/[A-Za-z0-9\-_%.]+/?$")
 
 
 def words_title(text: str) -> str:
-    """Title case for lower-case PDL text: "senior sde ii" becomes "Senior SDE II".
+    """Title case for lower-case text: "senior sde ii" becomes "Senior SDE II".
     Text that already has capitals is kept as it is."""
     text = " ".join(str(text or "").split())
     if text != text.lower():
@@ -47,7 +48,7 @@ def first_name(full_name: str) -> str:
 
 
 def linkedin_profile(url: object) -> str:
-    """PDL's "linkedin.com/in/asha-verma" → "https://www.linkedin.com/in/asha-verma",
+    """A "linkedin.com/in/asha-verma" link → "https://www.linkedin.com/in/asha-verma",
     or "" when it isn't a LinkedIn profile URL."""
     text = str(url or "").strip()
     if not text:
@@ -112,10 +113,11 @@ def reasons(
     return tags
 
 
-def sort_key(bucket: str, start: date | None, verified: date | None, sub_role: str = "",
-             levels: tuple[str, ...] = ()) -> tuple[Any, ...]:  # fmt: skip
-    """Group order first; inside a group, longest at the company first, then most
-    recently verified. Within "same role", senior levels first; within HR, recruiters."""
+def sort_key(
+    bucket: str, start: date | None, sub_role: str = "", levels: tuple[str, ...] = ()
+) -> tuple[Any, ...]:
+    """Group order first; inside a group, longest at the company first. Within "same
+    role", senior levels first; within HR, recruiters."""
     preferred = 0
     if bucket == q.SAME_ROLE and not set(levels) & set(roles.SENIOR_LEVELS):
         preferred = 1
@@ -125,5 +127,4 @@ def sort_key(bucket: str, start: date | None, verified: date | None, sub_role: s
         BUCKET_ORDER.get(bucket, len(BUCKET_ORDER)),
         preferred,
         start or date.max,
-        -(verified.toordinal() if verified else 0),
     )

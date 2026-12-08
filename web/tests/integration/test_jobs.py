@@ -336,7 +336,7 @@ def test_your_own_gemini_key_lifts_the_daily_parse_limit(signed_in: Client, user
     fresh = add(user).job
     for _ in range(ratelimit.JOB_PARSES.max_hits):
         ratelimit.hit(user, ratelimit.JOB_PARSES)
-    keys.save(user, "gemini", "gemini-own-key-not-real-1234", credits_left=None, now=timezone.now())
+    keys.save(user, "gemini", "gemini-own-key-not-real-1234", now=timezone.now())
     reply = {"parsed": PARSED, "parsed_model": "fake", "cached": False, "knockouts": []}
     with respx.mock:
         route = respx.post(f"{AI}/v1/jobs/parse").respond(json=reply)

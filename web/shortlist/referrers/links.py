@@ -6,12 +6,11 @@ fetches LinkedIn.
 
 import re
 from dataclasses import dataclass
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 
 from .roles import RoleTarget
 
 SEARCH_URL = "https://www.linkedin.com/search/results/people/"
-_SCHOOL_PATH = re.compile(r"^/school/[A-Za-z0-9\-_%.]+/?$")
 _WORK_MODES = re.compile(r"\b(remote|hybrid|on-?site|wfh|work from home|anywhere)\b", re.I)
 
 
@@ -25,18 +24,6 @@ def people_search(keywords: str) -> str:
     return f"{SEARCH_URL}?{urlencode({'keywords': ' '.join(keywords.split())})}"
 
 
-def school_people(school_linkedin_url: str, company: str) -> str:
-    """The school's LinkedIn alumni page, searched for the company (from PDL's
-    "linkedin.com/school/ucla"), or "" if it isn't a LinkedIn school page."""
-    text = (school_linkedin_url or "").strip()
-    parts = urlsplit(text if "//" in text else f"https://{text}")
-    host = (parts.hostname or "").lower()
-    if host not in ("linkedin.com", "www.linkedin.com") or not _SCHOOL_PATH.match(parts.path):
-        return ""
-    path = parts.path.rstrip("/")
-    return f"https://www.linkedin.com{path}/people/?{urlencode({'keywords': company})}"
-
-
 def city_of(location: str) -> str:
     """The first city in a job's location: "Bengaluru, Karnataka (Hybrid)" → "Bengaluru".
     "" for remote jobs or no location."""
@@ -48,15 +35,13 @@ def city_of(location: str) -> str:
     return first
 
 
-def free_links(
-    *, company: str, role: RoleTarget | None, city: str, school_linkedin_url: str
-) -> list[Link]:
+def free_links(*, company: str, role: RoleTarget | None, city: str, college: str) -> list[Link]:
     if not company:
         return []
     links = []
-    alumni = school_people(school_linkedin_url, company)
-    if alumni:
-        links.append(Link(f"Your college alumni at {company}", alumni))
+    if college:
+        alumni = people_search(f"{company} {college}")
+        links.append(Link(f"People from {college} at {company}", alumni))
     if role is not None:
         links.append(Link(f"{company} {role.people}", people_search(f"{company} {role.words}")))
     else:

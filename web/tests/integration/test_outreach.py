@@ -340,7 +340,7 @@ def test_your_own_gemini_key_lifts_the_daily_answers_limit(signed_in: Client, us
     user_job, _, _ = _approved(user)
     for _ in range(ratelimit.APPLICATION_ANSWERS.max_hits):
         ratelimit.hit(user, ratelimit.APPLICATION_ANSWERS)
-    keys.save(user, "gemini", "gemini-own-key-not-real-1234", credits_left=None, now=timezone.now())
+    keys.save(user, "gemini", "gemini-own-key-not-real-1234", now=timezone.now())
     with respx.mock(assert_all_called=False) as mock:
         route = mock.post(f"{AI}/v1/answers").respond(json=REPLY)
         response = signed_in.post(

@@ -75,9 +75,9 @@ def test_the_numbers(staff: Client, settings: Any) -> None:
         status=TaskRecord.Status.FAILED,
         finished_at=now,
     )
-    provider_errors.record("hunter", "busy")
-    provider_errors.record("hunter", "busy")
-    provider_errors.record("pdl", "out_of_credits")
+    provider_errors.record("exa", "busy")
+    provider_errors.record("exa", "busy")
+    provider_errors.record("exa", "out_of_credits")
 
     meters = {m.label: m for m in status.usage(now)}
     assert meters["Gemini generation (Shortlist's key)"].used == 330
@@ -98,10 +98,10 @@ def test_the_numbers(staff: Client, settings: Any) -> None:
     assert kafka.pending_alerts == 1 and kafka.dead_letters == 1 and kafka.dead_letters_24h == 1
 
     assert status.tasks(now)["failed_24h"] == 1
-    assert ProviderErrorDay.objects.get(provider="hunter", kind="busy").count == 2
+    assert ProviderErrorDay.objects.get(provider="exa", kind="busy").count == 2
     assert status.provider_errors(now) == [
-        {"provider": "Hunter", "kind": "busy", "n": 2},
-        {"provider": "PDL", "kind": "out of credits", "n": 1},
+        {"provider": "Exa", "kind": "busy", "n": 2},
+        {"provider": "Exa", "kind": "out of credits", "n": 1},
     ]
 
     response = staff.get("/status")
@@ -120,3 +120,14 @@ def test_a_silent_consumer_is_flagged(settings: Any) -> None:
     assert not status.kafka(now).stale  # off: nothing to flag
     settings.EARLYBIRD_ENABLED = True
     assert status.kafka(now).stale
+
+
+def test_old_error_counts_for_pdl_and_hunter_are_forgotten() -> None:
+    from importlib import import_module
+
+    from django.apps import apps
+
+    for provider in ("exa", "pdl", "hunter"):
+        provider_errors.record(provider, "busy")
+    import_module("shortlist.ops.migrations.0002_forget_pdl_hunter_errors").forget(apps, None)
+    assert list(ProviderErrorDay.objects.values_list("provider", flat=True)) == ["exa"]

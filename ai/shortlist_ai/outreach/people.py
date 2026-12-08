@@ -1,5 +1,5 @@
 """Messages for named people (spec 3.8, 3.9, 3.10): a connection note and referral
-request for a referrer, and a cold email for someone whose address Hunter found.
+request for a referrer, and a cold email for someone whose work address was found.
 
 The same templates and shortening rules as the job's own messages, with the person's
 first name instead of "there". No model: templates are filled in code, and the cold

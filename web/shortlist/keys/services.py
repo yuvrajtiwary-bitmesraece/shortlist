@@ -1,26 +1,23 @@
-"""Saving, reading and removing users' API keys, and counting what they spend.
+"""Saving, reading and removing users' API keys.
 
 Only `reveal()` ever decrypts a key, and only to call that provider. Nothing here logs
 a key or puts one in an exception message.
 """
 
 import re
-from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
-from django.db import connection, transaction
+from django.db import transaction
 
 from shortlist.common import crypto
 
-from .models import ApiCredential, ProviderUsage, SecurityEvent
+from .models import ApiCredential, SecurityEvent
 
 # Sanity bounds only: no provider's exact key length is assumed (spec 3.12).
 MIN_KEY_CHARS = 8
 MAX_KEY_CHARS = 256
 _VISIBLE_ASCII = re.compile(r"^[\x21-\x7e]+$")
-
-CREDITS = "credits"
 
 
 class KeyFormatError(ValueError):
@@ -57,9 +54,7 @@ def reveal(credential: ApiCredential) -> str:
     return crypto.decrypt(credential.ciphertext)
 
 
-def save(
-    user: Any, provider: str, key: str, *, credits_left: int | None, now: datetime
-) -> ApiCredential:
+def save(user: Any, provider: str, key: str, *, now: datetime) -> ApiCredential:
     """Store the user's key for `provider`, replacing any earlier one, after it passed
     the provider's test."""
     with transaction.atomic():
@@ -71,8 +66,8 @@ def save(
                 "last4": key[-4:],
                 "status": ApiCredential.Status.OK,
                 "validated_at": now,
-                "credits_left": credits_left,
-                "credits_checked_at": now if credits_left is not None else None,
+                "credits_left": None,
+                "credits_checked_at": None,
             },
         )
         SecurityEvent.objects.create(user=user, type=SecurityEvent.Type.KEY_ADDED)
@@ -103,50 +98,3 @@ def record_use(credential: ApiCredential, *, credits_left: int | None, now: date
     ApiCredential.objects.filter(pk=credential.pk).update(**fields)
     for name, value in fields.items():
         setattr(credential, name, value)
-
-
-def period(now: datetime) -> str:
-    """The month credits count against, as `YYYY-MM` in UTC."""
-    return now.astimezone(UTC).strftime("%Y-%m")
-
-
-_ADD_USAGE = """
-INSERT INTO provider_usage (user_id, provider, period, unit, count)
-VALUES (%s, %s, %s, %s, %s)
-ON CONFLICT (user_id, provider, period, unit)
-DO UPDATE SET count = provider_usage.count + EXCLUDED.count
-"""
-
-
-def add_usage(user_id: Any, provider: str, count: int, now: datetime, unit: str = CREDITS) -> None:
-    if count <= 0:
-        return
-    with connection.cursor() as cursor:
-        cursor.execute(_ADD_USAGE, [user_id, provider, period(now), unit, count])
-
-
-def used(user_id: Any, provider: str, now: datetime, unit: str = CREDITS) -> int:
-    row = (
-        ProviderUsage.objects.filter(
-            user_id=user_id, provider=provider, period=period(now), unit=unit
-        )
-        .values_list("count", flat=True)
-        .first()
-    )
-    return int(row or 0)
-
-
-def credits_left(
-    credential: ApiCredential,
-    *,
-    monthly: int,
-    now: datetime,
-    spent: Callable[[], int] | None = None,
-) -> int:
-    """What the provider last reported this month, or else the monthly allowance minus
-    what we've spent this month (counted by `spent`, when a provider counts its own way)."""
-    checked = credential.credits_checked_at
-    if credential.credits_left is not None and checked and period(checked) == period(now):
-        return max(0, credential.credits_left)
-    count = spent() if spent else used(credential.user_id, credential.provider, now)
-    return max(0, monthly - count)
