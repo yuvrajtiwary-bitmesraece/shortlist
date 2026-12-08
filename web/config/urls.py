@@ -31,6 +31,7 @@ urlpatterns = [
     path("onboarding/", include("shortlist.profiles.urls")),
     path("jobs/", include("shortlist.jobs.urls")),
     path("jobs/<uuid:job_id>/resume", resumes.card, name="job_resume"),
+    path("jobs/<uuid:job_id>/ready", resumes.ready, name="job_ready"),
     path("jobs/<uuid:job_id>/messages", outreach.messages_card, name="job_messages"),
     path("jobs/<uuid:job_id>/answers", outreach.answers, name="job_answers"),
     path("jobs/<uuid:job_id>/email-sent", outreach.mark_email_sent, name="job_email_sent"),

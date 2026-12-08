@@ -219,8 +219,11 @@
 }
 
 /* Pages cross-fade into each other (browsers with cross-document view transitions);
-   the header stays put. */
+   the header stays put. In-page links ("Your messages ↓") glide instead of jumping. */
 @media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
   @view-transition {
     navigation: auto;
   }
@@ -648,6 +651,10 @@
   /* --- The run: a timeline of stages (static/js/run.js draws it from the events) - */
   .run-status {
     @apply flex items-center justify-between gap-3 text-sm;
+  }
+  /* "Your application is ready", under a finished run's stages. */
+  .run-ready {
+    @apply mt-5 flex flex-col gap-4 rounded-2xl border border-violet-400/25 bg-violet-500/[0.07] p-4 lg:flex-row lg:items-center lg:justify-between;
   }
   .run-status-text {
     @apply flex items-center gap-2 font-medium text-white;

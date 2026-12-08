@@ -1,0 +1,31 @@
+{% comment %}
+The end of a run, under its stages (whose last line already says the application is
+ready): the resume it made, to download or share, and a way down to the messages.
+jobs/detail.html draws it for a finished run; run.js loads it (/jobs/<id>/ready) when a
+run finishes on the page. The full card, with Revoke, is further down.
+{% endcomment %}
+{% if resume %}
+<div class="run-ready animate-rise">
+  <div class="flex min-w-0 items-center gap-3">
+    <span class="logo-tile size-9 rounded-full p-2" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+    <div class="min-w-0">
+      <p class="font-medium text-white">Your tailored resume</p>
+      <p class="truncate text-xs text-ink-400">{{ resume.file_name }}</p>
+    </div>
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    <a href="{% url 'resume_pdf' resume.id %}" class="btn btn-primary" target="_blank" rel="noopener noreferrer">
+      <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>
+      Download PDF
+    </a>
+    {% if share_url %}
+      <button type="button" class="btn btn-secondary" data-action="copy-link" data-copy="{{ share_url }}">
+        <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>
+        <span data-copy-label>Copy link</span>
+      </button>
+    {% endif %}
+    <a href="#messages" class="btn btn-secondary">Your messages ↓&#xFE0E;</a>
+  </div>
+  <p class="sr-only" data-copy-status role="status"></p>
+</div>
+{% endif %}

@@ -205,6 +205,39 @@ def test_the_job_page_shows_the_approved_resume(signed_in: Client, user: User) -
     assert f"/r/{TOKEN}" in card
 
 
+def test_a_finished_run_ends_with_its_application_ready(signed_in: Client, user: User) -> None:
+    user_job, _, version = _resume(
+        user, run_status=Run.Status.COMPLETED, status=ResumeVersion.Status.APPROVED
+    )
+    ready_url = reverse("job_ready", args=[user_job.job_id])
+    page = signed_in.get(reverse("job_detail", args=[user_job.job_id])).content.decode()
+    assert f'data-ready-url="{ready_url}"' in page
+    for body in (page, signed_in.get(ready_url).content.decode()):
+        assert 'class="run-ready' in body
+        assert f'href="{reverse("resume_pdf", args=[version.id])}"' in body
+        assert f'data-copy="http://testserver/r/{TOKEN}"' in body
+        assert 'href="#messages"' in body
+
+
+def test_ready_is_only_for_the_resume_the_latest_run_made(signed_in: Client, user: User) -> None:
+    user_job, _, _ = _resume(
+        user, run_status=Run.Status.COMPLETED, status=ResumeVersion.Status.APPROVED
+    )
+    # A later run stopped at a deal-breaker: it made no resume, so nothing is "ready".
+    Run.objects.create(
+        user=user,
+        job=user_job.job,
+        billing=Run.Billing.OWNER,
+        status=Run.Status.COMPLETED,
+        thread_id="t2",
+    )
+    ready = signed_in.get(reverse("job_ready", args=[user_job.job_id])).content.decode()
+    assert ready.strip() == ""
+    page = signed_in.get(reverse("job_detail", args=[user_job.job_id])).content.decode()
+    assert 'class="run-ready' not in page
+    assert "Your tailored resume" in page  # the earlier resume's card is still there
+
+
 def test_a_draft_has_no_card(signed_in: Client, user: User) -> None:
     user_job, _, _ = _resume(user)
     card = signed_in.get(reverse("job_resume", args=[user_job.job_id])).content.decode()
@@ -284,6 +317,7 @@ def test_nobody_else_can_open_a_review_a_resume_or_its_links(
     client.force_login(other)
     assert client.get(reverse("run_review", args=[run.id])).status_code == 404
     assert client.get(reverse("job_resume", args=[user_job.job_id])).status_code == 404
+    assert client.get(reverse("job_ready", args=[user_job.job_id])).status_code == 404
     assert client.get(reverse("resume_pdf", args=[version.id])).status_code == 404
     assert client.post(reverse("resume_revoke", args=[version.id])).status_code == 404
     version.refresh_from_db()
@@ -297,6 +331,7 @@ def test_resume_pages_need_sign_in(client: Client, user: User) -> None:
     for url in (
         reverse("run_review", args=[run.id]),
         reverse("job_resume", args=[user_job.job_id]),
+        reverse("job_ready", args=[user_job.job_id]),
         reverse("resume_pdf", args=[version.id]),
     ):
         response = client.get(url)

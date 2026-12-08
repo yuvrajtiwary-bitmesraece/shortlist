@@ -36,6 +36,7 @@
          data-review-url="{% url 'run_review' '00000000-0000-0000-0000-000000000000' %}"
          data-resume-url="{% url 'job_resume' job.id %}"
          data-messages-url="{% url 'job_messages' job.id %}"
+         data-ready-url="{% url 'job_ready' job.id %}"
          data-key-url="{{ gemini_key_url }}"
          {% if run %}data-run-id="{{ run.id }}" data-run-status="{{ run.status }}"{% endif %}
          data-last-seq="{{ last_seq }}">
@@ -55,14 +56,16 @@
         <button type="button" class="btn btn-secondary" data-action="retry" {% if run.status != "failed" %}hidden{% endif %}>Try again from where it stopped</button>
       </div>
       {# run.js draws the stages here from the events in #timeline. #}
-      <div id="run-steps" class="mt-6" aria-live="polite" hidden></div>
+      <div id="run-steps" class="mt-6 scroll-mt-32 md:scroll-mt-24" aria-live="polite" hidden></div>
       <details id="run-log" class="run-log" {% if not events %}hidden{% endif %}>
         <summary>Every step, word for word</summary>
         <ol id="timeline" class="timeline">
           {% for event in events %}{% include "runs/_event.html" %}{% endfor %}
         </ol>
       </details>
-      <div id="question" class="mt-5">{% if question %}{% include "runs/_question.html" %}{% endif %}</div>
+      {# "Your application is ready": drawn here for a finished run, loaded by run.js when one finishes. #}
+      <div id="run-ready" class="scroll-mt-32 md:scroll-mt-24">{% if run.status == "completed" and resume and resume.run_id == run.id %}{% include "resumes/_ready.html" %}{% endif %}</div>
+      <div id="question" class="mt-5 scroll-mt-32 md:scroll-mt-24">{% if question %}{% include "runs/_question.html" %}{% endif %}</div>
       <p id="run-error" class="alert-error mt-4" role="alert" hidden></p>
       <div id="poller"></div>
     </div>
@@ -72,7 +75,7 @@
 
 <div id="resume">{% include "resumes/_card.html" %}</div>
 
-<div id="messages">{% include "outreach/_messages.html" %}</div>
+<div id="messages" class="scroll-mt-32 md:scroll-mt-24">{% include "outreach/_messages.html" %}</div>
 
 <div id="referrers">{% include "referrers/_card.html" %}</div>
 
