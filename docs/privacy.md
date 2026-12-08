@@ -37,8 +37,8 @@ The Supabase `anon` and `authenticated` roles have no access to any table (each 
 | Run events | Timeline after reload | Nobody | 30 days |
 | LangGraph checkpoints | Resuming and retrying runs | Nobody | 7 days after a run finishes |
 | Referrer candidates (PDL) | Public LinkedIn links of people who could refer | PDL, on the user's own key (company, filters) | 30 days if left `shown`/`left` |
-| Work emails (`email_contacts`) | Cold emails | Nobody gets user data: Shortlist reads the company's public pages and public GitHub commits, asks Exa (Shortlist's key) for public pages naming the company, and asks Google's public DNS for its MX record. Only the company's name and domain are sent | 30 days unless the user applied to that job |
-| What public sources say about a company's email (`company_mail`: domain, MX, GitHub org, addresses seen with where and any commit author name; no user) | Sharing a lookup between users for 7 days | Nobody | 30 days |
+| Work emails (`email_contacts`) | Cold emails | Nobody gets user data: Shortlist reads the company's public pages, asks Exa (Shortlist's key) for public pages naming the company, and asks Google's public DNS for its MX record. Only the company's name and domain are sent | 30 days unless the user applied to that job |
+| What public sources say about a company's email (`company_mail`: domain, MX, addresses seen and where; no user) | Sharing a lookup between users for 7 days | Nobody | 30 days |
 | Messages opened in Gmail | The user sends them | Gmail, only when the user clicks **Open in Gmail**: the browser opens a compose link carrying the draft (≤ 2,000 characters). Shortlist sends nothing | Only the draft, as above |
 | Applications, events, notifications | Tracker and reminders | Gemini writes follow-ups from the job alone; names are filled in afterwards | Until delete everything; read notifications 60 days |
 | EarlyBird link (`earlybird_links`: EarlyBird user id, linked at) | Alerts into the inbox; notifications through EarlyBird's Telegram bot | EarlyBird: each notification's text, a button link, the EarlyBird user id | Until the user disconnects or deletes everything |
@@ -68,7 +68,7 @@ The nightly clean-up (`web/shortlist/tasks/maintenance.py`) enforces the retenti
 
 PDL runs only on the user's own key, only when the user asks (Find people). Its data is used only to show public profile links, and is kept minimally and briefly (30 days unless acted on). Without a PDL key, Shortlist's own Exa key searches public profiles (the company, role, city and college name only).
 
-Work emails come only from public sources, when the user clicks: addresses the company publishes on its site, pages that mention its domain, and its public GitHub commits. A person's name never leaves Shortlist: their likely address is worked out on Shortlist's side from the company's pattern, and labelled as such. Emails found are kept 30 days unless the user applied. Hunter was used until 2026-12-08 on the user's own key; those keys were deleted when it was removed.
+Work emails come only from public sources, when the user clicks: addresses the company publishes on its site, and pages that mention its domain. Never GitHub: its Acceptable Use Policies forbid using its information for unsolicited email. A person's name never leaves Shortlist: their likely address is worked out on Shortlist's side from the company's pattern, and labelled as such. Emails found are kept 30 days unless the user applied. Hunter was used until 2026-12-08 on the user's own key; those keys were deleted when it was removed.
 
 ## EarlyBird
 

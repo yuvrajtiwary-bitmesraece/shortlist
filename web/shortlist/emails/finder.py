@@ -9,14 +9,17 @@ can't get a key. Shortlist finds addresses itself, only from public sources:
    - the company's own site (home, contact, careers, about, team, privacy, security.txt),
      including addresses Cloudflare hides from scrapers;
    - pages across the web that mention "@domain" (one Exa search with page text, about
-     $0.017);
-   - commits to the company's public GitHub repositories (each commit names its author
-     and their address), with Shortlist's read-only GitHub token.
+     $0.017), except GitHub's.
 3. The company's pattern ("firstname.lastname@"), only when at least 2 people's public
    addresses agree and 60% of them fit it. Applied to someone's name it gives a
    *likely* address: shown as likely, because nothing checks it and it can bounce.
 
 Nothing is sent to anyone. Names and addresses are never logged, only counts.
+
+Never GitHub (delta 2026-12-08): its Acceptable Use Policies and API terms forbid using
+information from GitHub, through the API or otherwise, "for the purposes of sending
+unsolicited emails to users". So no commit authors, no GitHub pages from the web search,
+and no GitHub token is involved.
 """
 
 import contextvars
@@ -29,7 +32,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -383,15 +386,6 @@ SITE_PAGES = (
     "privacy", "privacy-policy", "legal", "imprint", ".well-known/security.txt",
 )  # fmt: skip
 SITE_MAX_BYTES = 1_000_000
-_GITHUB_LINK = re.compile(
-    r"https?://(?:www\.)?github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})(?![\w-])"
-)
-_NOT_ORGS = frozenset(
-    {"sponsors", "features", "about", "pricing", "orgs", "login", "marketplace", "topics",
-     "apps", "enterprise", "security", "site", "collections", "explore", "settings",
-     "contact", "customer-stories", "readme", "team", "solutions", "resources",
-     "open-source", "join", "signup", "trending", "events", "github"}
-)  # fmt: skip
 
 
 def _in_threads(jobs: Sequence[Callable[[], Any]], workers: int) -> list[Any]:
@@ -409,16 +403,20 @@ def _page(url: str) -> tuple[str, str]:
     return got.url, got.body.decode(got.encoding or "utf-8", "ignore")
 
 
-def site(domain: str) -> tuple[list[Seen], list[str]]:
-    """Addresses on the company's own pages, and the GitHub accounts they link to."""
+def site(domain: str) -> list[Seen]:
+    """Addresses on the company's own pages."""
     jobs = [partial(_page, f"https://{domain}/{path}") for path in SITE_PAGES]
     pages = _in_threads(jobs, len(jobs))
-    seen: list[Seen] = []
-    orgs: list[str] = []
-    for url, text in pages:
-        seen += [Seen(email, "", url) for email in addresses(text, domain)]
-        orgs += [o for o in _GITHUB_LINK.findall(text) if o.lower() not in _NOT_ORGS]
-    return seen, list(dict.fromkeys(orgs))
+    return [Seen(email, "", url) for url, text in pages for email in addresses(text, domain)]
+
+
+# GitHub's policies forbid using its information for unsolicited email (module docstring).
+_NOT_FOR_EMAIL = ("github.com", "githubusercontent.com", "github.io")
+
+
+def _github_hosted(url: str) -> bool:
+    host = (urlsplit(url).hostname or "").lower()
+    return any(host == h or host.endswith(f".{h}") for h in _NOT_FOR_EMAIL)
 
 
 def web(key: str, domain: str, company: str) -> tuple[list[Seen], float]:
@@ -429,98 +427,10 @@ def web(key: str, domain: str, company: str) -> tuple[list[Seen], float]:
     seen = [
         Seen(email, "", str(result.get("url") or "")[:500])
         for result in answer.results
+        if not _github_hosted(str(result.get("url") or ""))
         for email in addresses(str(result.get("text") or ""), domain)
     ]
     return seen, answer.cost_usd
-
-
-GITHUB = "https://api.github.com"
-GITHUB_TIMEOUT = httpx.Timeout(6.0, connect=3.0)
-GITHUB_REPOS = 3
-
-
-def _gh(http: httpx.Client, path: str, params: dict[str, Any] | None = None) -> Any:
-    try:
-        response = http.get(f"{GITHUB}{path}", params=params)
-    except httpx.HTTPError:
-        return None
-    if response.status_code != 200:
-        if response.status_code in (403, 429):
-            logger.warning("github email lookup refused status=%s", response.status_code)
-        return None
-    try:
-        return response.json()
-    except ValueError:
-        return None
-
-
-def _org_is_company(info: dict[str, Any], domain: str, company: str, linked: bool) -> bool:
-    blog = str(info.get("blog") or "").strip()
-    site_domain = registrable(urlsplit(blog if "//" in blog else f"https://{blog}").hostname)
-    email = str(info.get("email") or "").lower()
-    named = names_company(str(info.get("login") or ""), company) or bool(
-        company_key(info.get("name")) and company_key(info.get("name")) == company_key(company)
-    )
-    return site_domain == domain or email.endswith(f"@{domain}") or (linked and named)
-
-
-def github(domain: str, company: str, linked: Sequence[str], token: str) -> tuple[list[Seen], str]:
-    """Addresses at the domain in the company's public commits, with their authors'
-    names. The org is one the company's site links to, or GitHub's search finds; either
-    way its website, address or name must be the company's."""
-    outside.guard("GitHub")
-    headers = {
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "Shortlist",
-    }
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    seen: list[Seen] = []
-    with httpx.Client(headers=headers, timeout=GITHUB_TIMEOUT) as http:
-        candidates = [(login, True) for login in linked[:3]]
-        if not candidates:
-            found = _gh(http, "/search/users", {"q": f"{company} type:org", "per_page": 5})
-            items = found.get("items") if isinstance(found, dict) else None
-            candidates = [
-                (str(i["login"]), False)
-                for i in (items or [])[:5]
-                if isinstance(i, dict) and i.get("login")
-            ]
-        org = ""
-        for login, linked_here in candidates:
-            info = _gh(http, f"/orgs/{quote(login)}")
-            if isinstance(info, dict) and _org_is_company(info, domain, company, linked_here):
-                org = str(info.get("login") or login)
-                email = str(info.get("email") or "").lower()
-                if email.endswith(f"@{domain}"):
-                    seen.append(Seen(email, "", f"https://github.com/{org}"))
-                break
-        if not org:
-            return seen, ""
-        repos = _gh(
-            http, f"/orgs/{quote(org)}/repos", {"type": "public", "sort": "pushed", "per_page": 10}
-        )
-        names = [
-            str(r["full_name"])
-            for r in (repos if isinstance(repos, list) else [])
-            if isinstance(r, dict)
-            and r.get("full_name")
-            and not r.get("fork")
-            and not r.get("archived")
-        ][:GITHUB_REPOS]
-        jobs = [partial(_gh, http, f"/repos/{full}/commits", {"per_page": 100}) for full in names]
-        for full, commits in zip(names, _in_threads(jobs, GITHUB_REPOS), strict=True):
-            for item in commits if isinstance(commits, list) else []:
-                commit = item.get("commit") if isinstance(item, dict) else None
-                for who in (commit or {}).get("author"), (commit or {}).get("committer"):
-                    if not isinstance(who, dict):
-                        continue
-                    email = str(who.get("email") or "").strip().lower()
-                    if email.endswith(f"@{domain}") and addresses(email, domain):
-                        name = " ".join(str(who.get("name") or "").split())[:200]
-                        seen.append(Seen(email, name, f"https://github.com/{full}"))
-    return dedupe(seen), org
 
 
 def mail_server(domain: str) -> bool | None:
@@ -548,7 +458,6 @@ class Found:
     domain: str
     mx: bool | None = None
     seen: list[Seen] = field(default_factory=list)
-    org: str = ""
     cost_usd: float = 0.0
     counts: dict[str, int] = field(default_factory=dict)
     exa_error: str = ""
@@ -563,13 +472,8 @@ def dedupe(seen: Iterable[Seen]) -> list[Seen]:
     return list(out.values())
 
 
-def discover(domain: str, company: str, *, exa_key: str, github_token: str) -> Found:
+def discover(domain: str, company: str, *, exa_key: str) -> Found:
     """Every source at once (about as long as the slowest, 15 seconds at most)."""
-
-    def site_and_github() -> tuple[list[Seen], list[Seen], str]:
-        on_site, linked = site(domain)
-        in_commits, org = github(domain, company, linked, github_token)
-        return on_site, in_commits, org
 
     def on_web() -> tuple[list[Seen], float, str]:
         if not exa_key:
@@ -580,24 +484,17 @@ def discover(domain: str, company: str, *, exa_key: str, github_token: str) -> F
             return [], 0.0, exc.kind
         return seen, cost, ""
 
-    jobs: list[Callable[[], Any]] = [site_and_github, on_web, lambda: mail_server(domain)]
-    (on_site, in_commits, org), (on_web_seen, cost, exa_error), mx = _in_threads(jobs, 3)
+    jobs: list[Callable[[], Any]] = [partial(site, domain), on_web, partial(mail_server, domain)]
+    on_site, (on_web_seen, cost, exa_error), mx = _in_threads(jobs, 3)
     found = Found(
         domain=domain,
         mx=mx,
-        seen=dedupe([*in_commits, *on_site, *on_web_seen])[:300],
-        org=org,
+        seen=dedupe([*on_site, *on_web_seen])[:300],
         cost_usd=cost,
-        counts={"site": len(on_site), "github": len(in_commits), "web": len(on_web_seen)},
+        counts={"site": len(on_site), "web": len(on_web_seen)},
         exa_error=exa_error,
     )
     logger.info(
-        "email lookup site=%d github=%d web=%d org=%s mx=%s cost=%.4f",
-        len(on_site),
-        len(in_commits),
-        len(on_web_seen),
-        bool(org),
-        mx,
-        cost,
+        "email lookup site=%d web=%d mx=%s cost=%.4f", len(on_site), len(on_web_seen), mx, cost
     )
     return found

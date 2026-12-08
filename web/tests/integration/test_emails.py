@@ -41,16 +41,14 @@ pytestmark = pytest.mark.django_db
 DOMAIN = "northwind.example"
 EXA = "https://api.exa.ai/search"
 SEEN = [
-    Seen(f"ananya.rao@{DOMAIN}", "Ananya Rao", "https://github.com/northwind-labs/api"),
-    Seen(f"vikram.shah@{DOMAIN}", "Vikram Shah", "https://github.com/northwind-labs/api"),
+    Seen(f"ananya.rao@{DOMAIN}", "Ananya Rao", "https://blog.example/launch"),
+    Seen(f"vikram.shah@{DOMAIN}", "Vikram Shah", "https://blog.example/launch"),
     Seen(f"careers@{DOMAIN}", "", f"https://{DOMAIN}/careers"),
     Seen(f"hello@{DOMAIN}", "", f"https://{DOMAIN}/contact"),
     Seen(f"rohan.das@{DOMAIN}", "", f"https://{DOMAIN}/team"),
     Seen(f"support@{DOMAIN}", "", f"https://{DOMAIN}/contact"),
 ]
-FOUND = finder.Found(
-    DOMAIN, mx=True, seen=SEEN, org="northwind-labs", counts={"site": 4, "github": 2, "web": 0}
-)
+FOUND = finder.Found(DOMAIN, mx=True, seen=SEEN, counts={"site": 4, "web": 2})
 
 
 class FakeLookup:
@@ -58,12 +56,10 @@ class FakeLookup:
 
     def __init__(self, found: finder.Found) -> None:
         self.found = found
-        self.calls: list[tuple[str, str, str, str]] = []
+        self.calls: list[tuple[str, str, str]] = []
 
-    def __call__(
-        self, domain: str, company: str, *, exa_key: str, github_token: str
-    ) -> finder.Found:
-        self.calls.append((domain, company, exa_key, github_token))
+    def __call__(self, domain: str, company: str, *, exa_key: str) -> finder.Found:
+        self.calls.append((domain, company, exa_key))
         return replace(self.found, domain=domain)
 
 
@@ -185,7 +181,7 @@ def test_the_cards_offer_a_free_lookup_and_no_key(signed_in: Client, user: User)
 def test_find_their_work_emails(signed_in: Client, user: User, lookup: FakeLookup) -> None:
     job, meera, rohan = people(signed_in, user)
     page = for_people(signed_in, job)
-    assert lookup.calls == [(DOMAIN, "Northwind Labs", "", "test-github-token")]
+    assert lookup.calls == [(DOMAIN, "Northwind Labs", "")]
     contacts = {c.email: c for c in EmailContact.objects.filter(user=user, job=job)}
     # Rohan's own address is on the company's team page.
     public = contacts[f"rohan.das@{DOMAIN}"]
@@ -386,7 +382,7 @@ def test_a_second_look_within_7_days_costs_nothing(
     job = domain_job(user)
     for_hr(client, job)
     mail = CompanyMail.objects.get(domain=DOMAIN)
-    assert mail.company_key == "northwind" and mail.mx is True and mail.org == "northwind-labs"
+    assert mail.company_key == "northwind" and mail.mx is True
     assert {s["email"] for s in mail.seen} == {s.email for s in SEEN}
     # Someone else with a job at the same company: their own inbox, no new lookup.
     client.force_login(other)
@@ -415,12 +411,7 @@ def test_exa_finds_the_domain_and_its_cost_counts(
         route = respx.post(EXA).respond(json=company)
         for_hr(signed_in, job)
     assert json.loads(route.calls.last.request.content)["category"] == "company"
-    assert lookup.calls[0] == (
-        DOMAIN,
-        "Northwind Labs",
-        "exa-test-key-not-real",
-        "test-github-token",
-    )
+    assert lookup.calls[0] == (DOMAIN, "Northwind Labs", "exa-test-key-not-real")
     spent = ReferrerSearch.objects.get(user=user, job=job)
     assert spent.provider == "exa" and spent.steps["kind"] == "emails"
     assert spent.cost_usd_micros == 24_000

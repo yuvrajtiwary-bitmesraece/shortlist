@@ -44,7 +44,7 @@ def test_clients_refuse_before_sending(monkeypatch: pytest.MonkeyPatch) -> None:
         with pytest.raises(outside.DemoBlocked):
             finder.mail_server("northwind.example")
         with pytest.raises(outside.DemoBlocked):
-            finder.github("northwind.example", "Northwind Labs", [], "")
+            finder.web("exa-test-key", "northwind.example", "Northwind Labs")
     finally:
         outside.unblock(token)
 

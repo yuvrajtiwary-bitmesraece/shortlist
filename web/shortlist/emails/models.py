@@ -72,13 +72,12 @@ class EmailContact(models.Model):
 
 class CompanyMail(models.Model):
     """What the public sources said about one company's email domain, for 7 days:
-    whether it takes email, its GitHub org, and the addresses seen (with the name a
-    commit gave, and where). Public data only; deleted after 30 days."""
+    whether it takes email, and the addresses seen (and where). Public data only;
+    deleted after 30 days."""
 
     domain = models.CharField(max_length=200, unique=True)
     company_key = models.CharField(max_length=200, db_index=True)  # "razorpay"
     mx = models.BooleanField(null=True)
-    org = models.CharField(max_length=100, blank=True)
     seen = models.JSONField(default=list, blank=True)  # [{"email", "name", "where"}]
     counts = models.JSONField(default=dict, blank=True)  # per source, for /status
     checked_at = models.DateTimeField()
