@@ -27,7 +27,7 @@ from shortlist.referrers.views import page_of
 from shortlist.tracker import services as tracker
 from shortlist.tracker.models import Application, ApplicationEvent
 
-from . import cards, checks, drafts, services
+from . import cards, drafts, services
 from .models import EmailContact
 
 DRAFTS_FAILED = "We couldn't write the emails just now. Try again in a minute."
@@ -127,27 +127,6 @@ def find_for_person(request: HttpRequest, job_id: UUID, candidate_id: UUID) -> H
     people on this user's own card for this job can be searched for."""
     job = _job(request, job_id)
     result = services.find_person(_user(request), job, candidate_id)
-    return _both(request, job, "referrers", message=result.message, error=result.error)
-
-
-@login_required
-@require_POST
-def check_address(request: HttpRequest, job_id: UUID, contact_id: UUID) -> HttpResponse:
-    """ "Check it with the mail server" under an address (Reoon, delta 2026-12-08). Only
-    the user's own addresses for this job can be checked."""
-    job = _job(request, job_id)
-    result = checks.check_address(_user(request), job, contact_id)
-    if request.POST.get("card") == "emails":
-        return _hr_card(request, job, message=result.message, error=result.error)
-    return _referrers_card(request, job, message=result.message, error=result.error)
-
-
-@login_required
-@require_POST
-def check_format(request: HttpRequest, job_id: UUID) -> HttpResponse:
-    """ "Ask the mail server how its addresses look" on the referrers card."""
-    job = _job(request, job_id)
-    result = checks.check_format(_user(request), job)
     return _both(request, job, "referrers", message=result.message, error=result.error)
 
 

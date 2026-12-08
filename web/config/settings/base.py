@@ -208,10 +208,6 @@ AI_JWT_SECRET = env.str("AI_JWT_SECRET", default="")
 # month; the key is a secret, like the others.
 EXA_API_KEY = env.str("EXA_API_KEY", default="")
 EXA_MONTHLY_BUDGET_USD = env.float("EXA_MONTHLY_BUDGET_USD", default=9.0)
-# Shortlist's Reoon key checks addresses with the company's mail server (delta
-# 2026-12-08). Reoon's free plan gives 20 checks a day, so that's all it spends.
-REOON_API_KEY = env.str("REOON_API_KEY", default="")
-REOON_DAILY_CHECKS = env.int("REOON_DAILY_CHECKS", default=20)
 # Fernet keys, comma-separated; the first one encrypts (phone numbers, users' API keys).
 FIELD_ENCRYPTION_KEYS = env.str("FIELD_ENCRYPTION_KEYS", default="")
 

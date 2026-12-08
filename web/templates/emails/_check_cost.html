@@ -1,5 +1,0 @@
-{# What one check with a mail server costs (Reoon, delta 2026-12-08): free while today's share lasts, then the user's own Reoon key. `cost` is a checks.Cost. #}
-{% if cost.free %}<span class="text-xs text-slate-400">Free{% if cost.left is not None %} · {{ cost.left }} left today{% endif %}</span>
-{% elif cost.own %}<span class="text-xs text-slate-400">Uses your Reoon key</span>
-{% elif cost.shortlist %}<span class="text-xs text-slate-400">No free checks left today · <a href="{{ cost.key_url }}" class="link">add your free Reoon key</a> to keep checking</span>
-{% else %}<span class="text-xs text-slate-400"><a href="{{ cost.key_url }}" class="link">add your free Reoon key</a> to check addresses</span>{% endif %}

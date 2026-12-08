@@ -4,21 +4,12 @@
   <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
     <span class="font-mono break-all">{{ c.email }}</span>
     {% if c.source == "likely" %}<span class="pill pill-warn">Likely</span>
-    {% elif c.source == "public" or c.source == "inbox" %}<span class="pill pill-proven">Public</span>{% endif %}
-    {% if c.verification == "invalid" %}<span class="pill pill-block">Doesn't exist</span>
-    {% elif c.verification == "valid" %}<span class="pill pill-proven">Verified</span>
-    {% elif c.verification == "risky" %}<span class="pill pill-warn">Can't be sure</span>{% endif %}
+    {% elif c.source == "public" or c.source == "inbox" %}<span class="pill pill-proven">Public</span>
+    {% elif c.verification == "invalid" %}<span class="pill pill-block">Doesn't exist</span>
+    {% elif c.verification == "valid" %}<span class="pill pill-proven">Verified</span>{% endif %}
   </p>
   {% if c.basis %}<p class="mt-1 text-xs text-slate-400">{{ c.basis }}{% if c.found_at %} · <a href="{{ c.found_at }}" class="link" target="_blank" rel="noopener noreferrer nofollow">See it ↗&#xFE0E;</a>{% endif %}</p>{% endif %}
-  {% if c.source == "likely" and not c.checked %}<p class="mt-1 text-xs text-slate-400">Nobody has checked this address, so it can bounce. If Gmail says it bounced, write to them on LinkedIn instead.</p>{% endif %}
-  {% if box.checked_note %}<p class="mt-1 text-xs text-slate-400">{{ box.checked_note }}</p>{% endif %}
-  {% if box.check %}
-    <form class="mt-2 flex flex-wrap items-center gap-2" hx-post="{% url 'email_check' job.id c.id %}" hx-vals='{"card": "{{ card_name }}", "page": "{{ page|default:1 }}"}' hx-target="{{ target }}" hx-swap="innerHTML" hx-disabled-elt="find button">
-      <button type="submit" class="btn btn-secondary px-3 py-1.5 text-xs" {% if not box.check.ready %}disabled{% endif %}>Check it with the mail server</button>
-      {% include "emails/_check_cost.html" with cost=box.check %}
-      <span class="htmx-indicator items-center gap-2 text-xs text-slate-400" role="status"><span class="spinner" aria-hidden="true"></span> Asking the mail server… this can take up to a minute.</span>
-    </form>
-  {% endif %}
+  {% if c.source == "likely" %}<p class="mt-1 text-xs text-slate-400">Nobody has checked this address, so it can bounce. If Gmail says it bounced, write to them on LinkedIn instead.</p>{% endif %}
   {% if c.verification == "invalid" %}<p class="alert-warning mt-2">This address doesn't exist. Don't send to it: the email would bounce.</p>{% endif %}
   <div class="mt-2 flex flex-wrap gap-2">
     <button type="button" class="btn btn-secondary" data-copy-value="{{ c.email }}">Copy address</button>
