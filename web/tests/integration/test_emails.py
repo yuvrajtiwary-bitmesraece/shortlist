@@ -264,8 +264,9 @@ def test_only_the_20_on_the_card_get_an_address(
     gone = next(p for p in people if p.id in shown)
     ReferrerCandidate.objects.filter(pk=gone.pk).update(status=ReferrerCandidate.Status.LEFT)
     assert "Find their work emails" in signed_in.get(f"/jobs/{job.id}/referrers").content.decode()
-    for_people(signed_in, job)
-    assert given.count() == 21 and len(lookup.calls) == 1
+    again = for_people(signed_in, job)
+    said = re.findall(r'class="(?:toast|alert-error)[^"]*"[^>]*>([^<]*)<', again)
+    assert given.count() == 21 and len(lookup.calls) == 1, said
 
 
 def test_a_domain_that_takes_no_email_gets_no_guesses(
