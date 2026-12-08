@@ -1,26 +1,204 @@
 /* Tailwind v4 source. Build: `uv run python scripts/tailwind.py build` → static/css/app.css
  *
- * Dark first: slate-950 page, slate-900 cards, indigo accents. Text on cards is at
- * least slate-400 (contrast ≥ 4.5:1 on slate-900); status colours are their 300 shades
- * on a 15% tint. Templates use these components, not raw colours, wherever they can.
+ * Iris: Shortlist's design system. One dark theme: ink (near-black with a faint violet
+ * cast) and iris (lavender → violet → purple), the colours of the logo tile.
+ *
+ * Text on cards is at least ink-400 (contrast ≥ 6:1 on ink-900); status colours are
+ * their 300 shades on a 15% tint. Templates use these components, not raw colours,
+ * wherever they can.
+ *
+ * Smoothness rules (the site should never stutter):
+ * - no backdrop blur on cards or large areas: it repaints on every scroll frame;
+ * - looping motion only moves transform and opacity, which the GPU composites;
+ * - the background glow is one fixed layer, painted once;
+ * - everything that loops stops under prefers-reduced-motion.
  */
 @import "tailwindcss" source(none);
 
 @source "../templates";
 @source "../shortlist";
+@source "../static/js";
+
+/* Geist, self-hosted (static/fonts, SIL Open Font License): variable, 400 to 600. */
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("../fonts/geist-latin.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308,
+    U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("../fonts/geist-latin-ext.woff2") format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
+    U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("../fonts/geist-mono-latin.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308,
+    U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@theme {
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Ink: the neutrals. */
+  --color-ink-50: #f7f6fb;
+  --color-ink-100: #eeedf4;
+  --color-ink-200: #dcdae6;
+  --color-ink-300: #bfbccc;
+  --color-ink-400: #9a97aa;
+  --color-ink-500: #6c6979;
+  --color-ink-600: #46434f;
+  --color-ink-700: #2c2a35;
+  --color-ink-800: #1d1b24;
+  --color-ink-900: #121118;
+  --color-ink-950: #08070c;
+
+  /* Iris: the logo tile's three stops. */
+  --color-iris-1: #f5e3ff;
+  --color-iris-2: #b38bff;
+  --color-iris-3: #8b3ff0;
+
+  /* Long, soft ease-outs are what make movement feel smooth. */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out-soft: cubic-bezier(0.65, 0, 0.35, 1);
+
+  --animate-rise: rise 0.5s var(--ease-out-expo) both;
+  --animate-fade: fade 0.4s var(--ease-out-expo) both;
+}
+
+/* Outside @theme, so they're kept even where no animate-* utility names them. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sift {
+  0%,
+  100% {
+    transform: scaleX(1);
+  }
+  50% {
+    transform: scaleX(0.45);
+  }
+}
+@keyframes twinkle {
+  0%,
+  100% {
+    transform: scale(0.7) rotate(0deg);
+    opacity: 0.6;
+  }
+  50% {
+    transform: scale(1.1) rotate(45deg);
+    opacity: 1;
+  }
+}
+@keyframes halo {
+  from {
+    transform: scale(0.8);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+@keyframes sheen {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+@keyframes page-out {
+  to {
+    opacity: 0;
+  }
+}
 
 @layer base {
   :root {
     color-scheme: dark;
   }
+  html {
+    @apply bg-ink-950;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    scrollbar-color: rgb(255 255 255 / 0.14) transparent;
+    scrollbar-width: thin;
+  }
   body {
-    background-image:
-      radial-gradient(60rem 28rem at 50% -8rem, rgb(99 102 241 / 0.16), transparent 70%),
-      radial-gradient(40rem 20rem at 100% 0, rgb(56 189 248 / 0.06), transparent 70%);
-    background-attachment: fixed;
+    @apply font-sans text-ink-100 antialiased;
+    overflow-x: clip;
+    font-feature-settings: "ss01", "cv11";
+    text-rendering: optimizeLegibility;
+  }
+  /* Iris light from above and a fine grain, behind every page. One fixed layer:
+     painted once, never repainted while scrolling. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(60rem 30rem at 50% -14rem, rgb(139 63 240 / 0.2), transparent 70%),
+      radial-gradient(36rem 22rem at 100% -4rem, rgb(217 70 239 / 0.08), transparent 70%),
+      radial-gradient(30rem 20rem at 0% 0%, rgb(179 139 255 / 0.06), transparent 70%),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
   }
   ::selection {
-    background: rgb(129 140 248 / 0.35);
+    background: rgb(179 139 255 / 0.35);
+    color: #fff;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply tracking-tight text-white;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-violet-300;
   }
   /* A fieldset is never narrower than its widest unbreakable content by default, so
      one long link pushed a whole profile entry past a phone's screen (2026-12-08). */
@@ -29,10 +207,27 @@
   }
   input[type="checkbox"],
   input[type="radio"] {
-    accent-color: var(--color-indigo-400);
+    accent-color: var(--color-violet-400);
   }
   input[type="file"] {
-    @apply text-sm text-slate-300 file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-2 file:text-slate-100 hover:file:bg-slate-700;
+    @apply text-sm text-ink-300 file:mr-3 file:cursor-pointer file:rounded-full file:border-0 file:bg-white/[0.08] file:px-4 file:py-2 file:text-ink-100 hover:file:bg-white/[0.12];
+  }
+  summary {
+    @apply cursor-pointer;
+  }
+}
+
+/* Pages cross-fade into each other (browsers with cross-document view transitions);
+   the header stays put. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+  ::view-transition-old(root) {
+    animation: 120ms ease-out both page-out;
+  }
+  ::view-transition-new(root) {
+    animation: 220ms ease-out both fade;
   }
 }
 
@@ -40,42 +235,184 @@
   .page {
     @apply mx-auto w-full max-w-5xl px-4 sm:px-6;
   }
-  .card {
-    @apply rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-lg shadow-black/30 backdrop-blur-sm;
+
+  /* --- Brand ------------------------------------------------------------------- */
+  /* The logo tile: a CSS gradient (several on a page never clash over SVG ids) with
+     the mark (static/img/brand/glyph.svg) drawn on it in ink. */
+  .logo-tile {
+    @apply inline-flex size-8 shrink-0 items-center justify-center rounded-[28%] text-ink-950;
+    background: linear-gradient(135deg, var(--color-iris-1), var(--color-iris-2) 52%, var(--color-iris-3));
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.45),
+      0 6px 20px -6px rgb(139 63 240 / 0.6);
   }
+  .logo-tile svg {
+    @apply size-full;
+  }
+  .logo-link {
+    @apply flex items-center gap-2.5 rounded-full text-[17px] font-semibold tracking-tight text-white;
+  }
+  .logo-link .logo-tile {
+    transition: transform 0.5s var(--ease-out-expo);
+  }
+  @media (hover: hover) {
+    .logo-link:hover .logo-tile {
+      transform: rotate(-6deg) scale(1.06);
+    }
+  }
+  /* The brand's gradient, as text. */
+  .text-iris {
+    background-image: linear-gradient(100deg, var(--color-iris-1), var(--color-iris-2) 45%, #d78bff 75%, var(--color-iris-3));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  /* The small uppercase label above a title. */
+  .eyebrow {
+    @apply inline-flex items-center gap-2 font-mono text-[11px] font-medium tracking-[0.18em] text-ink-400 uppercase;
+  }
+  .hairline {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.12), transparent);
+  }
+
+  /* "Working": the mark's bars sifting, like a list being narrowed down. Bars of
+     falling width, each pulsing on its own beat. Only transform moves. */
+  .sift {
+    @apply inline-flex w-4 flex-col items-center justify-center gap-[2px];
+  }
+  .sift > i {
+    @apply block h-[2.5px] rounded-full bg-current;
+    animation: sift 1.2s var(--ease-in-out-soft) infinite;
+  }
+  .sift > i:nth-child(1) {
+    width: 100%;
+  }
+  .sift > i:nth-child(2) {
+    width: 70%;
+    animation-delay: 0.15s;
+  }
+  .sift > i:nth-child(3) {
+    width: 40%;
+    animation-delay: 0.3s;
+  }
+  .sift-lg {
+    @apply w-6 gap-[3px];
+  }
+  .sift-lg > i {
+    @apply h-[3.5px];
+  }
+
+  /* --- Surfaces ---------------------------------------------------------------- */
+  .card {
+    @apply rounded-2xl border border-white/[0.07] bg-ink-900/70 p-5 sm:p-6;
+    box-shadow:
+      inset 0 1px 0 0 rgb(255 255 255 / 0.04),
+      0 24px 48px -32px rgb(0 0 0 / 0.9);
+  }
+  .card > h2:first-child,
+  .card > summary > h2 {
+    @apply text-base font-semibold sm:text-lg;
+  }
+  /* A card that matters most on its page: a soft iris edge. */
+  .card-feature {
+    position: relative;
+    isolation: isolate;
+  }
+  .card-feature::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    z-index: -1;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(150deg, rgb(179 139 255 / 0.6), rgb(139 63 240 / 0.25) 30%, transparent 65%);
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+  }
+  /* A disclosure card: the summary is the header, with a turning chevron. */
+  .card-fold > summary {
+    @apply flex list-none items-center justify-between gap-3;
+  }
+  .card-fold > summary::-webkit-details-marker {
+    display: none;
+  }
+  .card-fold > summary::after {
+    content: "";
+    @apply size-2.5 shrink-0 rotate-45 border-r-2 border-b-2 border-ink-400;
+    transition: transform 0.35s var(--ease-out-expo);
+  }
+  .card-fold[open] > summary::after {
+    transform: rotate(225deg);
+  }
+
+  /* --- Buttons and links ------------------------------------------------------- */
   .btn {
-    @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-medium whitespace-nowrap select-none disabled:cursor-not-allowed disabled:opacity-50;
+    transition:
+      transform 0.25s var(--ease-out-expo),
+      background-color 0.2s ease,
+      border-color 0.2s ease,
+      box-shadow 0.3s ease,
+      color 0.2s ease;
+  }
+  .btn:active:not(:disabled) {
+    transform: scale(0.97);
   }
   .btn-primary {
-    @apply bg-indigo-500 text-white shadow-md shadow-indigo-950/50 hover:bg-indigo-400;
+    @apply text-ink-950;
+    background: linear-gradient(180deg, #e6d6ff, #b79bff);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.6),
+      0 8px 24px -10px rgb(139 63 240 / 0.8);
   }
-  .btn-danger {
-    @apply bg-rose-600/90 text-white shadow-md shadow-rose-950/40 ring-1 ring-inset ring-rose-400/30 hover:bg-rose-500 focus-visible:outline-rose-400;
+  @media (hover: hover) {
+    .btn-primary:hover:not(:disabled) {
+      background: linear-gradient(180deg, #efe4ff, #c4adff);
+      box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.7),
+        0 10px 30px -8px rgb(139 63 240 / 0.95);
+    }
   }
   .btn-secondary {
-    @apply border border-slate-700 bg-slate-800/60 text-slate-100 hover:border-slate-600 hover:bg-slate-800;
+    @apply border border-white/10 bg-white/[0.04] text-ink-100 hover:border-white/20 hover:bg-white/[0.08];
+  }
+  .btn-danger {
+    @apply bg-rose-600/90 text-white ring-1 ring-rose-400/30 ring-inset hover:bg-rose-500 focus-visible:outline-rose-400;
   }
   .btn-big {
     @apply w-full px-6 py-4 text-base;
   }
   .link {
-    @apply text-indigo-300 underline decoration-indigo-300/40 underline-offset-2 hover:text-indigo-200 hover:decoration-indigo-200;
+    @apply text-violet-300 underline decoration-violet-300/35 underline-offset-[3px] transition-colors hover:text-violet-200 hover:decoration-violet-200;
   }
   .nav-link {
-    @apply rounded-md px-2 py-1 text-sm text-slate-300 hover:bg-slate-800 hover:text-white;
+    @apply rounded-full px-3 py-1.5 text-sm text-ink-300 transition-colors hover:bg-white/[0.06] hover:text-white;
+  }
+  .nav-link[aria-current="page"] {
+    @apply bg-white/[0.08] text-white;
   }
   .badge {
-    @apply inline-flex min-w-5 items-center justify-center rounded-full bg-indigo-500 px-1.5 text-xs font-semibold text-white tabular-nums;
+    @apply inline-flex min-w-5 items-center justify-center rounded-full bg-violet-400 px-1.5 text-xs font-semibold text-ink-950 tabular-nums;
   }
   .muted {
-    @apply text-slate-400;
+    @apply text-ink-400;
   }
   .heading {
     @apply text-lg font-semibold text-white;
   }
+
+  /* --- Forms ------------------------------------------------------------------- */
   .field,
   .message-text {
-    @apply mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/30 focus:outline-none;
+    @apply mt-1 block w-full rounded-xl border border-white/10 bg-ink-950/60 px-3.5 py-2.5 text-sm text-ink-100 placeholder:text-ink-500 focus:border-violet-400/70 focus:ring-4 focus:ring-violet-400/15 focus:outline-none;
+    transition:
+      border-color 0.2s ease,
+      box-shadow 0.2s ease;
     /* A long link (a Colab URL) wraps anywhere instead of setting the box's width. */
     overflow-wrap: anywhere;
   }
@@ -89,52 +426,133 @@
     field-sizing: content;
     @apply min-h-20;
   }
-  .toast {
-    @apply rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-sm text-emerald-200;
-  }
-  .toast-success {
-    @apply border-emerald-500/30 bg-emerald-500/10 text-emerald-200;
-  }
-  .toast-info {
-    @apply border-sky-500/30 bg-sky-500/10 text-sky-200;
-  }
-  .toast-warning,
-  .alert-warning {
-    @apply rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-200;
-  }
-  .toast-error,
-  .alert-error {
-    @apply rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2 text-sm text-red-200;
-  }
-  /* The privacy page's data map. */
-  .data-map {
-    @apply w-full min-w-[40rem] border-collapse text-left text-sm;
-  }
-  .data-map th,
-  .data-map td {
-    @apply border-b border-slate-800 px-3 py-2.5 align-top;
-  }
-  .data-map thead th {
-    @apply text-xs font-semibold tracking-wide text-slate-400 uppercase;
-  }
-  .data-map tbody th {
-    @apply font-medium text-slate-100;
-  }
-  .data-map td {
-    @apply text-slate-300;
-  }
-  /* Who pays for the next run: "2 free runs left." / "Runs use your own Gemini key." */
-  .run-access {
-    @apply inline-flex w-fit items-center rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 text-xs font-medium text-indigo-200;
-  }
   .errorlist {
     @apply mt-1 text-sm text-red-300;
   }
   .entry {
-    @apply border-t border-slate-800 pt-4 first-of-type:border-t-0 first-of-type:pt-0;
+    @apply border-t border-white/[0.07] pt-5 first-of-type:border-t-0 first-of-type:pt-0;
   }
+
+  /* --- Messages ---------------------------------------------------------------- */
+  .toast {
+    @apply animate-rise rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-200;
+  }
+  .toast-success {
+    @apply border-emerald-500/25 bg-emerald-500/10 text-emerald-200;
+  }
+  .toast-info {
+    @apply border-violet-400/25 bg-violet-500/10 text-violet-100;
+  }
+  .toast-warning,
+  .alert-warning {
+    @apply rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-2.5 text-sm text-amber-200;
+  }
+  .toast-error,
+  .alert-error {
+    @apply rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-sm text-red-200;
+  }
+  /* Who pays for the next run: "2 free runs left." / "Runs use your own Gemini key." */
+  .run-access {
+    @apply inline-flex w-fit items-center gap-2 rounded-full border border-violet-400/25 bg-violet-500/10 px-3 py-1 text-xs font-medium text-violet-200;
+  }
+  /* static/js/app.js shows it when an HTMX request fails. */
+  .request-error {
+    @apply fixed bottom-4 left-1/2 z-50 flex w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 items-start justify-between gap-3 rounded-xl border border-red-500/40 bg-red-950 px-4 py-3 text-sm text-red-100 shadow-lg shadow-black/40;
+  }
+  .request-error-close {
+    @apply -m-1 shrink-0 rounded p-1 text-red-200 hover:bg-red-500/20 hover:text-white focus-visible:outline-red-300;
+  }
+  .toast-float {
+    @apply fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink-100 px-4 py-2 text-sm font-medium text-ink-950 shadow-lg;
+  }
+  .skip-link {
+    @apply sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:rounded-full focus:bg-ink-900 focus:px-4 focus:py-2 focus:text-white focus:shadow;
+  }
+
+  /* --- Pills, chips, tiles ----------------------------------------------------- */
+  .pill {
+    @apply inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset;
+  }
+  .pill-proven {
+    @apply bg-emerald-500/12 text-emerald-300 ring-emerald-500/25;
+  }
+  .pill-partial,
+  .pill-warn {
+    @apply bg-amber-500/12 text-amber-300 ring-amber-500/25;
+  }
+  .pill-missing,
+  .pill-info {
+    @apply bg-white/[0.05] text-ink-300 ring-white/10;
+  }
+  .pill-block {
+    @apply bg-red-500/12 text-red-300 ring-red-500/25;
+  }
+  .pill-iris {
+    @apply bg-violet-500/15 text-violet-200 ring-violet-400/30;
+  }
+  /* Jobs that came from EarlyBird's alerts. */
+  .pill-eb {
+    @apply bg-sky-500/12 text-sky-300 ring-sky-500/25;
+  }
+  .chip {
+    @apply rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1.5 text-xs text-ink-300;
+  }
+  /* The interview practice card: the good-news green, a little brighter than a card. */
+  .card-practice {
+    @apply border-emerald-500/25 bg-gradient-to-br from-emerald-500/10 via-ink-900/70 to-ink-900/70;
+  }
+  /* The EarlyBird link code: big, spaced, easy to read off a phone. */
+  .code-box {
+    @apply inline-flex items-center rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-2 font-mono text-2xl font-semibold tracking-[0.3em] text-sky-100;
+  }
+  .stat {
+    @apply rounded-2xl border border-white/[0.07] bg-ink-900/70 p-4;
+  }
+  .stat-value {
+    @apply mt-1 text-3xl font-semibold text-white tabular-nums;
+  }
+  .row-link {
+    @apply block rounded-2xl border border-white/[0.07] bg-ink-900/60 p-4 transition-colors hover:border-white/[0.14] hover:bg-ink-900;
+  }
+  .bar {
+    @apply h-2 overflow-hidden rounded-full bg-white/[0.06];
+  }
+  .bar-fill {
+    @apply h-full rounded-full bg-gradient-to-r from-violet-300 to-violet-500;
+  }
+  /* The fit score as a ring (an SVG circle with pathLength 100, so the score is its
+     dash length: no inline style needed under the CSP). */
+  .score-ring {
+    @apply relative inline-grid size-12 shrink-0 place-items-center;
+  }
+  .score-ring svg {
+    @apply absolute inset-0 size-full -rotate-90;
+  }
+  .score-ring .track {
+    stroke: rgb(255 255 255 / 0.08);
+  }
+  .score-ring .value {
+    stroke: var(--color-violet-300);
+    stroke-linecap: round;
+  }
+  .score-ring b {
+    @apply text-sm font-semibold text-white tabular-nums;
+  }
+
+  /* --- Loading ----------------------------------------------------------------- */
   .spinner {
-    @apply inline-block size-4 animate-spin rounded-full border-2 border-slate-600 border-t-indigo-400;
+    @apply inline-block size-4 animate-spin rounded-full border-2 border-white/15 border-t-violet-300;
+  }
+  .skeleton {
+    @apply relative overflow-hidden rounded-lg bg-white/[0.05];
+  }
+  .skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.06), transparent);
+    animation: sheen 1.6s var(--ease-in-out-soft) infinite;
   }
   /* HTMX indicators (htmx's own inline indicator styles are off for the CSP). */
   .htmx-indicator {
@@ -144,62 +562,181 @@
   .htmx-request.htmx-indicator {
     @apply inline-flex;
   }
-  /* Run timeline and fit report (job page); the application history. */
+
+  /* --- The run: a timeline of stages (static/js/run.js draws it from the events) - */
+  .run-status {
+    @apply flex items-center justify-between gap-3 text-sm;
+  }
+  .run-status-text {
+    @apply flex items-center gap-2 font-medium text-white;
+  }
+  .run-progress {
+    @apply mt-3 h-1 overflow-hidden rounded-full bg-white/[0.06];
+  }
+  .run-progress > span {
+    @apply block h-full w-full origin-left rounded-full;
+    background: linear-gradient(90deg, var(--color-iris-2), var(--color-iris-3) 70%, #d78bff);
+    transform: scaleX(0);
+    transition: transform 0.8s var(--ease-out-expo);
+  }
+  .stepper {
+    @apply mt-5;
+  }
+  .step {
+    @apply relative grid grid-cols-[1.75rem_1fr] gap-x-3.5 pb-5 last:pb-0;
+  }
+  /* The rail between nodes, and its iris fill once the stage is done. */
+  .step::before,
+  .step::after {
+    content: "";
+    @apply absolute top-8 bottom-1 left-[calc(0.875rem-1px)] w-0.5 rounded-full;
+  }
+  .step::before {
+    @apply bg-white/[0.08];
+  }
+  .step::after {
+    background: linear-gradient(180deg, var(--color-iris-2), var(--color-iris-3));
+    transform: scaleY(0);
+    transform-origin: top;
+    transition: transform 0.7s var(--ease-out-expo);
+  }
+  .step:last-child::before,
+  .step:last-child::after {
+    display: none;
+  }
+  .step[data-state="done"]::after {
+    transform: scaleY(1);
+  }
+  .step-node {
+    @apply relative z-10 grid size-7 place-items-center rounded-full border border-white/15 bg-ink-900 text-ink-500;
+    transition:
+      background-color 0.4s ease,
+      border-color 0.4s ease,
+      color 0.4s ease;
+  }
+  .step-node > * {
+    @apply col-start-1 row-start-1;
+  }
+  .step-node .dot {
+    @apply size-1.5 rounded-full bg-current;
+  }
+  .step:not([data-state="pending"], [data-state="skipped"]) .dot {
+    display: none;
+  }
+  .step-node .sift,
+  .step-node .icon-check,
+  .step-node .icon-wait,
+  .step-node .icon-x {
+    display: none;
+  }
+  .step-node .icon-check,
+  .step-node .icon-x {
+    @apply size-3.5;
+  }
+  .step-node .icon-wait {
+    @apply size-2 rounded-full bg-current;
+  }
+  .step[data-state="active"] .step-node {
+    @apply border-violet-300/70 bg-violet-500/15 text-violet-200;
+  }
+  .step[data-state="active"] .step-node::after {
+    content: "";
+    @apply absolute inset-0 rounded-full border border-violet-300/60;
+    animation: halo 1.8s var(--ease-out-expo) infinite;
+  }
+  .step[data-state="active"] .sift {
+    display: inline-flex;
+  }
+  .step[data-state="done"] .step-node {
+    @apply border-transparent text-ink-950;
+    background: linear-gradient(135deg, var(--color-iris-1), var(--color-iris-2) 55%, var(--color-iris-3));
+  }
+  .step[data-state="done"] .icon-check {
+    display: block;
+    stroke-dasharray: 24;
+    stroke-dashoffset: 24;
+    animation: draw 0.5s 0.1s var(--ease-out-expo) forwards;
+  }
+  .step[data-state="waiting"] .step-node {
+    @apply border-amber-300/70 bg-amber-400/15 text-amber-300;
+  }
+  .step[data-state="waiting"] .step-node::after {
+    content: "";
+    @apply absolute inset-0 rounded-full border border-amber-300/60;
+    animation: halo 1.8s var(--ease-out-expo) infinite;
+  }
+  .step[data-state="waiting"] .icon-wait {
+    display: block;
+  }
+  .step[data-state="error"] .step-node {
+    @apply border-red-400/60 bg-red-500/15 text-red-300;
+  }
+  .step[data-state="error"] .icon-x {
+    display: block;
+  }
+  .step[data-state="skipped"] .step-node {
+    @apply border-dashed border-white/10 text-ink-600;
+  }
+  .step-title {
+    @apply pt-1 text-sm font-medium text-ink-500;
+    transition: color 0.4s ease;
+  }
+  .step[data-state="active"] .step-title,
+  .step[data-state="waiting"] .step-title {
+    @apply text-white;
+  }
+  .step[data-state="done"] .step-title {
+    @apply text-ink-200;
+  }
+  .step[data-state="error"] .step-title {
+    @apply text-red-200;
+  }
+  .step[data-state="skipped"] .step-title {
+    @apply text-ink-600 line-through decoration-ink-600;
+  }
+  .step-detail {
+    @apply mt-0.5 animate-rise text-sm text-ink-400;
+  }
+  .step[data-state="active"] .step-detail {
+    @apply text-ink-300;
+  }
+  .step-detail[data-tone="warn"] {
+    @apply text-amber-300;
+  }
+  .step-detail[data-tone="error"] {
+    @apply text-red-300;
+  }
+  /* Every event, word for word, folded away under the timeline. */
+  .run-log {
+    @apply mt-5 rounded-xl border border-white/[0.06] bg-white/[0.02] px-4 py-3 text-sm;
+  }
+  .run-log > summary {
+    @apply text-xs font-medium text-ink-400 hover:text-ink-200;
+  }
   .timeline {
-    @apply mt-4 space-y-1.5 border-l-2 border-slate-700 pl-4 text-sm text-slate-300;
+    @apply mt-3 space-y-1.5 border-l border-white/10 pl-4 font-mono text-xs text-ink-400;
   }
   .timeline-step_finished,
   .timeline-completed {
-    @apply text-emerald-300;
+    @apply text-emerald-300/90;
   }
   .timeline-warning,
   .timeline-awaiting_input {
-    @apply text-amber-300;
+    @apply text-amber-300/90;
   }
   .timeline-error {
     @apply font-medium text-red-300;
   }
-  .pill {
-    @apply inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset;
-  }
-  .pill-proven {
-    @apply bg-emerald-500/15 text-emerald-300 ring-emerald-500/25;
-  }
-  .pill-partial,
-  .pill-warn {
-    @apply bg-amber-500/15 text-amber-300 ring-amber-500/25;
-  }
-  .pill-missing,
-  .pill-info {
-    @apply bg-slate-700/40 text-slate-300 ring-slate-600/40;
-  }
-  .pill-block {
-    @apply bg-red-500/15 text-red-300 ring-red-500/25;
-  }
-  .chip {
-    @apply rounded-lg border border-slate-700 bg-slate-800/60 px-2.5 py-1.5 text-xs text-slate-300;
-  }
-  /* Jobs that came from EarlyBird's alerts. */
-  .pill-eb {
-    @apply bg-sky-500/15 text-sky-300 ring-sky-500/25;
-  }
-  /* The EarlyBird link code: big, spaced, easy to read off a phone. */
-  /* The interview practice card: the good-news green, a little brighter than a card. */
-  .card-practice {
-    @apply border-emerald-500/30 bg-gradient-to-br from-emerald-500/10 via-slate-900/70 to-slate-900/70;
-  }
-  .code-box {
-    @apply inline-flex items-center rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-2 font-mono text-2xl font-semibold tracking-[0.3em] text-sky-100;
-  }
-  /* Resume review (job page): the edit box shows only when "Edit" is chosen. */
+
+  /* --- Resume review (job page): the edit box shows only when "Edit" is chosen --- */
   .review-bullet {
-    @apply rounded-lg border border-slate-800 p-3;
+    @apply rounded-xl border border-white/[0.07] bg-white/[0.02] p-3.5;
   }
   .review-bullet:not(:has(input[value="edit"]:checked)) .review-edit {
     @apply hidden;
   }
   .review-bullet:has(input[value="remove"]:checked) {
-    @apply bg-slate-800/40 opacity-60;
+    @apply opacity-50;
   }
   /* Reworded lines on the review screen: removed words struck through on red, added
      words underlined on green, strong enough to see at a glance on the dark theme. */
@@ -209,51 +746,92 @@
   .diff-ins {
     @apply rounded bg-emerald-500/30 px-1 font-medium text-emerald-100 underline decoration-emerald-300 decoration-2 underline-offset-2 ring-1 ring-emerald-400/50 ring-inset;
   }
-  /* Messages (job page) and Settings: copy buttons, counters. */
+
+  /* --- Job page parts ---------------------------------------------------------- */
+  /* Messages and Settings: copy buttons, counters. */
   .message {
-    @apply mt-6 border-t border-slate-800 pt-5;
+    @apply mt-6 border-t border-white/[0.07] pt-5;
   }
   .counter {
-    @apply text-xs text-slate-400 tabular-nums;
+    @apply text-xs text-ink-400 tabular-nums;
   }
   .counter-over {
     @apply font-medium text-red-300;
   }
-  /* Referrers (job page). */
+  /* Referrers. */
   .person {
-    @apply rounded-xl border border-slate-800 bg-slate-900/40 p-4;
+    @apply rounded-xl border border-white/[0.07] bg-white/[0.02] p-4;
   }
   /* A work email (referrers and Email HR cards), a follow-up. */
   .email-box {
-    @apply mt-3 rounded-lg border border-slate-800 bg-slate-950/50 p-3;
+    @apply mt-3 rounded-xl border border-white/[0.07] bg-ink-950/50 p-3;
   }
-  /* Tracker: stat tiles, the application list. */
-  .stat {
-    @apply rounded-xl border border-slate-800 bg-slate-900/60 p-4;
+  /* The privacy page's data map. */
+  .data-map {
+    @apply w-full min-w-[40rem] border-collapse text-left text-sm;
   }
-  .stat-value {
-    @apply mt-1 text-3xl font-semibold text-white tabular-nums;
+  .data-map th,
+  .data-map td {
+    @apply border-b border-white/[0.07] px-3 py-2.5 align-top;
   }
-  .row-link {
-    @apply block rounded-xl border border-slate-800 bg-slate-900/50 p-4 transition-colors hover:border-slate-700 hover:bg-slate-900;
+  .data-map thead th {
+    @apply text-xs font-semibold tracking-wide text-ink-400 uppercase;
   }
-  .bar {
-    @apply h-2 overflow-hidden rounded-full bg-slate-800;
+  .data-map tbody th {
+    @apply font-medium text-ink-100;
   }
-  .bar-fill {
-    @apply h-full rounded-full bg-indigo-400;
+  .data-map td {
+    @apply text-ink-300;
   }
-  /* static/js/app.js shows it when an HTMX request fails. */
-  .request-error {
-    @apply fixed bottom-4 left-1/2 z-50 flex w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 items-start justify-between gap-3 rounded-lg border border-red-500/40 bg-red-950 px-4 py-3 text-sm text-red-100 shadow-lg shadow-black/40;
+
+  /* --- Site chrome ------------------------------------------------------------- */
+  .site-header {
+    @apply sticky top-0 z-40 border-b border-white/[0.06] bg-ink-950/85;
+    view-transition-name: site-header;
   }
-  .request-error-close {
-    @apply -m-1 shrink-0 rounded p-1 text-red-200 hover:bg-red-500/20 hover:text-white focus-visible:outline-2 focus-visible:outline-red-300;
+  /* Product window (home page): a quiet frame around a live-looking preview. */
+  .window {
+    @apply overflow-hidden rounded-2xl border border-white/10 bg-ink-900;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.06),
+      0 40px 80px -40px rgb(0 0 0 / 0.95),
+      0 0 0 1px rgb(139 63 240 / 0.08);
   }
-  .toast-float {
-    @apply fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-slate-100 px-4 py-2 text-sm text-slate-900 shadow-lg;
+  .window-bar {
+    @apply flex items-center gap-1.5 border-b border-white/[0.06] px-4 py-3;
   }
-  .skip-link {
-    @apply sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:rounded-md focus:bg-slate-900 focus:px-3 focus:py-2 focus:text-white focus:shadow;
+  .window-bar > i {
+    @apply size-2.5 rounded-full bg-white/10;
+  }
+  .float {
+    animation: float 7s ease-in-out infinite;
+  }
+  .feature {
+    @apply rounded-2xl border border-white/[0.07] bg-white/[0.02] p-5 transition-colors;
+  }
+  @media (hover: hover) {
+    .feature:hover {
+      @apply border-white/[0.13] bg-white/[0.035];
+    }
+  }
+  .feature-icon {
+    @apply mb-4 inline-grid size-9 place-items-center rounded-xl border border-violet-400/20 bg-violet-500/10 text-violet-200;
+  }
+}
+
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Motion off: nothing loops, nothing slides. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

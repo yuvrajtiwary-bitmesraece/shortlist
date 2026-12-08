@@ -7,10 +7,10 @@
   {% if form.non_field_errors %}<div class="alert-error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
   {% include "profiles/_field.html" with field=form.text %}
   {% include "profiles/_field.html" with field=form.url %}
-  <p class="text-sm text-slate-400">The job text goes to our AI to find the requirements. Instructions hidden inside a job post are ignored.</p>
+  <p class="text-sm text-ink-400">The job text goes to our AI to find the requirements. Instructions hidden inside a job post are ignored.</p>
   <div class="flex flex-wrap items-center gap-3">
     <button type="submit" class="btn btn-primary">Save the job</button>
-    <span id="saving" class="htmx-indicator items-center gap-2 text-sm text-slate-400" role="status">
+    <span id="saving" class="htmx-indicator items-center gap-2 text-sm text-ink-400" role="status">
       <span class="spinner" aria-hidden="true"></span> Saving…
     </span>
   </div>

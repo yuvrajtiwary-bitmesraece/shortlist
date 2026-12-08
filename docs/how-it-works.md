@@ -64,6 +64,14 @@ No key is needed (`web/shortlist/emails/finder.py`). **Find their work emails** 
 - The AI service writes the cold email to each person from the user's template with their first name, reusing the job's checked "why me" line. It gets only an id and a first name, never the address.
 - **Open in Gmail** opens a compose window addressed to them with the email filled in; the user sends it. Nothing goes out from Shortlist.
 
+## How the site looks and stays smooth
+
+One dark theme, "Iris", lives in `web/tailwind/input.css`: ink (near-black with a faint violet cast) for surfaces and text, iris (lavender → violet → purple, the logo tile's three stops) for the brand. Type is Geist and Geist Mono, self-hosted in `web/static/fonts` (SIL Open Font License), so no font comes from another site and the CSP stays `font-src 'self'`. The logo is a list narrowing to a spark on the iris tile (`web/static/img/brand`, drawn inline by `templates/includes/logo_tile.html`); "working" anywhere is that list sifting (the `.sift` bars).
+
+A run shows as a timeline of seven stages (read the job, match your evidence, check for deal-breakers, tailor your resume, your review, make the PDF, write your messages), each pending, working, done, waiting for you, stopped or skipped, with one plain line under it. `static/js/run.js` draws it from the run's events alone, so the live stream, the polling fallback and a reload look the same; every event, word for word, stays in a fold below it. A finished run folds its stages behind "Show the steps".
+
+Smoothness rules: no backdrop blur on cards or large areas (it repaints on every scroll frame); looping motion only moves transform and opacity; the background glow and grain are one fixed layer painted once; pages cross-fade where the browser supports cross-document view transitions; and with reduced motion nothing loops or slides.
+
 ## How an application is tracked
 
 **I applied** on the job page creates the application with the channels used: applied on the site, asked for a referral, emailed someone. The last two are ticked for the user from what they marked sent (**Request sent** on a referrer, **I sent it** on an email), and those go into its history with their own dates.

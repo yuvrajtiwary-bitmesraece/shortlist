@@ -1,0 +1,9 @@
+Geist and Geist Mono
+Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
+
+These fonts are licensed under the SIL Open Font License, Version 1.1.
+The licence, with a FAQ, is at https://openfontlicense.org
+
+The files here are the Latin and Latin Extended subsets of the variable fonts
+(weights 400 to 600), as shipped with Next.js. They were copied on 2026-12-08 from
+a local Next.js install; nothing was changed.

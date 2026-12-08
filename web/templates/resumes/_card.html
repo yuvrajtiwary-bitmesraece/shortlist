@@ -2,7 +2,7 @@
 {% if resume %}
 <section class="card mt-6" aria-labelledby="resume-heading">
   <h2 id="resume-heading" class="text-lg font-semibold">Your tailored resume</h2>
-  <p class="mt-1 text-sm text-slate-400">
+  <p class="mt-1 text-sm text-ink-400">
     {{ resume.file_name }}{% if resume.pages and resume.pages > 1 %} · <span class="font-medium text-amber-300">{{ resume.pages }} pages: remove a few lines and run it again for one page</span>{% endif %}
   </p>
   <div class="mt-3 flex flex-wrap gap-2">
@@ -11,18 +11,18 @@
   {% if share_url %}
     <div class="mt-4">
       <label for="share-link" class="text-sm font-medium">Share link</label>
-      <p class="text-xs text-slate-400">Anyone with this link can open the PDF. Search engines won't list it.</p>
+      <p class="text-xs text-ink-400">Anyone with this link can open the PDF. Search engines won't list it.</p>
       <div class="mt-1 flex flex-wrap gap-2">
-        <input id="share-link" type="text" readonly value="{{ share_url }}" class="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2 text-sm text-slate-100">
+        <input id="share-link" type="text" readonly value="{{ share_url }}" class="min-w-0 flex-1 rounded-lg border border-ink-700 bg-ink-950/60 px-3 py-2 text-sm text-ink-100">
         <button type="button" class="btn btn-secondary" data-action="copy-link" data-target="share-link">Copy</button>
         <button type="button" class="btn btn-secondary"
                 hx-post="{% url 'resume_revoke' resume.id %}" hx-target="#resume" hx-swap="innerHTML"
                 hx-confirm="Revoke this link? Anyone who has it won't be able to open the PDF.">Revoke link</button>
       </div>
-      <p class="mt-1 text-xs text-slate-400" data-copy-status role="status"></p>
+      <p class="mt-1 text-xs text-ink-400" data-copy-status role="status"></p>
     </div>
   {% else %}
-    <p class="mt-4 text-sm text-slate-400">The share link is revoked. Only you can open this PDF.</p>
+    <p class="mt-4 text-sm text-ink-400">The share link is revoked. Only you can open this PDF.</p>
   {% endif %}
 </section>
 {% endif %}

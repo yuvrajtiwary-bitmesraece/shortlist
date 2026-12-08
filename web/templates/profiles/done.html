@@ -2,35 +2,35 @@
 {% block head_title %}Your evidence · Shortlist{% endblock head_title %}
 {% block content %}
 <h1 class="text-2xl font-semibold">Your evidence</h1>
-<p class="mt-2 max-w-2xl text-slate-400">These are the lines Shortlist can cite. A tailored resume can only reword and reorder them, never add to them.</p>
+<p class="mt-2 max-w-2xl text-ink-400">These are the lines Shortlist can cite. A tailored resume can only reword and reorder them, never add to them.</p>
 <div class="mt-3">{% include "profiles/_index_status.html" with error="" %}</div>
 
 <section class="card mt-6" aria-labelledby="from-resume">
   <div class="flex flex-wrap items-baseline justify-between gap-2">
-    <h2 id="from-resume" class="text-lg font-semibold">From your resume <span class="text-sm font-normal text-slate-400">({{ resume_items|length }})</span></h2>
+    <h2 id="from-resume" class="text-lg font-semibold">From your resume <span class="text-sm font-normal text-ink-400">({{ resume_items|length }})</span></h2>
     <a href="{% url 'onboarding_resume' %}" class="link text-sm">Upload a new resume</a>
   </div>
   {% if resume_items %}
-    <ul class="mt-4 divide-y divide-slate-800">
+    <ul class="mt-4 divide-y divide-ink-800">
       {% for item in resume_items %}
-        <li class="py-2"><p class="text-xs text-slate-400">{{ item.source_ref }}</p><p class="text-sm">{{ item.text }}</p></li>
+        <li class="py-2"><p class="text-xs text-ink-400">{{ item.source_ref }}</p><p class="text-sm">{{ item.text }}</p></li>
       {% endfor %}
     </ul>
   {% else %}
-    <p class="mt-3 text-sm text-slate-400">Nothing yet. <a href="{% url 'onboarding_resume' %}" class="link">Upload your resume</a> to start.</p>
+    <p class="mt-3 text-sm text-ink-400">Nothing yet. <a href="{% url 'onboarding_resume' %}" class="link">Upload your resume</a> to start.</p>
   {% endif %}
 </section>
 
 <section class="card mt-6" aria-labelledby="from-github">
-  <h2 id="from-github" class="text-lg font-semibold">From GitHub <span class="text-sm font-normal text-slate-400">({{ github_items|length }})</span></h2>
-  <p class="mt-1 text-sm text-slate-400">Optional. We read your public merged pull requests and your own repositories; nothing private.</p>
+  <h2 id="from-github" class="text-lg font-semibold">From GitHub <span class="text-sm font-normal text-ink-400">({{ github_items|length }})</span></h2>
+  <p class="mt-1 text-sm text-ink-400">Optional. We read your public merged pull requests and your own repositories; nothing private.</p>
   <form method="post" action="{% url 'onboarding_github' %}" class="mt-4 flex flex-wrap items-end gap-3">
     {% csrf_token %}
     {% include "profiles/_field.html" with field=github_form.github_username wrap="min-w-56 flex-1" %}
     <button type="submit" class="btn btn-secondary">{% if github_items %}Refresh from GitHub{% else %}Import from GitHub{% endif %}</button>
   </form>
   {% if github_items %}
-    <ul class="mt-4 divide-y divide-slate-800">
+    <ul class="mt-4 divide-y divide-ink-800">
       {% for item in github_items %}
         <li class="py-2 text-sm"><a href="{{ item.url }}" class="link" rel="noopener noreferrer" target="_blank">{{ item.text }}</a></li>
       {% endfor %}
@@ -40,7 +40,7 @@
 
 <section class="card mt-6" aria-labelledby="next-step">
   <h2 id="next-step" class="text-lg font-semibold">Next: check your fit for a job</h2>
-  <p class="mt-1 text-sm text-slate-400">Paste a job post or a link. Each requirement is checked against the evidence above.</p>
+  <p class="mt-1 text-sm text-ink-400">Paste a job post or a link. Each requirement is checked against the evidence above.</p>
   <a href="{% url 'jobs_new' %}" class="btn btn-primary mt-4">Add a job</a>
 </section>
 {% endblock content %}

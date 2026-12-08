@@ -2,39 +2,115 @@
 {% block head_title %}Shortlist · get the callback{% endblock head_title %}
 {% block content %}
 {% if user.is_authenticated %}
-  <section class="card max-w-2xl">
-    <h1 class="text-2xl font-semibold">Welcome{% if user.first_name %}, {{ user.first_name }}{% endif %}</h1>
-    <p class="mt-2 text-slate-400">Shortlist turns your resume into evidence for every application.</p>
-    <a href="{% url 'onboarding' %}" class="btn btn-primary mt-4">Continue</a>
+  <section class="mx-auto max-w-2xl py-6 text-center sm:py-12">
+    {% include "includes/logo_tile.html" with size="size-12 float" %}
+    <h1 class="mt-6 text-3xl font-semibold sm:text-4xl">Welcome back{% if user.first_name %}, {{ user.first_name }}{% endif %}.</h1>
+    <p class="mt-3 text-ink-400">Pick up where you left off: paste a job, check your fit, and send an application you can stand behind.</p>
+    <div class="mt-7 flex flex-wrap justify-center gap-2">
+      <a href="{% url 'onboarding' %}" class="btn btn-primary">Continue</a>
+      <a href="{% url 'jobs_new' %}" class="btn btn-secondary">Add a job</a>
+    </div>
   </section>
 {% else %}
-  <section class="max-w-2xl">
-    <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Turn a job post into an honest, tailored application.</h1>
-    <p class="mt-4 text-lg text-slate-400">A fit check, a one-page resume, people to ask for a referral, and messages ready to send, in minutes. Then Shortlist tracks what happens, so you learn what gets you callbacks.</p>
-    <div class="mt-6">{% include "includes/google_signin.html" %}</div>
-    {% if demo_enabled %}
-      <form method="post" action="{% url 'demo' %}" class="mt-4">
-        {% csrf_token %}
-        <button type="submit" class="btn btn-secondary">Try the demo</button>
-        <span class="ml-2 text-sm text-slate-400">A sample account: no sign-in, nothing saved.</span>
-      </form>
-    {% endif %}
+  {# Hero #}
+  <section class="mx-auto max-w-3xl pt-6 text-center sm:pt-14">
+    <p class="pill pill-iris mx-auto">
+      <svg class="size-3" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M16 4C17 12 20 15 28 16C20 17 17 20 16 28C15 20 12 17 4 16C12 15 15 12 16 4Z"/></svg>
+      Your job hunt, narrowed down
+    </p>
+    <h1 class="mt-6 text-4xl leading-[1.05] font-semibold tracking-tight sm:text-6xl">Every application,<br><span class="text-iris">tailored and true.</span></h1>
+    <p class="mx-auto mt-6 max-w-xl text-base text-ink-300 sm:text-lg">Paste a job. Shortlist checks your fit line by line against your own resume, tailors a one-page resume from your own words, and finds people who could refer you. You send everything yourself.</p>
+    <div class="mt-8 flex flex-col items-center gap-3">
+      <div class="flex flex-wrap items-start justify-center gap-3">
+        {% include "includes/google_signin.html" with quiet=True %}
+        {% if demo_enabled %}
+          <form method="post" action="{% url 'demo' %}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-secondary">Try the demo</button>
+          </form>
+        {% endif %}
+      </div>
+      <p class="max-w-md text-xs text-ink-500">We only ask Google for your name, email and profile picture. Shortlist never reads or sends your email.{% if demo_enabled %} The demo is a sample account: no sign-in, nothing saved.{% endif %}</p>
+    </div>
   </section>
 
-  <section class="mt-12" aria-labelledby="how-it-works">
-    <h2 id="how-it-works" class="text-xl font-semibold">How it works</h2>
-    <ol class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      <li class="card"><p class="font-medium">1. Paste a job</p><p class="mt-1 text-sm text-slate-400">Paste the post or a link, or open one straight from an EarlyBird alert.</p></li>
-      <li class="card"><p class="font-medium">2. See your fit</p><p class="mt-1 text-sm text-slate-400">Every requirement is checked against your own resume and GitHub, with the proof shown.</p></li>
-      <li class="card"><p class="font-medium">3. Approve a one-page resume</p><p class="mt-1 text-sm text-slate-400">Tailored to the job. Every line traces back to something you actually did.</p></li>
-      <li class="card"><p class="font-medium">4. Ask for a referral</p><p class="mt-1 text-sm text-slate-400">Five people worth asking, with a note and an email ready. You send them yourself.</p></li>
-      <li class="card"><p class="font-medium">5. Track and follow up</p><p class="mt-1 text-sm text-slate-400">One-tap reply checks, follow-ups on time, and your callback rate by channel.</p></li>
+  {# Product window: what a run looks like (an illustration, not a real person's run). #}
+  <section class="relative mx-auto mt-14 max-w-3xl sm:mt-20" aria-label="What a run looks like">
+    <div class="pointer-events-none absolute -inset-x-10 -top-10 -bottom-6 -z-10 rounded-[3rem] bg-violet-600/10 blur-3xl" aria-hidden="true"></div>
+    <div class="window float">
+      <div class="window-bar"><i></i><i></i><i></i><span class="ml-3 text-xs text-ink-500">Backend Engineer · Example Labs</span></div>
+      <div class="grid gap-6 p-5 sm:grid-cols-[1fr_auto] sm:p-7">
+        <div>
+          <div class="run-status">
+            <p class="run-status-text"><span class="sift text-violet-300" aria-hidden="true"><i></i><i></i><i></i></span> Working on it</p>
+            <span class="text-xs text-ink-400 tabular-nums">4 of 7</span>
+          </div>
+          <div class="run-progress"><span class="w-[43%] [transform:none]"></span></div>
+          <ol class="stepper">
+            {% include "includes/demo_step.html" with state="done" title="Read the job" detail="12 requirements, 4 must-haves." %}
+            {% include "includes/demo_step.html" with state="done" title="Match your evidence" detail="Proven 3 of 4 must-haves, with your own lines as proof." %}
+            {% include "includes/demo_step.html" with state="done" title="Check for deal-breakers" detail="No deal-breakers." %}
+            {% include "includes/demo_step.html" with state="active" title="Tailor your resume" detail="Checking every line against your evidence…" %}
+            {% include "includes/demo_step.html" with state="pending" title="Your review" %}
+          </ol>
+        </div>
+        <div class="hidden flex-col items-center gap-2 border-l border-white/[0.06] pl-6 sm:flex">
+          <div class="score-ring size-24">
+            <svg viewBox="0 0 36 36" aria-hidden="true"><circle class="track" cx="18" cy="18" r="15.5" fill="none" stroke-width="3"/><circle class="value" cx="18" cy="18" r="15.5" fill="none" stroke-width="3" pathLength="100" stroke-dasharray="82 100"/></svg>
+            <b class="text-2xl">82</b>
+          </div>
+          <p class="text-xs text-ink-400">Fit score</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  {# How it works #}
+  <section class="mt-24 sm:mt-32" aria-labelledby="how-it-works">
+    <div class="text-center">
+      <p class="eyebrow">How it works</p>
+      <h2 id="how-it-works" class="mt-3 text-3xl font-semibold sm:text-4xl">From job post to sent, in minutes.</h2>
+    </div>
+    <ol class="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <li class="feature">
+        <span class="feature-icon"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6a2 2 0 0 1 2 2v14l-5-3-5 3V6a2 2 0 0 1 2-2z"/></svg></span>
+        <p class="font-medium text-white">Paste a job</p>
+        <p class="mt-1.5 text-sm text-ink-400">Paste the post or a link, or open one straight from an EarlyBird alert.</p>
+      </li>
+      <li class="feature">
+        <span class="feature-icon"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span>
+        <p class="font-medium text-white">See your fit</p>
+        <p class="mt-1.5 text-sm text-ink-400">Every requirement is checked against your own resume and GitHub, with the proof shown.</p>
+      </li>
+      <li class="feature">
+        <span class="feature-icon"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></span>
+        <p class="font-medium text-white">Approve a one-page resume</p>
+        <p class="mt-1.5 text-sm text-ink-400">Tailored to the job. Every line traces back to something you actually did.</p>
+      </li>
+      <li class="feature">
+        <span class="feature-icon"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21 20c0-2.6-1.6-4.8-4-5.6"/></svg></span>
+        <p class="font-medium text-white">Ask for a referral</p>
+        <p class="mt-1.5 text-sm text-ink-400">People worth asking, with a note and an email ready. You send them yourself.</p>
+      </li>
+      <li class="feature">
+        <span class="feature-icon"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/></svg></span>
+        <p class="font-medium text-white">Track and follow up</p>
+        <p class="mt-1.5 text-sm text-ink-400">One-tap reply checks, follow-ups on time, and your callback rate by channel.</p>
+      </li>
+      <li class="feature">
+        <span class="feature-icon"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.4 3.4 8.4 8 9 4.6-.6 8-4.6 8-9V6z"/></svg></span>
+        <p class="font-medium text-white">Nothing invented</p>
+        <p class="mt-1.5 text-sm text-ink-400">Shortlist only selects, reorders and rewords your own lines. It never adds skills, numbers or results you didn't show.</p>
+      </li>
     </ol>
   </section>
 
-  <section class="mt-12 max-w-2xl" aria-labelledby="nothing-invented">
-    <h2 id="nothing-invented" class="text-xl font-semibold">Nothing invented</h2>
-    <p class="mt-2 text-slate-400">Shortlist only selects, reorders and rewords your own lines. It never adds skills, numbers or results you didn't show, and nothing is sent without you.</p>
+  {# Closing call #}
+  <section class="card card-feature mx-auto mt-24 max-w-3xl overflow-hidden px-6 py-12 text-center sm:mt-32">
+    {% include "includes/logo_tile.html" with size="size-11" %}
+    <h2 class="mt-5 text-2xl font-semibold sm:text-3xl">Apply like you were already shortlisted.</h2>
+    <p class="mx-auto mt-3 max-w-md text-ink-400">Free to start. Your resume, your words, your send button.</p>
+    <div class="mt-7 flex justify-center">{% include "includes/google_signin.html" with quiet=True %}</div>
   </section>
 {% endif %}
 {% endblock content %}

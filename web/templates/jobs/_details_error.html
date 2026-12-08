@@ -1,5 +1,5 @@
-<h2 id="details-heading" class="text-lg font-semibold">What the job asks for</h2>
-<p class="alert-error mt-3" role="alert">{{ error }}{% if "Gemini key" in error %}
+{# Swapped into #details on the job page, under its "What the job asks for" header. #}
+<p class="alert-error" role="alert">{{ error }}{% if "Gemini key" in error %}
   <a href="{% url 'key_page' 'gemini' %}?next={% url 'job_detail' job.id %}" class="link ml-1">Add your free Gemini key →</a>{% endif %}</p>
 <button type="button" class="btn btn-secondary mt-3"
         hx-get="{% url 'job_details' job.id %}" hx-target="#details" hx-swap="innerHTML"

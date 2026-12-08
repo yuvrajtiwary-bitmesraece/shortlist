@@ -1,41 +1,55 @@
 {% extends "base.html" %}
 {% block head_title %}Jobs · Shortlist{% endblock head_title %}
 {% block content %}
-<div class="flex flex-wrap items-center justify-between gap-3">
-  <h1 class="text-2xl font-semibold">Jobs</h1>
-  <a href="{% url 'jobs_new' %}" class="btn btn-primary">Add a job</a>
+<div class="flex flex-wrap items-end justify-between gap-4">
+  <div>
+    <p class="eyebrow">Your shortlist</p>
+    <h1 class="mt-2 text-3xl font-semibold">Jobs</h1>
+  </div>
+  <a href="{% url 'jobs_new' %}" class="btn btn-primary">
+    <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    Add a job
+  </a>
 </div>
 {% if items %}
-  <ul class="card mt-6 divide-y divide-slate-800 p-0">
+  <ul class="mt-8 space-y-2.5">
     {% for item in items %}
       <li>
-        <a href="{% url 'job_detail' item.job_id %}" class="flex items-center justify-between gap-4 px-5 py-3 hover:bg-slate-800/60 focus-visible:outline-2 focus-visible:outline-indigo-400">
+        <a href="{% url 'job_detail' item.job_id %}" class="row-link group flex items-center justify-between gap-4 px-5 py-4">
           <span class="min-w-0">
-            <span class="block truncate font-medium">{{ item.job.display_title }}</span>
-            <span class="block truncate text-sm text-slate-400">{{ item.job.display_company|default:"Company not read yet" }} · added {{ item.created_at|date:"j M" }}</span>
+            <span class="block truncate font-medium text-white">{{ item.job.display_title }}</span>
+            <span class="mt-0.5 block truncate text-sm text-ink-400">{{ item.job.display_company|default:"Company not read yet" }} · added {{ item.created_at|date:"j M" }}</span>
             {% if item.origin == "earlybird" or item.job.closed_at or item.run_status %}
-              <span class="mt-1.5 flex flex-wrap gap-1.5">
+              <span class="mt-2 flex flex-wrap gap-1.5">
                 {% if item.origin == "earlybird" %}<span class="pill pill-eb">EarlyBird{% if item.eb_score is not None %} · {{ item.eb_score }}{% endif %}</span>{% endif %}
                 {% if item.job.closed_at %}<span class="pill pill-warn">Closed</span>{% endif %}
-                {% if item.run_status == "queued" or item.run_status == "running" %}<span class="pill pill-info">Preparing…</span>
+                {% if item.run_status == "queued" or item.run_status == "running" %}<span class="pill pill-iris"><span class="sift" aria-hidden="true"><i></i><i></i><i></i></span> Preparing…</span>
                 {% elif item.run_status == "awaiting_input" %}<span class="pill pill-proven">Ready for you</span>{% endif %}
               </span>
             {% endif %}
           </span>
-          {% if item.fit_score is not None %}
-            <span class="pill pill-missing" title="Fit score">{{ item.fit_score }}/100</span>
-          {% else %}
-            <span class="text-xs text-slate-400">Not checked</span>
-          {% endif %}
+          <span class="flex shrink-0 items-center gap-3">
+            {% if item.fit_score is not None %}
+              <span class="score-ring" title="Fit score {{ item.fit_score }}/100">
+                <svg viewBox="0 0 36 36" aria-hidden="true"><circle class="track" cx="18" cy="18" r="15.5" fill="none" stroke-width="3"/><circle class="value" cx="18" cy="18" r="15.5" fill="none" stroke-width="3" pathLength="100" stroke-dasharray="{{ item.fit_score }} 100"/></svg>
+                <b>{{ item.fit_score }}</b>
+                <span class="sr-only">Fit score {{ item.fit_score }}/100</span>
+              </span>
+            {% else %}
+              <span class="text-xs text-ink-500">Not checked</span>
+            {% endif %}
+            <svg class="size-4 text-ink-600 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:text-ink-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </span>
         </a>
       </li>
     {% endfor %}
   </ul>
 {% else %}
-  <section class="card mt-6 max-w-xl">
-    <p class="font-medium">No jobs yet.</p>
-    <p class="mt-1 text-sm text-slate-400">Paste a job post or a link, and Shortlist checks each requirement against your own evidence.{% if earlybird_available %} Or <a href="{% url 'settings' %}#earlybird-card" class="link">connect EarlyBird</a>, and its alerts land here.{% endif %}</p>
-    <a href="{% url 'jobs_new' %}" class="btn btn-primary mt-4">Add your first job</a>
+  <section class="card mx-auto mt-10 max-w-xl px-6 py-10 text-center">
+    {% include "includes/logo_tile.html" with size="size-11" %}
+    <p class="mt-5 text-lg font-semibold text-white">No jobs yet.</p>
+    <p class="mx-auto mt-2 max-w-sm text-sm text-ink-400">Paste a job post or a link, and Shortlist checks each requirement against your own evidence.{% if earlybird_available %} Or <a href="{% url 'settings' %}#earlybird-card" class="link">connect EarlyBird</a>, and its alerts land here.{% endif %}</p>
+    <a href="{% url 'jobs_new' %}" class="btn btn-primary mt-6">Add your first job</a>
   </section>
 {% endif %}
 {% endblock content %}
