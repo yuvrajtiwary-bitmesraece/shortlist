@@ -156,7 +156,7 @@ def applications(request: HttpRequest) -> HttpResponse:
 class FollowupBox:
     draft: OutreachDraft
     email: bool
-    to: str  # the address, for an email to someone Hunter found
+    to: str  # the address, for an email to a work address we found
     name: str
     linkedin_url: str
     gmail_url: str

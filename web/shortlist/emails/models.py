@@ -1,9 +1,13 @@
-"""Work emails Hunter found for the user (spec 3.3, 3.10).
+"""Work emails found for the user (spec 3.3, 3.10, delta 2026-12-08).
 
-Only what the card shows: the address, the person's name and position (so the user can
-pick an HR person and the email greets them), Hunter's confidence and verification.
-Stored only after the user clicks, once per person (or per job for HR): clicking again
-costs nothing.
+Only what the card shows: the address, the person's name and position (so the email
+greets them), where the address was seen or why it's likely, and, for addresses Hunter
+found before Shortlist stopped using it, Hunter's confidence and verification. Stored
+only after the user clicks, per (user, job); deleted after 30 days unless the user
+applied to that job (tasks/maintenance.py).
+
+`CompanyMail` keeps what the public sources said about a company's domain for 7 days, so
+the next person asking about the same company costs nothing.
 """
 
 from django.conf import settings
@@ -16,8 +20,11 @@ from shortlist.referrers.models import ReferrerCandidate
 
 class EmailContact(models.Model):
     class Source(models.TextChoices):
-        FINDER = "hunter_finder"  # "Find email" on a person
-        DOMAIN = "hunter_domain"  # "Find HR emails" for the job
+        PUBLIC = "public"  # published: the company's site, a web page, a commit
+        LIKELY = "likely"  # the company's pattern applied to the person's name
+        INBOX = "inbox"  # a hiring or general inbox the company publishes
+        FINDER = "hunter_finder"  # Hunter's "Find email" (no longer offered)
+        DOMAIN = "hunter_domain"  # Hunter's "Find HR emails" (no longer offered)
 
     class Verification(models.TextChoices):
         UNKNOWN = "unknown", "Not checked"
@@ -40,8 +47,11 @@ class EmailContact(models.Model):
     email = models.EmailField(max_length=254)
     full_name = models.CharField(max_length=200, blank=True)
     position = models.CharField(max_length=200, blank=True)
-    confidence = models.PositiveSmallIntegerField(null=True, blank=True)  # 0-100, Hunter's
+    # 0-100: for a likely address, the share of public ones that fit the pattern
+    confidence = models.PositiveSmallIntegerField(null=True, blank=True)
     source = models.CharField(max_length=20, choices=Source.choices)
+    found_at = models.URLField(max_length=500, blank=True)  # the page or repository
+    basis = models.CharField(max_length=200, blank=True)  # why a likely address is likely
     verification = models.CharField(
         max_length=10, choices=Verification.choices, default=Verification.UNKNOWN
     )
@@ -58,3 +68,23 @@ class EmailContact(models.Model):
 
     def __str__(self) -> str:
         return f"{self.source} {self.id}"  # never the address
+
+
+class CompanyMail(models.Model):
+    """What the public sources said about one company's email domain, for 7 days:
+    whether it takes email, its GitHub org, and the addresses seen (with the name a
+    commit gave, and where). Public data only; deleted after 30 days."""
+
+    domain = models.CharField(max_length=200, unique=True)
+    company_key = models.CharField(max_length=200, db_index=True)  # "razorpay"
+    mx = models.BooleanField(null=True)
+    org = models.CharField(max_length=100, blank=True)
+    seen = models.JSONField(default=list, blank=True)  # [{"email", "name", "where"}]
+    counts = models.JSONField(default=dict, blank=True)  # per source, for /status
+    checked_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "company_mail"
+
+    def __str__(self) -> str:
+        return self.domain

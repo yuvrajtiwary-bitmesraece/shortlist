@@ -1,4 +1,5 @@
-"""The cold email to each HR person Hunter found (spec 3.10).
+"""The cold email to each address on the Email HR card (spec 3.10): the company's hiring
+inboxes ("Hi there"), and any HR person Hunter found before Shortlist stopped using it.
 
 Written by the AI service from the user's cold email template with the person's first
 name, like the referrers' messages (referrers/notes.py writes those, emails included).

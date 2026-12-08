@@ -1,5 +1,5 @@
-"""Each person's connection note, referral request and, once Hunter found their address,
-cold email (spec 3.8, 3.9, 3.10).
+"""Each person's connection note, referral request and, once "Find work emails" gave them
+an address, cold email (spec 3.8, 3.9, 3.10).
 
 The AI service writes them from the user's templates with the person's first name (the
 template and shortening rules live only there), and web stores them as outreach drafts

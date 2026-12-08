@@ -1,12 +1,15 @@
-"""Exa client (delta 2026-12-08): people search on Shortlist's own key.
+"""Exa client (delta 2026-12-08): people search on Shortlist's own key, and the web and
+company searches that find work emails (emails/finder.py).
 
 Checked against Exa's docs in December 2026:
 - POST https://api.exa.ai/search with a JSON body; the key goes in the x-api-key header.
 - `category: "people"` returns public professional profiles. A result can carry a
   person entity with `workHistory` (title, company, dates) and `educationHistory`.
   People search doesn't take `excludeDomains` or published-date filters.
-- About $0.007 a search ("auto", up to 10 results); highlights add $0.001 a page. The
-  answer says what it cost in `costDollars.total`.
+- `category: "company"` returns company home pages. With no category it searches the
+  whole web; `contents.text.maxCharacters` returns each page's text as `text`.
+- About $0.007 a search ("auto", up to 10 results); page text or highlights add $0.001
+  a page. The answer says what it cost in `costDollars.total`.
 - The free plan gives $10 of credit a month and 10 searches a second.
 
 Nothing about the people found is logged: only counts, link hosts and the shape of
@@ -57,20 +60,31 @@ class SearchResult:
     cost_usd: float = 0.0
 
 
-def search(key: str, query: str, *, num_results: int = 10, highlight: str = "") -> SearchResult:
-    """One people search. `highlight`: also return the passages of each profile that
-    best match this text (used to show where someone studied). Raises ExaError."""
+def search(
+    key: str,
+    query: str,
+    *,
+    num_results: int = 10,
+    highlight: str = "",
+    category: str | None = "people",
+    text_chars: int = 0,
+) -> SearchResult:
+    """One search (people, by default). `highlight`: also return the passages of each
+    result that best match this text (used to show where someone studied). `text_chars`:
+    also return up to this much of each page's text. Raises ExaError."""
     if not 1 <= num_results <= MAX_RESULTS:
         raise ValueError(f"num_results must be from 1 to {MAX_RESULTS}")
     outside.guard("Exa")
-    body: dict[str, Any] = {
-        "query": query,
-        "type": "auto",
-        "category": "people",
-        "numResults": num_results,
-    }
+    body: dict[str, Any] = {"query": query, "type": "auto", "numResults": num_results}
+    if category:
+        body["category"] = category
+    contents: dict[str, Any] = {}
     if highlight:
-        body["contents"] = {"highlights": {"query": highlight, "maxCharacters": 500}}
+        contents["highlights"] = {"query": highlight, "maxCharacters": 500}
+    if text_chars:
+        contents["text"] = {"maxCharacters": text_chars}
+    if contents:
+        body["contents"] = contents
     try:
         response = httpx.post(
             URL,
@@ -100,7 +114,13 @@ def search(key: str, query: str, *, num_results: int = 10, highlight: str = "") 
         spent = float(total) if total is not None else 0.0
     except (TypeError, ValueError):
         spent = 0.0
-    _log_shape(results, spent)
+    if category == "people":
+        _log_shape(results, spent)
+    else:
+        with_text = sum(1 for r in results if r.get("text"))
+        logger.info(
+            "exa %s results=%d text=%d cost=%.4f", category or "web", len(results), with_text, spent
+        )
     return SearchResult(results=results, cost_usd=spent)
 
 

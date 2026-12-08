@@ -1,8 +1,8 @@
 """Messages for named people, stored as outreach drafts (spec 3.8, 3.9, 3.10).
 
 The AI service writes them from the user's templates with the person's first name: a
-connection note and referral request for a referrer, a cold email for someone whose
-address Hunter found. Web stores them here and shows them on the job's cards.
+connection note and referral request for a referrer, a cold email for an address
+"Find work emails" found. Web stores them here and shows them on the job's cards.
 
 `basis()` fingerprints what they're made from: the templates, brief, name, links,
 Premium setting, the job, and the latest approved resume (its share link, and the run

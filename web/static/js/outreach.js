@@ -1,6 +1,6 @@
 // Messages and settings (spec 3.8, 3.10, 3.16): copy buttons with a toast, live
 // character and word counters, and the "Open in Gmail" link kept in step with edits to
-// the email (addressed to `data-email-to` when Hunter found an address). Everything is
+// the email (addressed to `data-email-to`, the address on the card). Everything is
 // delegated from document, so it also works on parts HTMX swaps in. Text is only ever
 // set with textContent.
 (() => {

@@ -15,21 +15,21 @@ from django.test import RequestFactory
 from shortlist.accounts import demo
 from shortlist.accounts.middleware import SAMPLE_PDF, DemoMiddleware, refuse
 from shortlist.common import outside
-from shortlist.emails import hunter
+from shortlist.emails import finder
 from shortlist.runs import ai_client
 
 
 def test_guard_only_refuses_while_blocked() -> None:
-    outside.guard("Hunter")  # nothing happens outside a demo request
+    outside.guard("Exa")  # nothing happens outside a demo request
     token = outside.block()
     try:
         assert outside.blocked()
-        with pytest.raises(outside.DemoBlocked, match="Hunter"):
-            outside.guard("Hunter")
+        with pytest.raises(outside.DemoBlocked, match="Exa"):
+            outside.guard("Exa")
     finally:
         outside.unblock(token)
     assert not outside.blocked()
-    outside.guard("Hunter")
+    outside.guard("Exa")
 
 
 def test_clients_refuse_before_sending(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -42,7 +42,9 @@ def test_clients_refuse_before_sending(monkeypatch: pytest.MonkeyPatch) -> None:
         with pytest.raises(outside.DemoBlocked):
             ai_client._post("/v1/anything", {}, 1.0)
         with pytest.raises(outside.DemoBlocked):
-            hunter._call("/email-finder", "key")
+            finder.mail_server("northwind.example")
+        with pytest.raises(outside.DemoBlocked):
+            finder.github("northwind.example", "Northwind Labs", [], "")
     finally:
         outside.unblock(token)
 

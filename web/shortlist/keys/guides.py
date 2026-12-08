@@ -5,11 +5,6 @@ peopledatalabs.com/signup with a work email (personal addresses aren't accepted)
 key under Account > API Keys, and a free plan of up to 100 people a month. Its sign-up
 steps don't mention a card.
 
-Hunter's were checked in its API docs and pricing page in December 2026: sign-up at
-hunter.io/users/sign_up, keys at hunter.io/api-keys, and a free plan of 50 credits a
-month. The pricing page doesn't say whether a card or a work email is needed, so the
-notes don't promise either; Yuvraj checks at sign-up (runbook).
-
 Gemini's were checked in Google's API key, pricing and rate-limit docs in December
 2026: AI Studio makes a Google Cloud project and a key for a new user once they accept
 its terms; the free tier is free of charge and its content is used to improve Google's
@@ -91,57 +86,6 @@ PDL = Guide(
     ),
 )
 
-HUNTER = Guide(
-    provider="hunter",
-    name="Hunter",
-    used_for="Shortlist uses it to find the work email of a person you pick, or of HR at "
-    "the company, so you can email them from Gmail.",
-    site_label="Hunter",
-    site_url="https://hunter.io/users/sign_up",
-    key_page_url="https://hunter.io/api-keys",
-    shots=(
-        Shot(
-            "img/keys/hunter-1-sign-up.svg",
-            "Hunter's sign-up page",
-            "Sign up for Hunter. New accounts start on the free plan.",
-        ),
-        Shot(
-            "img/keys/hunter-2-api-keys.svg",
-            "The API keys page in Hunter's dashboard, with the key's copy button",
-            "Open API keys in your Hunter dashboard and copy your key.",
-        ),
-    ),
-    notes=(
-        "Free: Hunter's free plan gives 50 credits a month. Shortlist never needs a paid "
-        "plan: if Hunter asks for a card, don't enter one.",
-        "What goes where: your key is stored encrypted and is sent only to Hunter. Hunter "
-        "gets the company's website or name and, when you click Find email, that person's "
-        "first and last name; never your resume. We only ever show the key's last 4 "
-        "characters.",
-        "Finding a person's email uses 1 credit, and only if Hunter finds one. Finding HR "
-        "emails uses up to 3. Checking an address uses half a credit. We show the cost "
-        "before you spend any. Testing your key here uses none.",
-        "You can delete the key here anytime.",
-    ),
-    faq=(
-        (
-            "Shortlist says my key isn't valid.",
-            "Open API keys in your Hunter dashboard, copy the key with its copy button and "
-            "paste it here. If you made a new key on Hunter, paste the new one.",
-        ),
-        (
-            "My credits ran out.",
-            "Hunter's free credits renew each month. Until then, the free LinkedIn search "
-            "links on each job still work.",
-        ),
-        (
-            "Hunter found no email.",
-            "Hunter doesn't know every address, and a search that finds nothing uses no "
-            "credits. Try Find HR emails on the job, or reach the person on LinkedIn.",
-        ),
-    ),
-)
-
 GEMINI = Guide(
     provider="gemini",
     name="Gemini",
@@ -197,4 +141,5 @@ GEMINI = Guide(
     ),
 )
 
-GUIDES = {GEMINI.provider: GEMINI, PDL.provider: PDL, HUNTER.provider: HUNTER}
+# Hunter's guide went with Hunter (delta 2026-12-08): work emails need no key now.
+GUIDES = {GEMINI.provider: GEMINI, PDL.provider: PDL}

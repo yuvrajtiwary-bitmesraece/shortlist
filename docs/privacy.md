@@ -37,7 +37,8 @@ The Supabase `anon` and `authenticated` roles have no access to any table (each 
 | Run events | Timeline after reload | Nobody | 30 days |
 | LangGraph checkpoints | Resuming and retrying runs | Nobody | 7 days after a run finishes |
 | Referrer candidates (PDL) | Public LinkedIn links of people who could refer | PDL, on the user's own key (company, filters) | 30 days if left `shown`/`left` |
-| Work emails (Hunter) | Cold emails | Hunter, on the user's own key (domain, the person's name) | 30 days unless the user applied to that job |
+| Work emails (`email_contacts`) | Cold emails | Nobody gets user data: Shortlist reads the company's public pages and public GitHub commits, asks Exa (Shortlist's key) for public pages naming the company, and asks Google's public DNS for its MX record. Only the company's name and domain are sent | 30 days unless the user applied to that job |
+| What public sources say about a company's email (`company_mail`: domain, MX, GitHub org, addresses seen with where and any commit author name; no user) | Sharing a lookup between users for 7 days | Nobody | 30 days |
 | Messages opened in Gmail | The user sends them | Gmail, only when the user clicks **Open in Gmail**: the browser opens a compose link carrying the draft (≤ 2,000 characters). Shortlist sends nothing | Only the draft, as above |
 | Applications, events, notifications | Tracker and reminders | Gemini writes follow-ups from the job alone; names are filled in afterwards | Until delete everything; read notifications 60 days |
 | EarlyBird link (`earlybird_links`: EarlyBird user id, linked at) | Alerts into the inbox; notifications through EarlyBird's Telegram bot | EarlyBird: each notification's text, a button link, the EarlyBird user id | Until the user disconnects or deletes everything |
@@ -45,7 +46,7 @@ The Supabase `anon` and `authenticated` roles have no access to any table (each 
 | EarlyBird jobs (shared, no owner) | Parsed once for everyone they were sent to | Gemini (the post, during someone's run) | 14 days unless in some user's inbox |
 | `processed_events`, `pending_alerts`, `dead_letters` | Applying each Kafka event once; alerts waiting for their job; unreadable events | Nobody | 7 days / 24 hours / 30 days |
 | Auto-prepare rows (`earlybird_auto_prepares`) | At most 3 background runs a day; telling the user once | Nobody | With the run |
-| API keys (Gemini, PDL, Hunter) | Calling those services | Only the key's own service | Until the key or everything is deleted |
+| API keys (Gemini, PDL) | Calling those services | Only the key's own service | Until the key or everything is deleted |
 | `security_events` (key added/removed, export, delete everything) | An audit trail of sensitive actions (included in the export) | Nobody | Until delete everything |
 | `llm_usage_daily` | The app's daily budget; own-key usage counted under the user id | Nobody | 90 days |
 | Rate-limit counters | Abuse limits | Nobody | 2 days |
@@ -63,9 +64,11 @@ The nightly clean-up (`web/shortlist/tasks/maintenance.py`) enforces the retenti
 - Billing is never turned on, and users are told not to turn it on.
 - No search grounding.
 
-## PDL and Hunter
+## PDL, Exa and work emails
 
-Both run only on the user's own key, only when the user asks (Find people, Find email). PDL data is used only to show public profile links, and is kept minimally and briefly (30 days unless acted on). Hunter's emails are kept 30 days unless the user applied.
+PDL runs only on the user's own key, only when the user asks (Find people). Its data is used only to show public profile links, and is kept minimally and briefly (30 days unless acted on). Without a PDL key, Shortlist's own Exa key searches public profiles (the company, role, city and college name only).
+
+Work emails come only from public sources, when the user clicks: addresses the company publishes on its site, pages that mention its domain, and its public GitHub commits. A person's name never leaves Shortlist: their likely address is worked out on Shortlist's side from the company's pattern, and labelled as such. Emails found are kept 30 days unless the user applied. Hunter was used until 2026-12-08 on the user's own key; those keys were deleted when it was removed.
 
 ## EarlyBird
 
@@ -73,7 +76,7 @@ Off unless `EARLYBIRD_ENABLED`. Shortlist reads EarlyBird's job and alert events
 
 ## The demo
 
-"Try the demo" (`POST /demo`, on unless `DEMO_ENABLED=false`) signs a visitor in as one shared, made-up account, `demo@shortlist.invalid`: Asha Verma, with Microsoft's fictional company names and `example.com` links. Nothing in it belongs to a real person. For that account, `DemoMiddleware` refuses every write, runs every page in a transaction that's rolled back, and blocks every outside call (the AI service, Gemini, PDL, Hunter, GitHub, Storage, QStash, EarlyBird) before anything is sent. A visitor leaves only the session cookie and its `django_session` row, deleted the night after it expires. The account is rebuilt a week after it was built.
+"Try the demo" (`POST /demo`, on unless `DEMO_ENABLED=false`) signs a visitor in as one shared, made-up account, `demo@shortlist.invalid`: Asha Verma, with Microsoft's fictional company names and `example.com` links. Nothing in it belongs to a real person. For that account, `DemoMiddleware` refuses every write, runs every page in a transaction that's rolled back, and blocks every outside call (the AI service, Gemini, PDL, Exa, GitHub, DNS, company sites, Storage, QStash, EarlyBird) before anything is sent. A visitor leaves only the session cookie and its `django_session` row, deleted the night after it expires. The account is rebuilt a week after it was built.
 
 ## Export
 

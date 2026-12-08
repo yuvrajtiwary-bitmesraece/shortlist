@@ -41,8 +41,12 @@ With the user's own People Data Labs key (encrypted with Fernet, shown only by i
 
 ## How a person's email is found
 
-With the user's own Hunter key (stored and shown like the PDL key; tested for free by Hunter's account call), **Find email** on a person calls the Email Finder with their first and last name and the company's website (1 credit, only if found), and **Find HR emails** calls Domain Search for up to 3 named people in HR (1 credit per email). An address can be checked with the Email Verifier for half a credit.
-- Every button shows its cost and the credits left before anything is spent; after a paid call, the free account call says what's really left. Found addresses are kept, so asking again is free.
+No key is needed (`web/shortlist/emails/finder.py`). **Find their work emails** (referrers card) and **Find HR emails** (Email HR card) run one lookup for the company:
+- **Domain:** PDL's match, else an address or link in the job post, else the post's own site, else an earlier lookup for the same company name, else one Exa company search.
+- **Sources, at once:** the company's own pages (contact, careers, team, `security.txt`, Cloudflare-hidden addresses decoded), one Exa web search for pages mentioning `@domain`, the authors of recent commits in the company's public GitHub repositories, and an MX check through Google's public DNS.
+- **Per person:** an address published with their name, or one fitting their whole name, is **Public** with a link to where it was seen. Otherwise, if at least 2 public addresses agree on a pattern (and are 60% of them), the pattern gives a **Likely** address, labelled with the pattern and its count; nobody checked it. Each address goes to one person only.
+- **Email HR:** the hiring inboxes the company publishes (an address in the job post first), or its general ones if it has none.
+- What the sources said is cached 7 days per domain (`company_mail`) for everyone, so a second lookup is free. Exa's part (about $0.024) counts against the monthly Exa budget. 10 lookups a day per user.
 - The AI service writes the cold email to each person from the user's template with their first name, reusing the job's checked "why me" line. It gets only an id and a first name, never the address.
 - **Open in Gmail** opens a compose window addressed to them with the email filled in; the user sends it. Nothing goes out from Shortlist.
 

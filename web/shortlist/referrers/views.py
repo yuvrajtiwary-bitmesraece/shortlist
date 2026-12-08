@@ -1,4 +1,4 @@
-"""The job page's referrers card and its actions (spec 3.9, and 3.10's "Find email").
+"""The job page's referrers card and its actions (spec 3.9, and 3.10's work emails).
 HTMX partials.
 
 Every lookup goes through the user's own `user_jobs` row and their own candidates, so
@@ -51,7 +51,7 @@ class Card:
     note: OutreachDraft | None
     referral: OutreachDraft | None
     shortened: str
-    email: email_cards.EmailBox | None = None  # once Hunter found their address
+    email: email_cards.EmailBox | None = None  # once "Find work emails" found one
 
 
 @dataclass(frozen=True)
@@ -211,7 +211,7 @@ def card_context(
         "message": message,
         "error": error,
         "linkedin_note_limit": LINKEDIN_NOTE_LIMIT,
-        "hunter": email_cards.hunter_context(user, job, anchor="referrers"),
+        "emails": email_cards.for_people(user, job, listing.shown, contacts),
     }
 
 
@@ -268,7 +268,7 @@ def status(request: HttpRequest, job_id: UUID, candidate_id: UUID) -> HttpRespon
 @require_POST
 def write_notes(request: HttpRequest, job_id: UUID) -> HttpResponse:
     """Write missing or out-of-date messages for everyone on the card (notes, and emails
-    for people whose address Hunter found). Never triggers itself again, so a failure
+    for people with an address). Never triggers itself again, so a failure
     can't loop."""
     user = _user(request)
     job = _job(request, job_id)

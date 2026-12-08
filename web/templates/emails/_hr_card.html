@@ -1,36 +1,38 @@
-{# Email HR (spec 3.10): with no person picked, Hunter finds up to 3 people in HR and the user picks one to write to. Swapped into #emails. Context: `hr` (emails/views.py hr_context). Nothing is sent from Shortlist. #}
+{# Email HR (spec 3.10, delta 2026-12-08): the hiring inboxes the company publishes (careers@, jobs@; its general ones, like hello@, if it has none), found free on its own site and the web, each with an email for this job. Recruiters' own addresses are on the referrers card, with the people. Swapped into #emails. Context: `hr` (emails/views.py hr_context). Nothing is sent from Shortlist. #}
 <section class="card mt-6" aria-labelledby="hr-heading">
   <h2 id="hr-heading" class="text-lg font-semibold">Email HR at {{ hr.company|default:"this company" }}</h2>
-  <p class="mt-1 text-sm text-slate-400">Hunter can find up to {{ hr.hunter.hr_limit }} people in HR with their work email. Pick one, check the email and open it in Gmail. You send it yourself.</p>
+  <p class="mt-1 text-sm text-slate-400">The hiring inboxes {{ hr.company|default:"the company" }} publishes, like careers@, found free on its own website and the web, each with an email written for this job. Check it, open it in Gmail and send it yourself.</p>
 
   {% if hr.error %}<p class="alert-error mt-4" role="alert">{{ hr.error }}</p>{% endif %}
   {% if hr.message %}<p class="toast mt-4" role="status">{{ hr.message }}</p>{% endif %}
 
-  {% if not hr.hunter.has_key %}
-    {% if hr.hunter.key_invalid %}<p class="alert-warning mt-4">Hunter stopped accepting your key. Add it again to find emails.</p>{% endif %}
-    <a href="{{ hr.hunter.key_url }}" class="btn btn-primary mt-4">Add your free Hunter key (2 minutes)</a>
-  {% elif not hr.boxes %}
-    <form class="mt-4" hx-post="{% url 'emails_find_hr' hr.job.id %}" hx-target="#emails" hx-swap="innerHTML" hx-disabled-elt="find button">
-      <p class="text-sm">Uses up to {{ hr.hunter.hr_limit }} credits, 1 per email found. You have {{ hr.hunter.credits_left }} left this month.</p>
-      <div class="mt-2 flex items-center gap-3">
-        <button type="submit" class="btn btn-primary" {% if not hr.hunter.credits_left %}disabled{% endif %}>Find HR emails at {{ hr.company|default:"this company" }}</button>
-        <span class="htmx-indicator items-center gap-2 text-sm text-slate-400" role="status"><span class="spinner" aria-hidden="true"></span> Looking…</span>
-      </div>
-    </form>
+  {% if not hr.boxes %}
+    {% if hr.lookup.waiting %}
+      <form class="mt-4" hx-post="{% url 'emails_find_hr' hr.job.id %}" hx-target="#emails" hx-swap="innerHTML" hx-disabled-elt="find button">
+        <div class="flex flex-wrap items-center gap-3">
+          <button type="submit" class="btn btn-primary" {% if not hr.lookup.can_look %}disabled{% endif %}>Find HR emails at {{ hr.company|default:"this company" }}</button>
+          <span class="text-xs text-slate-400">Free{% if hr.lookup.looks_left is not None %} · {{ hr.lookup.looks_left }} left today{% endif %}</span>
+          <span class="htmx-indicator items-center gap-2 text-sm text-slate-400" role="status"><span class="spinner" aria-hidden="true"></span> Looking… this takes up to 20 seconds.</span>
+        </div>
+      </form>
+    {% elif hr.lookup.mail %}
+      <p class="mt-4 text-sm">{% if hr.lookup.mail.mx is False %}{{ hr.lookup.mail.domain }} doesn't seem to take email.{% else %}We found no hiring inbox that {{ hr.company|default:"the company" }} publishes at {{ hr.lookup.mail.domain }}.{% endif %} Write to its recruiters on LinkedIn instead: they're on the card above, under Recruiters and HR.</p>
+    {% endif %}
   {% else %}
     {% if hr.needs_drafts %}
       <p class="mt-3 flex items-center gap-2 text-sm text-slate-400" role="status" hx-post="{% url 'emails_drafts' hr.job.id %}" hx-trigger="load" hx-target="#emails" hx-swap="innerHTML">
         <span class="spinner" aria-hidden="true"></span> Writing an email to each one…
       </p>
     {% endif %}
-    <ul class="mt-4 space-y-3" aria-label="HR at {{ hr.company }}">
+    <ul class="mt-4 space-y-3" aria-label="Inboxes at {{ hr.company }}">
       {% for box in hr.boxes %}
         <li class="person">
-          <p class="font-medium">{{ box.contact.full_name|default:"Name not shown" }}</p>
-          {% if box.contact.position %}<p class="text-sm text-slate-400">{{ box.contact.position }}</p>{% endif %}
-          {% include "emails/_email_box.html" with job=hr.job hunter=hr.hunter target="#emails" card_name="emails" %}
+          <p class="font-medium">{{ box.contact.full_name|default:box.contact.position|default:"Inbox" }}</p>
+          {% if box.contact.full_name and box.contact.position %}<p class="text-sm text-slate-400">{{ box.contact.position }}</p>{% endif %}
+          {% include "emails/_email_box.html" with job=hr.job target="#emails" card_name="emails" %}
         </li>
       {% endfor %}
     </ul>
+    <p class="mt-3 text-xs text-slate-400">Recruiters' own addresses, when we find them, are on the card above, under Recruiters and HR.</p>
   {% endif %}
 </section>

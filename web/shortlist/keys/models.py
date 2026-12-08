@@ -15,7 +15,7 @@ class ApiCredential(models.Model):
     class Provider(models.TextChoices):
         GEMINI = "gemini", "Gemini"
         PDL = "pdl", "People Data Labs"
-        HUNTER = "hunter", "Hunter"
+        HUNTER = "hunter", "Hunter"  # no longer offered (delta 2026-12-08)
 
     class Status(models.TextChoices):
         OK = "ok"

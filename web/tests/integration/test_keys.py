@@ -60,8 +60,21 @@ def test_key_pages_need_sign_in(client: Client) -> None:
 def test_only_known_providers_have_a_screen(signed_in: Client) -> None:
     assert signed_in.get("/keys/pdl").status_code == 200
     assert signed_in.get("/keys/nope").status_code == 404
-    assert signed_in.get("/keys/hunter").status_code == 200  # Block 7
+    assert signed_in.get("/keys/hunter").status_code == 404  # gone (delta 2026-12-08)
     assert signed_in.get("/keys/gemini").status_code == 200  # Block 9
+
+
+def test_hunter_keys_saved_before_are_forgotten(user: User) -> None:
+    from importlib import import_module
+
+    from django.apps import apps
+
+    services.save(user, "pdl", KEY, credits_left=None, now=timezone.now())
+    services.save(
+        user, "hunter", "hunter-test-key-not-real-0000", credits_left=None, now=timezone.now()
+    )
+    import_module("shortlist.keys.migrations.0002_forget_hunter_keys").forget(apps, None)
+    assert list(ApiCredential.objects.values_list("provider", flat=True)) == ["pdl"]
 
 
 def test_the_pdl_screen_has_the_four_steps(signed_in: Client) -> None:

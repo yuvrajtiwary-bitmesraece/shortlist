@@ -9,7 +9,7 @@
 - Runs over the last 7 days: the failure rate and how long users waited for the
   first stop (the review screen, a question, or the end), at p50 and p95.
 - Tasks that failed in the last 24 hours, or have waited more than an hour.
-- PDL and Hunter calls that failed, by kind, over the last 7 days.
+- PDL and Exa calls that failed, by kind, over the last 7 days.
 """
 
 import math

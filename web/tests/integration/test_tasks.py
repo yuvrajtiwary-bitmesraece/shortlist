@@ -19,7 +19,7 @@ from django.utils import timezone
 
 from shortlist.accounts.models import User
 from shortlist.common.models import RateCounter
-from shortlist.emails.models import EmailContact
+from shortlist.emails.models import CompanyMail, EmailContact
 from shortlist.outreach.models import OutreachDraft
 from shortlist.referrers.models import ReferrerCandidate
 from shortlist.runs.models import LlmUsageDaily, Run, RunEvent
@@ -290,7 +290,8 @@ def test_the_nightly_clean_up(user: User) -> None:
     )
     for p in (shown, asked):
         _age(ReferrerCandidate, p.pk, 31)
-    # Emails Hunter found 31 days ago go, unless the user applied to that job.
+    # Emails found 31 days ago go, unless the user applied to that job; what the public
+    # sources said about a company, after 30 days.
     applied_job_contact = contact(user, job, "Priya Shah", "priya.shah@northwind.example")
     unapplied = contact(user, other_job, "Dev Kumar", "dev.kumar@northwind.example")
     cold = OutreachDraft.objects.create(
@@ -299,6 +300,11 @@ def test_the_nightly_clean_up(user: User) -> None:
     )  # fmt: skip
     for c in (applied_job_contact, unapplied):
         _age(EmailContact, c.pk, 31)
+    now = timezone.now()
+    CompanyMail.objects.create(
+        domain="old.example", company_key="old", checked_at=now - timedelta(days=31)
+    )
+    CompanyMail.objects.create(domain="new.example", company_key="new", checked_at=now)
     services.apply(user, job, ["email"])
     # Read notifications after 60 days; unread ones stay.
     Notification.objects.create(
@@ -348,6 +354,7 @@ def test_the_nightly_clean_up(user: User) -> None:
         timezone.now().date()
     ]
     assert counts["referrer_candidates"] == 1 and counts["email_contacts"] == 1
+    assert list(CompanyMail.objects.values_list("domain", flat=True)) == ["new.example"]
     assert fresh.pk and asked.pk
     # Safe to run twice.
     assert maintenance.call()["referrer_candidates"] == 0

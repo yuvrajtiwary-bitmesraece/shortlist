@@ -1,13 +1,15 @@
-"""Emails with Hunter (spec 3.10): the guided key screen, Find email on a person, Find
-HR emails, checking an address, the cold email to each person with Open in Gmail,
-credits, failures and who can see what. Hunter and the AI service are mocked with
-respx. Needs Postgres (CI)."""
+"""Work emails without a key (spec 3.10, delta 2026-12-08): "Find their work emails" on the
+referrers card and "Find HR emails" on the Email HR card, what each address says about
+where it came from, the 7-day cache shared by everyone, the cold email to each address
+with Open in Gmail, the Exa budget, limits, and who can see what. The public sources are
+mocked (finder.discover; Exa with respx), and so is the AI service. Every person and
+address here is made up. Needs Postgres (CI)."""
 
 import html
 import json
 import re
+from dataclasses import replace
 from datetime import timedelta
-from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -19,44 +21,62 @@ from django.utils import timezone
 from django.utils.html import escape
 
 from shortlist.accounts.models import User
-from shortlist.common import crypto
-from shortlist.emails import hunter, services
-from shortlist.emails.models import EmailContact
+from shortlist.common import ratelimit
+from shortlist.emails import finder, services
+from shortlist.emails.finder import Seen
+from shortlist.emails.models import CompanyMail, EmailContact
 from shortlist.emails.views import DRAFTS_FAILED
 from shortlist.jobs.models import Job, UserJob
-from shortlist.keys import services as keys
-from shortlist.keys.models import ApiCredential
-from shortlist.keys.validators import HUNTER_REFUSED
 from shortlist.outreach.models import OutreachDraft
 from shortlist.profiles.models import Profile
 from shortlist.profiles.services import get_profile
-from shortlist.referrers.models import ReferrerCandidate
+from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 
 from .test_jobs import AI
 from .test_referrers import FULL, MEERA, ROHAN, FakePDL, find, job_for, with_key
 
 pytestmark = pytest.mark.django_db
 
-FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "hunter"
-HUNTER = "https://api.hunter.io/v2"
-HKEY = "hunter-test-key-not-real-9876wxyz"
-MEERA_EMAIL = "meera.iyer@northwind.example"
+DOMAIN = "northwind.example"
+EXA = "https://api.exa.ai/search"
+SEEN = [
+    Seen(f"ananya.rao@{DOMAIN}", "Ananya Rao", "https://github.com/northwind-labs/api"),
+    Seen(f"vikram.shah@{DOMAIN}", "Vikram Shah", "https://github.com/northwind-labs/api"),
+    Seen(f"careers@{DOMAIN}", "", f"https://{DOMAIN}/careers"),
+    Seen(f"hello@{DOMAIN}", "", f"https://{DOMAIN}/contact"),
+    Seen(f"rohan.das@{DOMAIN}", "", f"https://{DOMAIN}/team"),
+    Seen(f"support@{DOMAIN}", "", f"https://{DOMAIN}/contact"),
+]
+FOUND = finder.Found(
+    DOMAIN, mx=True, seen=SEEN, org="northwind-labs", counts={"site": 4, "github": 2, "web": 0}
+)
 
 
-def fixture(name: str) -> Any:
-    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+class FakeLookup:
+    """finder.discover: what the public sources say, and who asked."""
+
+    def __init__(self, found: finder.Found) -> None:
+        self.found = found
+        self.calls: list[tuple[str, str, str, str]] = []
+
+    def __call__(
+        self, domain: str, company: str, *, exa_key: str, github_token: str
+    ) -> finder.Found:
+        self.calls.append((domain, company, exa_key, github_token))
+        return replace(self.found, domain=domain)
 
 
-def account(left: int) -> dict[str, Any]:
-    body = fixture("account.json")
-    for pool in ("credits", "searches"):
-        body["data"]["requests"][pool]["remaining"] = left
-    return body
+@pytest.fixture
+def lookup(monkeypatch: pytest.MonkeyPatch) -> FakeLookup:
+    fake = FakeLookup(FOUND)
+    monkeypatch.setattr(finder, "discover", fake)
+    return fake
 
 
 @pytest.fixture(autouse=True)
-def no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(hunter, "RETRY_WAIT_S", 0)
+def no_exa_key(settings: Any) -> None:
+    settings.EXA_API_KEY = ""
+    settings.EXA_MONTHLY_BUDGET_USD = 9.0
 
 
 @pytest.fixture
@@ -75,40 +95,45 @@ def signed_in(client: Client, user: User) -> Client:
     return client
 
 
-def with_hunter(user: User, left: int = 47) -> None:
-    keys.save(user, "hunter", HKEY, credits_left=left, now=timezone.now())
-
-
 def people(client: Client, user: User) -> tuple[Job, ReferrerCandidate, ReferrerCandidate]:
-    """A job with referrers found through PDL (Block 6)."""
+    """A job with referrers found through PDL, whose domain PDL gave (northwind.example)."""
     job = job_for(user)
     with_key(user)
     find(client, job, FakePDL(FULL))
+    job.refresh_from_db()
     meera = ReferrerCandidate.objects.get(user=user, provider_person_id=MEERA["id"])
     rohan = ReferrerCandidate.objects.get(user=user, provider_person_id=ROHAN["id"])
     return job, meera, rohan
 
 
-def find_email(
-    client: Client, job: Job, person: ReferrerCandidate, reply: httpx.Response, left: int = 46
-) -> tuple[str, respx.Route]:
-    with respx.mock(assert_all_called=False) as mock:
-        route = mock.get(f"{HUNTER}/email-finder").mock(return_value=reply)
-        mock.get(f"{HUNTER}/account").respond(json=account(left))
-        page = client.post(f"/jobs/{job.id}/referrers/{person.id}/email").content.decode()
-    return page, route
+def for_people(client: Client, job: Job, page: int = 1) -> str:
+    response = client.post(f"/jobs/{job.id}/referrers/emails", {"page": str(page)})
+    assert response.status_code == 200
+    return response.content.decode()
 
 
-def found(name: str = "email_finder.json") -> httpx.Response:
-    return httpx.Response(200, json=fixture(name))
+def for_hr(client: Client, job: Job) -> str:
+    response = client.post(f"/jobs/{job.id}/emails/hr")
+    assert response.status_code == 200
+    return response.content.decode()
 
 
-def find_hr(client: Client, job: Job, left: int = 44) -> tuple[str, respx.Route]:
-    with respx.mock(assert_all_called=False) as mock:
-        route = mock.get(f"{HUNTER}/domain-search").respond(json=fixture("domain_search.json"))
-        mock.get(f"{HUNTER}/account").respond(json=account(left))
-        page = client.post(f"/jobs/{job.id}/emails/hr").content.decode()
-    return page, route
+def hr_job(user: User) -> Job:
+    """A job without PDL's domain, whose post names an address at the company."""
+    job = job_for(user)
+    Job.objects.filter(pk=job.pk).update(
+        description=f"{job.description}\n\nQuestions? Write to jobs@{DOMAIN}."
+    )
+    job.refresh_from_db()
+    return job
+
+
+def domain_job(user: User) -> Job:
+    """A job whose company domain is known, with no address in its post."""
+    job = job_for(user)
+    Job.objects.filter(pk=job.pk).update(company_domain=DOMAIN)
+    job.refresh_from_db()
+    return job
 
 
 def gmail_links(page: str) -> list[dict[str, list[str]]]:
@@ -145,197 +170,171 @@ def _messages(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json={"notes": out})
 
 
-# --- The Hunter key screen ---
+# --- On the referrers card ---
 
 
-def test_the_hunter_key_screen(signed_in: Client, user: User) -> None:
-    page = signed_in.get("/keys/hunter").content.decode()
-    for text in (
-        "Open Hunter ↗",
-        "https://hunter.io/users/sign_up",
-        "https://hunter.io/api-keys",
-        "hunter-1-sign-up.svg",
-        'type="password"',
-        "50 credits a month",
-        "Stuck?",
-    ):
-        assert text in page, text
-    with respx.mock:
-        check = respx.get(f"{HUNTER}/account").respond(json=fixture("account.json"))
-        response = signed_in.post("/keys/hunter", {"key": f" {HKEY} "}, follow=True)
-    assert check.calls.last.request.headers["X-API-KEY"] == HKEY
-    assert HKEY not in str(check.calls.last.request.url)
-    page = response.content.decode()
-    assert "✓ Connected to Hunter. You have 47 credits left this month." in page
-    assert HKEY not in page
-    credential = ApiCredential.objects.get(user=user, provider="hunter")
-    assert crypto.decrypt(credential.ciphertext) == HKEY and HKEY not in credential.ciphertext
-    assert (credential.last4, credential.credits_left) == ("wxyz", 47)
-    settings_page = signed_in.get("/settings").content.decode()
-    assert "Hunter" in settings_page and "wxyz" in settings_page
+def test_the_cards_offer_a_free_lookup_and_no_key(signed_in: Client, user: User) -> None:
+    job, _, _ = people(signed_in, user)
+    page = signed_in.get(f"/jobs/{job.id}").content.decode()
+    assert "Find their work emails" in page and "Find HR emails at Northwind Labs" in page
+    assert "Free · 10 left today" in page
+    assert "Hunter" not in page and "/keys/hunter" not in page
 
 
-def test_a_refused_hunter_key_is_not_saved(signed_in: Client, user: User) -> None:
-    with respx.mock:
-        respx.get(f"{HUNTER}/account").respond(401, json=fixture("error_401.json"))
-        page = signed_in.post("/keys/hunter", {"key": HKEY}).content.decode()
-    assert escape(HUNTER_REFUSED) in page and HKEY not in page
-    assert not ApiCredential.objects.filter(user=user, provider="hunter").exists()
-
-
-# --- Find email on a person ---
-
-
-def test_find_email_on_a_person(signed_in: Client, user: User) -> None:
-    job, meera, _ = people(signed_in, user)
-    with_hunter(user)
-    page, route = find_email(signed_in, job, meera, found())
-    request = route.calls.last.request
-    assert request.headers["X-API-KEY"] == HKEY
-    assert dict(request.url.params) == {
-        "first_name": "Meera",
-        "last_name": "Iyer",
-        "domain": "northwind.example",
-    }
-    assert MEERA_EMAIL in page and "91% sure" in page and "Verified" in page
-    assert escape("Found Meera's email. Used 1 credit; 46 left this month.") in page
-    contact = EmailContact.objects.get(user=user, job=job)
-    assert (contact.candidate_id, contact.source, contact.full_name, contact.position) == (
-        meera.id,
-        "hunter_finder",
-        "Meera Iyer",
-        "Engineering Manager",
+def test_find_their_work_emails(signed_in: Client, user: User, lookup: FakeLookup) -> None:
+    job, meera, rohan = people(signed_in, user)
+    page = for_people(signed_in, job)
+    assert lookup.calls == [(DOMAIN, "Northwind Labs", "", "test-github-token")]
+    contacts = {c.email: c for c in EmailContact.objects.filter(user=user, job=job)}
+    # Rohan's own address is on the company's team page.
+    public = contacts[f"rohan.das@{DOMAIN}"]
+    assert public.candidate_id == rohan.id and public.source == EmailContact.Source.PUBLIC
+    assert public.found_at == f"https://{DOMAIN}/team"
+    assert public.basis == f"Published on {DOMAIN}/team"
+    # Meera's isn't published: the company's pattern gives a likely one, and says so.
+    likely = contacts[f"meera.iyer@{DOMAIN}"]
+    assert likely.candidate_id == meera.id and likely.source == EmailContact.Source.LIKELY
+    assert likely.basis == (
+        f"{DOMAIN} addresses look like firstname.lastname@{DOMAIN} (3 of 3 public ones)"
     )
-    assert (contact.confidence, contact.verification) == (91, "valid")
-    assert keys.used(user.pk, "hunter", timezone.now()) == 1
-    assert ApiCredential.objects.get(user=user, provider="hunter").credits_left == 46
-    assert "Writing a note for each person" in page  # her email is written next
-    # Asking again costs nothing.
-    again, route = find_email(signed_in, job, meera, found())
-    assert not route.called and MEERA_EMAIL in again
-    assert keys.used(user.pk, "hunter", timezone.now()) == 1
-
-
-def test_nothing_found_costs_nothing(signed_in: Client, user: User) -> None:
-    job, _, rohan = people(signed_in, user)
-    with_hunter(user)
-    page, route = find_email(signed_in, job, rohan, found("email_finder_none.json"))
-    assert route.called
+    assert likely.confidence == 100 and likely.found_at == ""
+    # The hiring inbox, for the Email HR card; not the general or support ones.
+    inbox = contacts[f"careers@{DOMAIN}"]
+    assert inbox.source == EmailContact.Source.INBOX and inbox.candidate_id is None
+    assert inbox.position == "Hiring inbox"
+    assert f"hello@{DOMAIN}" not in contacts and f"support@{DOMAIN}" not in contacts
+    # Eight "engineer number" people would all get the same likely address: only one does.
+    assert sum(1 for e in contacts if e.startswith("engineer.number@")) == 1
+    assert len(contacts) == 4
+    # The card says what was found and how sure it is.
     assert (
-        escape("Hunter has no email for Rohan Das at Northwind Labs. That used no credits.") in page
+        escape(
+            f"Found 1 inbox the company publishes and 1 person's own public address at {DOMAIN}."
+        )
+        in page
     )
-    assert not EmailContact.objects.filter(user=user).exists()
-    assert keys.used(user.pk, "hunter", timezone.now()) == 0
+    assert "Likely means nobody checked it: it can bounce." in page
+    assert f"meera.iyer@{DOMAIN}" in page and "Likely" in page and "Public" in page
+    assert f'href="https://{DOMAIN}/team"' in page
+    # Both cards change: the Email HR card is swapped in out of band, with the inbox.
+    oob = page.split('<div id="emails" hx-swap-oob="innerHTML">', 1)
+    assert len(oob) == 2 and f"careers@{DOMAIN}" in oob[1]
+    # Nothing more to give: no button now.
+    assert (
+        "Find their work emails" not in signed_in.get(f"/jobs/{job.id}/referrers").content.decode()
+    )
 
 
-def test_a_person_without_a_last_name_isnt_looked_up(signed_in: Client, user: User) -> None:
+def test_the_email_to_a_person_opens_in_gmail(
+    signed_in: Client, user: User, lookup: FakeLookup
+) -> None:
     job, meera, _ = people(signed_in, user)
-    with_hunter(user)
-    ReferrerCandidate.objects.filter(pk=meera.pk).update(full_name="Meera")
-    page, route = find_email(signed_in, job, meera, found())
-    assert not route.called and escape(services.NO_NAME.format(name="Meera")) in page
-
-
-def test_the_email_to_a_person_opens_in_gmail(signed_in: Client, user: User) -> None:
-    job, meera, _ = people(signed_in, user)
-    with_hunter(user)
-    find_email(signed_in, job, meera, found())
+    for_people(signed_in, job)
     with respx.mock:
         route = respx.post(f"{AI}/v1/outreach/people").mock(side_effect=_messages)
         page = signed_in.post(f"/jobs/{job.id}/referrers/notes").content.decode()
-    sent = route.calls.last.request.content.decode()
-    kinds = {p["id"]: p["kinds"] for p in json.loads(sent)["people"]}
-    assert kinds[str(meera.id)] == ["connection_note", "referral_request", "cold_email"]
-    assert sum("cold_email" in k for k in kinds.values()) == 1
-    assert MEERA_EMAIL not in sent  # the address never goes to the AI service
-    assert "Email to Meera: check it, then open it in Gmail" in page
-    (link,) = gmail_links(page)
-    assert link["to"] == [MEERA_EMAIL]
-    assert link["su"] == ["Backend Engineer application — Asha Verma"]
-    assert link["body"][0].startswith("Hi Meera,")
-    contact = EmailContact.objects.get(user=user, job=job)
-    draft = OutreachDraft.objects.get(user=user, kind="cold_email", run__isnull=True)
-    assert draft.candidate_id == meera.id and draft.meta["email_contact_id"] == str(contact.id)
-    # Up to date now: the card doesn't ask again.
-    assert "Writing a note" not in signed_in.get(f"/jobs/{job.id}/referrers").content.decode()
-
-
-# --- Find HR emails ---
-
-
-def test_find_hr_emails(signed_in: Client, user: User) -> None:
-    job = job_for(user)
-    with_hunter(user)
-    page, route = find_hr(signed_in, job)
-    assert dict(route.calls.last.request.url.params) == {
-        "department": "hr",
-        "type": "personal",
-        "limit": "3",
-        "company": "Northwind Labs",  # no PDL search, so no domain yet
+    sent = "".join(call.request.content.decode() for call in route.calls)
+    kinds = {
+        p["id"]: p["kinds"]
+        for call in route.calls
+        for p in json.loads(call.request.content)["people"]
     }
-    assert (
-        escape("Found 3 HR emails at Northwind Labs. Used 3 credits; 44 left this month.") in page
-    )
-    # Most likely addresses first.
-    assert page.index("Priya Nair") < page.index("Karan Shah") < page.index("Neha Gupta")
-    assert "HR Manager" in page and "Writing an email to each one" in page
-    contacts = EmailContact.objects.filter(user=user, job=job)
-    assert contacts.count() == 3
-    assert all(c.source == "hunter_domain" and c.candidate_id is None for c in contacts)
-    assert keys.used(user.pk, "hunter", timezone.now()) == 3
-    # Asking again costs nothing.
-    _, route = find_hr(signed_in, job)
-    assert not route.called and keys.used(user.pk, "hunter", timezone.now()) == 3
+    assert kinds[str(meera.id)] == ["connection_note", "referral_request", "cold_email"]
+    assert DOMAIN not in sent  # addresses never go to the AI service
+    links = {link["to"][0]: link for link in gmail_links(page)}
+    assert links[f"meera.iyer@{DOMAIN}"]["body"][0].startswith("Hi Meera,")
+    contact = EmailContact.objects.get(user=user, job=job, candidate=meera)
+    draft = OutreachDraft.objects.get(user=user, kind="cold_email", candidate_id=meera.id)
+    assert draft.meta["email_contact_id"] == str(contact.id)
 
 
-def test_hr_search_uses_pdls_domain_and_never_more_than_the_credits_left(
-    signed_in: Client, user: User
+def test_a_domain_that_takes_no_email_gets_no_guesses(
+    signed_in: Client, user: User, lookup: FakeLookup
 ) -> None:
-    job = job_for(user)
-    Job.objects.filter(pk=job.pk).update(company_domain="northwind.example")
-    with_hunter(user, left=2)
-    _, route = find_hr(signed_in, job, left=0)
-    params = route.calls.last.request.url.params
-    assert (params["domain"], params["limit"]) == ("northwind.example", "2")
-    assert "company" not in params
+    lookup.found = finder.Found(DOMAIN, mx=False)
+    job, _, _ = people(signed_in, user)
+    page = for_people(signed_in, job)
+    assert escape(services.NO_MAIL.format(domain=DOMAIN)) in page
+    assert not EmailContact.objects.filter(user=user).exists()
+    assert escape(f"{DOMAIN} doesn't seem to take email") in page
+    assert "Find their work emails" not in page
 
 
-def test_each_hr_person_gets_their_own_email(signed_in: Client, user: User) -> None:
-    job = job_for(user)
-    with_hunter(user)
-    find_hr(signed_in, job)
+def test_too_few_addresses_to_tell(signed_in: Client, user: User, lookup: FakeLookup) -> None:
+    lookup.found = finder.Found(DOMAIN, mx=True, seen=[Seen(f"ananya.rao@{DOMAIN}", "Ananya Rao")])
+    job, _, _ = people(signed_in, user)
+    page = for_people(signed_in, job)
+    assert escape(services.NOTHING.format(domain=DOMAIN)) in page
+    assert escape(f"we couldn't work one out from {DOMAIN}'s public addresses") in page
+    assert "Find their work emails" not in page
+
+
+# --- The Email HR card ---
+
+
+def test_find_hr_emails(signed_in: Client, user: User, lookup: FakeLookup) -> None:
+    job = hr_job(user)
+    page = for_hr(signed_in, job)
+    # The domain came from the address in the job post, and is kept on the job.
+    assert lookup.calls[0][:2] == (DOMAIN, "Northwind Labs")
+    job.refresh_from_db()
+    assert job.company_domain == DOMAIN
+    # The address the post asks applicants to write to comes first.
+    hr = services.hr(user, job)
+    assert [c.email for c in hr] == [f"jobs@{DOMAIN}", f"careers@{DOMAIN}"]
+    assert [c.basis for c in hr] == [services.IN_POST, f"Published on {DOMAIN}/careers"]
+    assert f"careers@{DOMAIN}" in page and "Hiring inbox" in page
+    assert escape(f"Published on {DOMAIN}/careers") in page and services.IN_POST in page
+    assert "Writing an email to each one" in page
+    assert '<div id="referrers" hx-swap-oob="innerHTML">' in page
+
+
+def test_general_inboxes_when_there_is_no_hiring_one(
+    signed_in: Client, user: User, lookup: FakeLookup
+) -> None:
+    lookup.found = finder.Found(
+        DOMAIN, mx=True, seen=[s for s in SEEN if not s.email.startswith("careers@")]
+    )
+    job = domain_job(user)
+    for_hr(signed_in, job)
+    contacts = services.hr(user, job)
+    assert [(c.email, c.position) for c in contacts] == [(f"hello@{DOMAIN}", "General inbox")]
+
+
+def test_no_inbox_found(signed_in: Client, user: User, lookup: FakeLookup) -> None:
+    lookup.found = finder.Found(DOMAIN, mx=True)
+    job = domain_job(user)
+    page = for_hr(signed_in, job)
+    assert f"We found no hiring inbox that Northwind Labs publishes at {DOMAIN}" in page
+    assert "Find HR emails at" not in page.split('<div id="referrers"', 1)[0]
+
+
+def test_each_inbox_gets_its_own_email(signed_in: Client, user: User, lookup: FakeLookup) -> None:
+    job = domain_job(user)
+    for_hr(signed_in, job)
     with respx.mock:
         route = respx.post(f"{AI}/v1/outreach/people").mock(side_effect=_messages)
         page = signed_in.post(f"/jobs/{job.id}/emails/drafts").content.decode()
     sent = json.loads(route.calls.last.request.content)["people"]
-    assert all(p["kinds"] == ["cold_email"] for p in sent)
-    assert sorted(p["first_name"] for p in sent) == ["Karan", "Neha", "Priya"]
+    assert [(p["first_name"], p["kinds"]) for p in sent] == [("", ["cold_email"])]
     assert "@" not in route.calls.last.request.content.decode()
-    links = gmail_links(page)
-    assert sorted(link["to"][0] for link in links) == [
-        "karan.shah@northwind.example",
-        "neha.gupta@northwind.example",
-        "priya.nair@northwind.example",
-    ]
-    priya = next(link for link in links if link["to"] == ["priya.nair@northwind.example"])
-    assert priya["body"][0].startswith("Hi Priya,")
+    (link,) = gmail_links(page)
+    assert link["to"] == [f"careers@{DOMAIN}"] and link["body"][0].startswith("Hi there,")
     assert "Writing an email to each one" not in page
 
 
-def test_failed_hr_emails_offer_no_loop(signed_in: Client, user: User) -> None:
-    job = job_for(user)
-    with_hunter(user)
-    find_hr(signed_in, job)
+def test_failed_hr_emails_offer_no_loop(signed_in: Client, user: User, lookup: FakeLookup) -> None:
+    job = domain_job(user)
+    for_hr(signed_in, job)
     with respx.mock:
         respx.post(f"{AI}/v1/outreach/people").respond(503)
         page = signed_in.post(f"/jobs/{job.id}/emails/drafts").content.decode()
     assert escape(DRAFTS_FAILED) in page and 'hx-trigger="load"' not in page
 
 
-def test_new_templates_make_new_emails(signed_in: Client, user: User) -> None:
-    job = job_for(user)
-    with_hunter(user)
-    find_hr(signed_in, job)
+def test_new_templates_make_new_emails(signed_in: Client, user: User, lookup: FakeLookup) -> None:
+    job = domain_job(user)
+    for_hr(signed_in, job)
     with respx.mock:
         respx.post(f"{AI}/v1/outreach/people").mock(side_effect=_messages)
         signed_in.post(f"/jobs/{job.id}/emails/drafts")
@@ -347,167 +346,115 @@ def test_new_templates_make_new_emails(signed_in: Client, user: User) -> None:
     assert "Writing an email to each one" in page
 
 
-# --- Checking an address ---
+# --- The company's domain, the cache and the Exa budget ---
 
 
-def _verify(
-    client: Client, job: Job, contact: EmailContact, reply: httpx.Response, card: str
-) -> tuple[str, respx.Route]:
-    with respx.mock(assert_all_called=False) as mock:
-        route = mock.get(f"{HUNTER}/email-verifier").mock(return_value=reply)
-        mock.get(f"{HUNTER}/account").respond(json=account(43))
-        page = client.post(
-            f"/jobs/{job.id}/emails/{contact.id}/verify", {"card": card}
-        ).content.decode()
-    return page, route
-
-
-def test_checking_an_address(signed_in: Client, user: User) -> None:
-    job = job_for(user)
-    with_hunter(user)
-    find_hr(signed_in, job)
-    neha = EmailContact.objects.get(user=user, email="neha.gupta@northwind.example")
-    assert neha.verification == "unknown"
-    page, route = _verify(signed_in, job, neha, found("email_verifier.json"), "emails")
-    assert route.calls.last.request.url.params["email"] == "neha.gupta@northwind.example"
-    neha.refresh_from_db()
-    assert neha.verification == "invalid"
-    assert (
-        escape("Hunter checked neha.gupta@northwind.example: it doesn't exist. Don't send to it.")
-        in page
-    )
-    assert "the email would bounce" in page and "Email HR at Northwind Labs" in page
-    assert keys.used(user.pk, "hunter", timezone.now(), unit=services.VERIFICATIONS) == 1
-    # Settled: no second charge.
-    page, route = _verify(signed_in, job, neha, found("email_verifier.json"), "emails")
-    assert not route.called and escape(services.ALREADY_CHECKED) in page
-
-
-def test_checking_from_the_referrers_card_shows_that_card(signed_in: Client, user: User) -> None:
-    job, meera, _ = people(signed_in, user)
-    with_hunter(user)
-    finder = fixture("email_finder.json")
-    finder["data"]["verification"]["status"] = "accept_all"
-    find_email(signed_in, job, meera, httpx.Response(200, json=finder))
-    contact = EmailContact.objects.get(user=user, job=job)
-    assert contact.verification == "risky"
-    body = {"data": {**fixture("email_verifier.json")["data"], "status": "valid"}}
-    page, _ = _verify(signed_in, job, contact, httpx.Response(200, json=body), "referrers")
-    assert "People who could refer you" in page and "Email HR" not in page
-    contact.refresh_from_db()
-    assert contact.verification == "valid"
-
-
-def test_an_unfinished_check_is_free(signed_in: Client, user: User) -> None:
-    job = job_for(user)
-    with_hunter(user)
-    find_hr(signed_in, job)
-    neha = EmailContact.objects.get(user=user, email="neha.gupta@northwind.example")
-    page, _ = _verify(signed_in, job, neha, httpx.Response(202, json={"data": {}}), "emails")
-    neha.refresh_from_db()
-    assert neha.verification == "unknown"
-    assert "couldn&#x27;t finish checking" in page
-    assert keys.used(user.pk, "hunter", timezone.now(), unit=services.VERIFICATIONS) == 0
-
-
-# --- Failures ---
-
-
-@pytest.mark.parametrize(
-    ("status", "body", "kind", "key_status"),
-    [
-        (401, "error_401.json", hunter.INVALID, "invalid"),
-        (429, "error_429.json", hunter.OUT_OF_CREDITS, "quota_exhausted"),
-        (403, "error_403.json", hunter.BUSY, "ok"),
-        (451, "error_451.json", hunter.CLAIMED, "ok"),
-    ],
-)
-def test_hunter_errors_on_find_email(
-    signed_in: Client, user: User, status: int, body: str, kind: str, key_status: str
+def test_without_a_domain_nothing_is_looked_up(
+    signed_in: Client, user: User, lookup: FakeLookup
 ) -> None:
-    job, meera, _ = people(signed_in, user)
-    with_hunter(user)
-    reply = httpx.Response(status, json=fixture(body))
-    page, route = find_email(signed_in, job, meera, reply)
-    assert route.call_count == (2 if status == 403 else 1)  # the rate limit is retried once
-    assert escape(hunter.MESSAGES[kind]) in page
-    credential = ApiCredential.objects.get(user=user, provider="hunter")
-    assert credential.status == key_status
-    assert not EmailContact.objects.filter(user=user).exists()
-    if kind == hunter.INVALID:
-        assert "Hunter stopped accepting your key." in page
-    if kind == hunter.OUT_OF_CREDITS:
-        assert credential.credits_left == 0
-        assert "0 left this month" in page
+    job = job_for(user)
+    page = for_hr(signed_in, job)
+    assert escape(services.NO_DOMAIN.format(company="Northwind Labs")) in page
+    assert lookup.calls == [] and not CompanyMail.objects.exists()
 
 
-def test_used_up_credits_come_back_next_month(signed_in: Client, user: User) -> None:
-    job, meera, _ = people(signed_in, user)
-    with_hunter(user)
-    find_email(signed_in, job, meera, httpx.Response(429, json=fixture("error_429.json")))
-    assert "Your credits are used up" in signed_in.get("/keys/hunter").content.decode()
-    # A month later Hunter's allowance is back: the lookup goes through and the key
-    # page stops saying "used up".
-    credential = ApiCredential.objects.get(user=user, provider="hunter")
-    assert credential.credits_checked_at is not None
-    last_month = credential.credits_checked_at - timedelta(days=40)
-    ApiCredential.objects.filter(pk=credential.pk).update(credits_checked_at=last_month)
-    page, route = find_email(signed_in, job, meera, found())
-    assert route.called and MEERA_EMAIL in page
-    assert ApiCredential.objects.get(pk=credential.pk).status == "ok"
-    key_page = signed_in.get("/keys/hunter").content.decode()
-    assert "✓ Connected" in key_page and "used up" not in key_page
-
-
-def test_without_hunters_count_ours_goes_down(signed_in: Client, user: User) -> None:
-    job, meera, _ = people(signed_in, user)
-    with_hunter(user, left=47)
-    with respx.mock(assert_all_called=False) as mock:
-        mock.get(f"{HUNTER}/email-finder").mock(return_value=found())
-        mock.get(f"{HUNTER}/account").respond(500)
-        page = signed_in.post(f"/jobs/{job.id}/referrers/{meera.id}/email").content.decode()
-    assert escape("Found Meera's email. Used 1 credit; 46 left this month.") in page
-    assert ApiCredential.objects.get(user=user, provider="hunter").credits_left == 46
-
-
-# --- Without a key; who sees what ---
-
-
-def test_without_a_hunter_key(signed_in: Client, user: User) -> None:
-    job, meera, _ = people(signed_in, user)
-    page = signed_in.get(f"/jobs/{job.id}").content.decode()
-    assert f"/keys/hunter?next=%2Fjobs%2F{job.id}%23referrers" in page
-    assert "Email HR at Northwind Labs" in page and "Add your free Hunter key (2 minutes)" in page
-    assert f"/keys/hunter?next=%2Fjobs%2F{job.id}%23emails" in page
-    with respx.mock(assert_all_called=False) as mock:
-        hunter_calls = mock.route(host="api.hunter.io").respond(json={})
-        one = signed_in.post(f"/jobs/{job.id}/referrers/{meera.id}/email").content.decode()
-        hr = signed_in.post(f"/jobs/{job.id}/emails/hr").content.decode()
-    assert not hunter_calls.called
-    assert escape(services.NO_KEY) in one and escape(services.NO_KEY) in hr
-
-
-def test_nobody_uses_another_users_emails(client: Client, user: User, other: User) -> None:
+def test_a_second_look_within_7_days_costs_nothing(
+    client: Client, user: User, other: User, lookup: FakeLookup
+) -> None:
     client.force_login(user)
-    job, meera, _ = people(client, user)
-    with_hunter(user)
-    find_hr(client, job)
+    job = domain_job(user)
+    for_hr(client, job)
+    mail = CompanyMail.objects.get(domain=DOMAIN)
+    assert mail.company_key == "northwind" and mail.mx is True and mail.org == "northwind-labs"
+    assert {s["email"] for s in mail.seen} == {s.email for s in SEEN}
+    # Someone else with a job at the same company: their own inbox, no new lookup.
+    client.force_login(other)
+    theirs = job_for(other)
+    page = client.get(f"/jobs/{theirs.id}/emails").content.decode()
+    assert "Find HR emails at Northwind Labs" in page  # nothing of mine shows
+    for_hr(client, theirs)
+    assert len(lookup.calls) == 1  # found by company name, from the cache
+    assert [c.email for c in services.hr(other, theirs)] == [f"careers@{DOMAIN}"]
+    # After 7 days, a press looks again.
+    CompanyMail.objects.update(checked_at=timezone.now() - timedelta(days=8))
+    EmailContact.objects.filter(user=other).delete()
+    for_hr(client, theirs)
+    assert len(lookup.calls) == 2
+
+
+def test_exa_finds_the_domain_and_its_cost_counts(
+    signed_in: Client, user: User, lookup: FakeLookup, settings: Any
+) -> None:
+    settings.EXA_API_KEY = "exa-test-key-not-real"
+    lookup.found = replace(FOUND, cost_usd=0.017)
+    job = job_for(user)
+    company = {"results": [{"url": f"https://www.{DOMAIN}/", "title": "Northwind Labs"}],
+               "costDollars": {"total": 0.007}}  # fmt: skip
+    with respx.mock:
+        route = respx.post(EXA).respond(json=company)
+        for_hr(signed_in, job)
+    assert json.loads(route.calls.last.request.content)["category"] == "company"
+    assert lookup.calls[0] == (
+        DOMAIN,
+        "Northwind Labs",
+        "exa-test-key-not-real",
+        "test-github-token",
+    )
+    spent = ReferrerSearch.objects.get(user=user, job=job)
+    assert spent.provider == "exa" and spent.steps["kind"] == "emails"
+    assert spent.cost_usd_micros == 24_000
+
+
+def test_over_the_exa_budget_exa_isnt_used(
+    signed_in: Client, user: User, lookup: FakeLookup, settings: Any
+) -> None:
+    settings.EXA_API_KEY = "exa-test-key-not-real"
+    settings.EXA_MONTHLY_BUDGET_USD = 0.0
+    job = hr_job(user)
+    with respx.mock(assert_all_called=False) as mock:
+        exa_calls = mock.post(EXA).respond(json={})
+        for_hr(signed_in, job)
+    assert not exa_calls.called and lookup.calls[0][2] == ""
+
+
+# --- Limits and who can see what ---
+
+
+def test_ten_lookups_a_day(signed_in: Client, user: User, lookup: FakeLookup) -> None:
+    job = domain_job(user)
+    for _ in range(ratelimit.EMAIL_SEARCHES.max_hits):
+        assert ratelimit.hit(user, ratelimit.EMAIL_SEARCHES)
+    page = for_hr(signed_in, job)
+    assert escape(services.DAILY) in page and lookup.calls == []
+    assert "Free · 0 left today" in page and "disabled" in page
+
+
+def test_nobody_uses_another_users_emails(
+    client: Client, user: User, other: User, lookup: FakeLookup
+) -> None:
+    client.force_login(user)
+    job, _, _ = people(client, user)
+    for_people(client, job)
     mine = EmailContact.objects.filter(user=user).first()
     assert mine is not None
     client.force_login(other)
-    with_hunter(other)
     # Not their job at all.
     assert client.get(f"/jobs/{job.id}/emails").status_code == 404
     assert client.post(f"/jobs/{job.id}/emails/hr").status_code == 404
+    assert client.post(f"/jobs/{job.id}/referrers/emails").status_code == 404
+    assert client.post(f"/jobs/{job.id}/emails/{mine.id}/sent", {"sent": "1"}).status_code == 404
     # Even with the same job in their inbox, my people and addresses aren't theirs.
     UserJob.objects.create(user=other, job=job, origin=UserJob.Origin.PASTE)
-    with respx.mock(assert_all_called=False) as mock:
-        hunter_calls = mock.route(host="api.hunter.io").respond(json={})
-        assert client.post(f"/jobs/{job.id}/referrers/{meera.id}/email").status_code == 404
-        assert client.post(f"/jobs/{job.id}/emails/{mine.id}/verify").status_code == 404
-    assert not hunter_calls.called
+    assert client.post(f"/jobs/{job.id}/emails/{mine.id}/sent", {"sent": "1"}).status_code == 404
     page = client.get(f"/jobs/{job.id}/emails").content.decode()
-    assert "northwind.example" not in page and "Find HR emails at Northwind Labs" in page
+    assert f"careers@{DOMAIN}" not in page and "Find HR emails at Northwind Labs" in page
+    assert not EmailContact.objects.filter(user=other).exists()
+
+
+def test_hunters_pages_are_gone(signed_in: Client, user: User) -> None:
+    job, meera, _ = people(signed_in, user)
+    assert signed_in.post(f"/jobs/{job.id}/referrers/{meera.id}/email").status_code == 404
+    assert signed_in.get("/keys/hunter").status_code == 404
 
 
 def test_email_actions_need_sign_in_and_post(client: Client, user: User) -> None:
@@ -516,10 +463,15 @@ def test_email_actions_need_sign_in_and_post(client: Client, user: User) -> None
         f"/jobs/{job.id}/emails",
         f"/jobs/{job.id}/emails/hr",
         f"/jobs/{job.id}/emails/drafts",
+        f"/jobs/{job.id}/referrers/emails",
     ):
         response = client.post(url)
         assert response.status_code == 302 and response["Location"].startswith("/accounts/login")
     client.force_login(user)
     assert client.get(f"/jobs/{job.id}/emails").status_code == 200
-    for url in (f"/jobs/{job.id}/emails/hr", f"/jobs/{job.id}/emails/drafts"):
+    for url in (
+        f"/jobs/{job.id}/emails/hr",
+        f"/jobs/{job.id}/emails/drafts",
+        f"/jobs/{job.id}/referrers/emails",
+    ):
         assert client.get(url).status_code == 405
