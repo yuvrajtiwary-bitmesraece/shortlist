@@ -10,6 +10,7 @@
       <a href="{% url 'onboarding' %}" class="btn btn-primary">Continue</a>
       <a href="{% url 'jobs_new' %}" class="btn btn-secondary">Add a job</a>
     </div>
+    {% include "tracker/_todo.html" %}
   </section>
 {% else %}
   {# Hero #}

@@ -237,6 +237,9 @@ QSTASH_TOKEN = env.str("QSTASH_TOKEN", default="")
 QSTASH_CURRENT_SIGNING_KEY = env.str("QSTASH_CURRENT_SIGNING_KEY", default="")
 QSTASH_NEXT_SIGNING_KEY = env.str("QSTASH_NEXT_SIGNING_KEY", default="")
 QSTASH_DAILY_BUDGET = env.int("QSTASH_DAILY_BUDGET", default=250)
+# Vercel Cron (web/vercel.json "crons") sends it as `Authorization: Bearer …` to
+# /internal/cron/<name>: the daily schedules for a site without QStash. Unset: refused.
+CRON_SECRET = env.str("CRON_SECRET", default="")
 
 # --- EarlyBird (spec 3.14, 5): everything stays hidden and idle unless enabled ---
 EARLYBIRD_ENABLED = env.bool("EARLYBIRD_ENABLED", default=False)
