@@ -481,6 +481,9 @@ def test_addresses_from_the_github_days_are_redone(user: User) -> None:
     later = contact(f"karan@{DOMAIN}", "likely")
     before = migration.GITHUB_DROPPED - timedelta(minutes=20)
     EmailContact.objects.exclude(pk=later.pk).update(created_at=before)
+    EmailContact.objects.filter(pk=later.pk).update(
+        created_at=migration.GITHUB_DROPPED + timedelta(minutes=1)
+    )
     for c in (likely, sent):
         OutreachDraft.objects.create(
             user=user, job=job, kind="cold_email", subject="s", body="Hi",
