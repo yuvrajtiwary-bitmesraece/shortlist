@@ -55,13 +55,15 @@ class _Styled(forms.Form):
 
 
 class ResumeUploadForm(_Styled):
+    # The input sits hidden inside the drop zone (profiles/_upload_form.html): its label
+    # is the zone, so a click, a tap or Space on the focused input opens the picker.
     resume = forms.FileField(
-        label="Resume (PDF, up to 3 MB)",
-        widget=forms.ClearableFileInput(attrs={"accept": "application/pdf,.pdf"}),
+        label="Your resume",
+        widget=forms.ClearableFileInput(
+            attrs={"accept": "application/pdf,.pdf", "class": "sr-only"}
+        ),
     )
-    github_username = forms.CharField(
-        label="GitHub username (optional)", max_length=100, required=False
-    )
+    github_username = forms.CharField(label="GitHub username", max_length=100, required=False)
 
     def clean_resume(self) -> bytes:
         upload = self.cleaned_data["resume"]

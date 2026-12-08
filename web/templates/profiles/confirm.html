@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block head_title %}Check your profile · Shortlist{% endblock head_title %}
 {% block content %}
-<p class="text-sm font-medium text-violet-300">Step 2 of 2</p>
-<h1 class="mt-1 text-2xl font-semibold">Check what we read</h1>
-<p class="mt-2 max-w-2xl text-ink-400">Fix anything that's wrong, then save. Bullets are kept word for word: they're the evidence every tailored resume must cite.</p>
+{% include "includes/onboarding_steps.html" with step=2 %}
+<h1 class="mt-3 text-3xl font-semibold">Check what we read</h1>
+<p class="mt-2 max-w-2xl text-sm text-ink-400">Fix anything that's wrong, then save. Bullets are kept word for word: they're the evidence every tailored resume must cite.</p>
 {% if flagged_count %}
   <p class="alert-warning mt-4 max-w-2xl" role="status">{{ flagged_count }} line{{ flagged_count|pluralize }} didn't match your PDF word for word. They're marked below; check them before saving.</p>
 {% endif %}

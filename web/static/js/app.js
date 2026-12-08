@@ -39,4 +39,49 @@
   document.addEventListener("click", (event) => {
     if (event.target.closest('[data-action="dismiss-request-error"]')) hide();
   });
+
+  // The resume drop zone (onboarding): a dropped file goes into the zone's file input,
+  // and the chosen file's name replaces the prompt. Delegated, so it keeps working after
+  // HTMX swaps the form back in with an error.
+  function zoneOf(event) {
+    return event.target?.closest?.("[data-dropzone]");
+  }
+
+  function showChoice(zone) {
+    const input = zone.querySelector('input[type="file"]');
+    const line = zone.querySelector("[data-dropzone-name]");
+    const file = input?.files?.[0];
+    if (!line) return;
+    line.textContent = file ? file.name : line.dataset.prompt || "";
+    zone.toggleAttribute("data-chosen", Boolean(file));
+  }
+
+  document.addEventListener("change", (event) => {
+    const zone = zoneOf(event);
+    if (zone) showChoice(zone);
+  });
+  for (const type of ["dragenter", "dragover"]) {
+    document.addEventListener(type, (event) => {
+      const zone = zoneOf(event);
+      if (!zone) return;
+      event.preventDefault();
+      zone.setAttribute("data-over", "");
+    });
+  }
+  document.addEventListener("dragleave", (event) => {
+    const zone = zoneOf(event);
+    if (zone && !zone.contains(event.relatedTarget)) zone.removeAttribute("data-over");
+  });
+  document.addEventListener("drop", (event) => {
+    const zone = zoneOf(event);
+    if (!zone) return;
+    event.preventDefault();
+    zone.removeAttribute("data-over");
+    const input = zone.querySelector('input[type="file"]');
+    const files = event.dataTransfer?.files;
+    if (input && files?.length) {
+      input.files = files;
+      showChoice(zone);
+    }
+  });
 })();
