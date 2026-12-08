@@ -10,6 +10,13 @@ Gemini's were checked in Google's API key, pricing and rate-limit docs in Decemb
 its terms; the free tier is free of charge and its content is used to improve Google's
 products; daily limits reset at midnight Pacific time, per project; and unrestricted
 old-style keys are refused ("Restrict to Gemini API only" fixes them).
+
+Exa's were checked in its dashboard and docs on 2026-12-08: sign-in with a Google account
+works (Shortlist's own account is a personal Gmail one), keys are at
+dashboard.exa.ai/api-keys, every team gets $10 of credit a month (it resets on the 1st
+and doesn't pile up) plus a one-time $10 for finishing onboarding, no payment method is
+needed, and a team whose credit is used up gets "402 Payment Required": nothing is
+billed unless someone adds a card and buys credits.
 """
 
 from dataclasses import dataclass
@@ -33,6 +40,7 @@ class Guide:
     shots: tuple[Shot, ...]
     notes: tuple[str, ...]
     faq: tuple[tuple[str, str], ...]
+    test_note: str = "It uses no credits."  # what step 4's test costs
 
 
 PDL = Guide(
@@ -141,5 +149,55 @@ GEMINI = Guide(
     ),
 )
 
+EXA = Guide(
+    provider="exa",
+    name="Exa",
+    used_for="Shortlist searches the web with Exa to find people at a company and their "
+    "work emails. Each user gets a few free searches a day on Shortlist's key; with your "
+    "own key you can keep going after those, on Exa's free credit instead.",
+    site_label="Exa",
+    site_url="https://dashboard.exa.ai/",
+    key_page_url="https://dashboard.exa.ai/api-keys",
+    shots=(
+        Shot(
+            "img/keys/exa-1-sign-in.svg",
+            "Exa's dashboard sign-in page, with Continue with Google",
+            "Sign in with your Google account. New accounts get free credit straight away.",
+        ),
+        Shot(
+            "img/keys/exa-2-api-keys.svg",
+            "The API Keys page in Exa's dashboard, with a key's copy button",
+            "Open API Keys and copy your key. No key yet? Create one.",
+        ),
+    ),
+    notes=(
+        "Free: Exa gives every account $10 of credit a month, plus a one-time $10 for "
+        "finishing its short onboarding. It doesn't ask for a card.",
+        "Don't add a payment method on Exa. Then it can never charge you: when the credit "
+        "is used up, searches just stop until it comes back on the 1st.",
+        "What it costs: finding people is about 4 cents, a company's emails about 3 cents, "
+        "one person's email about 1 cent. So $10 lasts a few hundred searches.",
+        "Your own key is used only after today's free searches on Shortlist's key are used, "
+        "so those stay free for you.",
+        "What goes where: your key is stored encrypted and is sent only to Exa. Exa gets "
+        "the company, role and city of the job, your college's name, and, when you search "
+        "for someone's email, their name. We only ever show the key's last 4 characters.",
+        "You can delete the key here anytime.",
+    ),
+    faq=(
+        (
+            "Shortlist says my key isn't valid.",
+            "Open API Keys in Exa's dashboard, copy the key with its copy button and paste "
+            "all of it here.",
+        ),
+        (
+            "It says my Exa credit is used up.",
+            "Exa's free credit comes back on the 1st of the month. Until then, the free "
+            "LinkedIn search links on each job still work.",
+        ),
+    ),
+    test_note="It runs one small search, about $0.004 of your free Exa credit.",
+)
+
 # Hunter's guide went with Hunter (delta 2026-12-08): work emails need no key now.
-GUIDES = {GEMINI.provider: GEMINI, PDL.provider: PDL}
+GUIDES = {GEMINI.provider: GEMINI, PDL.provider: PDL, EXA.provider: EXA}

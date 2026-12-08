@@ -37,7 +37,15 @@ With the user's own People Data Labs key (encrypted with Fernet, shown only by i
 - Each step asks for exactly the empty slots (PDL charges per person returned), so a search never costs more than 5 credits; the card shows the count before any are spent, and reloading is free.
 - Results are ranked in code (PDL has no sort), each with reason tags taken from the record, and only the fields the card shows are stored. No emails or phones are ever requested.
 - Each person gets a connection note and referral request with their first name, written by the AI service from the user's templates; the user opens LinkedIn and sends them themselves.
-- Without a key, the card shows labelled sample people. Free LinkedIn search links (alumni, the role, recruiters) are always there.
+- Without a PDL key, Shortlist's own Exa key searches public profiles: 5 searches a day per user, within a monthly Exa budget for everyone (`EXA_MONTHLY_BUDGET_USD`).
+- Without either, the card shows labelled sample people. Free LinkedIn search links (alumni, the role, recruiters) are always there.
+
+## When the free share runs out: the user's own key
+
+Shortlist's keys pay first (`web/shortlist/keys/own.py`). Once the user's free share for today is used, or Shortlist's budget for the month, a user who saved their own free key carries on with it, with no Shortlist limits: only their provider's.
+- **Exa** (people searches, email lookups, "Search the web for their email"): the card says the free ones are used and offers **Add your free Exa key (2 minutes)**. The key page tests a key with one small `lite` search (about $0.004 of the user's own credit). Searches on it are recorded as `exa_own`, so they don't count against Shortlist's budget, and the card says "This search used your own Exa key."
+- **Gemini:** the AI service already runs everything on a saved key; the web side's daily caps on reading new jobs and drafting answers are lifted with it. Reading a resume always uses Shortlist's key, so its cap stays.
+- A key its provider refuses is set aside (status invalid) until it's added again. A key whose credit is used up is skipped until the credit comes back (Exa's on the 1st), then tried again.
 
 ## How a person's email is found
 
@@ -51,7 +59,7 @@ No key is needed (`web/shortlist/emails/finder.py`). **Find their work emails** 
 - **Per person:** an address published with their name, or one fitting their whole name, is **Public** with a link to where it was seen. Otherwise, if at least 2 public addresses agree on a pattern (and are 60% of them), the pattern gives a **Likely** address, labelled with the pattern and its count; nobody checked it. Everyone found at the company for the user (shown or in reserve) helps tell public addresses apart. Each address goes to one person only.
 - **Search the web for their email:** under someone the lookup found nothing for, one Exa "lite" search for pages that mention their name and `@domain` (about $0.012). What it finds joins the company's cached addresses, so it can also give the pattern and a likely address to everyone else. 20 a day per user, each person once.
 - **Email HR:** the hiring inboxes the company publishes (an address in the job post first), or its general ones if it has none.
-- What the sources said is cached 7 days per domain (`company_mail`) for everyone, so a second lookup is free. Exa's part counts against the monthly Exa budget. 10 lookups a day per user.
+- What the sources said is cached 7 days per domain (`company_mail`) for everyone, so a second lookup is free. Exa's part counts against the monthly Exa budget. 10 lookups a day per user, then the user's own Exa key if they added one (20 a day for "Search the web for their email").
 - The AI service writes the cold email to each person from the user's template with their first name, reusing the job's checked "why me" line. It gets only an id and a first name, never the address.
 - **Open in Gmail** opens a compose window addressed to them with the email filled in; the user sends it. Nothing goes out from Shortlist.
 

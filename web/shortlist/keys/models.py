@@ -16,6 +16,9 @@ class ApiCredential(models.Model):
         GEMINI = "gemini", "Gemini"
         PDL = "pdl", "People Data Labs"
         HUNTER = "hunter", "Hunter"  # no longer offered (delta 2026-12-08)
+        # Used once the user's free daily share of Shortlist's key runs out (delta 2026-12-08)
+        EXA = "exa", "Exa"
+        REOON = "reoon", "Reoon"
 
     class Status(models.TextChoices):
         OK = "ok"

@@ -543,7 +543,7 @@ def test_the_search_for_one_person() -> None:
 
 
 def test_no_key_guide_for_hunter_any_more() -> None:
-    assert set(guides.GUIDES) == {"gemini", "pdl"}
+    assert set(guides.GUIDES) == {"gemini", "pdl", "exa"}
 
 
 def test_a_contact_never_prints_its_address() -> None:

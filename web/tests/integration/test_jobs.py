@@ -16,12 +16,14 @@ from django.db import IntegrityError, connection, transaction
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from shortlist.accounts.models import User
 from shortlist.common import ratelimit
 from shortlist.common.models import RateCounter
 from shortlist.jobs import fetch, services
 from shortlist.jobs.models import Job, UserJob
+from shortlist.keys import services as keys
 from shortlist.profiles.models import EvidenceItem
 from shortlist.runs.models import FitReport, Run, RunEvent
 
@@ -256,8 +258,23 @@ def test_the_daily_parse_limit_counts_only_new_parses(signed_in: Client, user: U
         assert not route.called
         cached = signed_in.get(reverse("job_details", args=[parsed.id])).content.decode()
         assert route.call_count == 1
-    assert "today&#x27;s limit of 10 new jobs" in refused
+    assert "read today&#x27;s 10 free new jobs" in refused
+    assert "Add your free Gemini key" in refused and "/keys/gemini" in refused
     assert "Northwind Labs" in cached
+
+
+def test_your_own_gemini_key_lifts_the_daily_parse_limit(signed_in: Client, user: User) -> None:
+    fresh = add(user).job
+    for _ in range(ratelimit.JOB_PARSES.max_hits):
+        ratelimit.hit(user, ratelimit.JOB_PARSES)
+    keys.save(user, "gemini", "gemini-own-key-not-real-1234", credits_left=None, now=timezone.now())
+    reply = {"parsed": PARSED, "parsed_model": "fake", "cached": False, "knockouts": []}
+    with respx.mock:
+        route = respx.post(f"{AI}/v1/jobs/parse").respond(json=reply)
+        page = signed_in.get(reverse("job_details", args=[fresh.id])).content.decode()
+    assert route.call_count == 1 and "Northwind Labs" in page
+    used = RateCounter.objects.get(user=user, bucket=ratelimit.JOB_PARSES.bucket)
+    assert used.count == ratelimit.JOB_PARSES.max_hits  # nothing more was counted
 
 
 def test_fit_report_shows_the_users_own_evidence_only(

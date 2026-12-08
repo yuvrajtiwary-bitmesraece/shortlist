@@ -62,6 +62,42 @@ def test_only_known_providers_have_a_screen(signed_in: Client) -> None:
     assert signed_in.get("/keys/nope").status_code == 404
     assert signed_in.get("/keys/hunter").status_code == 404  # gone (delta 2026-12-08)
     assert signed_in.get("/keys/gemini").status_code == 200  # Block 9
+    assert signed_in.get("/keys/exa").status_code == 200  # delta 2026-12-08
+
+
+EXA_SEARCH = "https://api.exa.ai/search"
+EXA_KEY = "exa-test-key-not-real-wxyz"
+
+
+def test_an_exa_key_is_tested_with_one_small_search(signed_in: Client, user: User) -> None:
+    page = signed_in.get("/keys/exa").content.decode()
+    assert "It runs one small search, about $0.004 of your free Exa credit." in page
+    with respx.mock:
+        route = respx.post(EXA_SEARCH).respond(
+            json={"results": [], "costDollars": {"total": 0.004}}
+        )
+        response = signed_in.post("/keys/exa", {"key": EXA_KEY}, follow=True)
+    request = route.calls.last.request
+    assert request.headers["x-api-key"] == EXA_KEY
+    assert json.loads(request.content)["type"] == "lite"
+    assert json.loads(request.content)["numResults"] == 1
+    credential = ApiCredential.objects.get(user=user, provider="exa")
+    assert credential.status == "ok" and credential.last4 == "wxyz"
+    assert "✓ Connected to Exa." in response.content.decode()
+
+
+@pytest.mark.parametrize(
+    ("status", "says"),
+    [(401, "Exa didn&#x27;t accept this key."), (402, "its credit is used up for this month")],
+)
+def test_an_exa_key_exa_refuses_is_not_saved(
+    signed_in: Client, user: User, status: int, says: str
+) -> None:
+    with respx.mock:
+        respx.post(EXA_SEARCH).respond(status, json={"error": "no"})
+        page = signed_in.post("/keys/exa", {"key": EXA_KEY}).content.decode()
+    assert says in page and EXA_KEY not in page
+    assert not ApiCredential.objects.filter(user=user).exists()
 
 
 def test_hunter_keys_saved_before_are_forgotten(user: User) -> None:
