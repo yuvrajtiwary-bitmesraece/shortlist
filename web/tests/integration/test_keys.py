@@ -63,6 +63,7 @@ def test_only_known_providers_have_a_screen(signed_in: Client) -> None:
     assert signed_in.get("/keys/hunter").status_code == 404  # gone (delta 2026-12-08)
     assert signed_in.get("/keys/gemini").status_code == 200  # Block 9
     assert signed_in.get("/keys/exa").status_code == 200  # delta 2026-12-08
+    assert signed_in.get("/keys/reoon").status_code == 404  # removed (delta 2026-12-08)
 
 
 EXA_SEARCH = "https://api.exa.ai/search"

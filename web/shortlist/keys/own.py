@@ -1,6 +1,6 @@
 """Whose key a paid call runs on (delta 2026-12-08).
 
-Shortlist's own keys (Exa, and Reoon for checking addresses) pay while the user's free
+Shortlist's own keys (Exa) pay while the user's free
 daily share and Shortlist's monthly budget last. After that, a user who saved their own
 key goes on with it, with no Shortlist limits: only their provider's. Without one, the
 card offers to add it ("Add your free Exa key to keep going").
@@ -26,8 +26,8 @@ OWN = "own"
 DAILY = "daily"  # the user's free share for today is used
 MONTHLY = "monthly"  # Shortlist's budget for the month is used, or it has no key
 
-# When a provider's used-up credit comes back: Exa's on the 1st, Reoon's every day.
-_RESETS: dict[str, str] = {"exa": "%Y-%m", "reoon": "%Y-%m-%d"}
+# When a provider's used-up credit comes back: Exa's on the 1st.
+_RESETS: dict[str, str] = {"exa": "%Y-%m"}
 
 
 @dataclass(frozen=True)
@@ -105,7 +105,7 @@ def refused(credential: ApiCredential) -> None:
 
 def used_up(credential: ApiCredential, now: datetime) -> None:
     """The provider says the key's credit is used up: skip it until the credit comes
-    back (Exa's on the 1st, Reoon's the next day)."""
+    back (Exa's on the 1st)."""
     services.mark(credential, ApiCredential.Status.QUOTA_EXHAUSTED)
     services.record_use(credential, credits_left=0, now=now)
 
