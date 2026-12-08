@@ -221,7 +221,7 @@ def _look(job: Job, company: str, now: datetime, exa_key: str) -> tuple[CompanyM
     known = CompanyMail.objects.filter(domain=domain).first()
     if fresh(known, now):
         return known, cost
-    found = finder.discover(domain, company, exa_key=exa_key, github_token=settings.GITHUB_TOKEN)
+    found = finder.discover(domain, company, exa_key=exa_key)
     if found.exa_error:
         provider_errors.record(referrers.EXA, found.exa_error)
     mail, _ = CompanyMail.objects.update_or_create(
@@ -229,7 +229,6 @@ def _look(job: Job, company: str, now: datetime, exa_key: str) -> tuple[CompanyM
         defaults={
             "company_key": "".join(company_key(company))[:200],
             "mx": found.mx,
-            "org": found.org[:100],
             "seen": [asdict(s) for s in found.seen],
             "counts": found.counts,
             "checked_at": now,

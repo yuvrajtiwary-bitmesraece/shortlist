@@ -1,7 +1,7 @@
 """Work emails without a key (spec 3.10, delta 2026-12-08), without a database: finding
 addresses in pages (Cloudflare's hidden ones too), what each address is for, names and
 the company's pattern, matching people to addresses, the company's domain, the lookup
-itself (the company's site, GitHub, DNS and Exa mocked with respx), and the Gmail links
+itself (the company's site, DNS and Exa mocked with respx; never GitHub), and the Gmail links
 and which messages need writing."""
 
 import json
@@ -118,7 +118,7 @@ def test_the_pattern_needs_two_agreeing_and_most_of_them() -> None:
     assert finder.infer(split) is None  # 2 of 4: no telling which
     most = [*two, ("Priya Nair", "priya.nair@x.in"), ("Karan Mehta", "kmehta@x.in")]
     assert finder.infer(most) == Pattern("first.last", 3, 4)
-    # One-word names (GitHub handles) say nothing.
+    # One-word names (handles) say nothing.
     assert finder.infer([("ananyarao", "ananya.rao@x.in"), ("vik", "vik@x.in")]) is None
 
 
@@ -140,8 +140,8 @@ def test_same_person() -> None:
 # --- Matching people to addresses ---
 
 SEEN = [
-    Seen("ananya.rao@northwind.example", "Ananya Rao", "https://github.com/northwind-labs/api"),
-    Seen("vikram.shah@northwind.example", "Vikram Shah", "https://github.com/northwind-labs/api"),
+    Seen("ananya.rao@northwind.example", "Ananya Rao", "https://blog.example/launch"),
+    Seen("vikram.shah@northwind.example", "Vikram Shah", "https://blog.example/launch"),
     Seen("priya.nair@northwind.example", "", "https://northwind.example/team"),
     Seen("careers@northwind.example", "", "https://northwind.example/careers"),
     Seen("rohan@northwind.example", "", "https://northwind.example/about"),
@@ -151,7 +151,7 @@ SEEN = [
 def test_a_named_address_is_theirs() -> None:
     found = finder.match("Ananya Rao", SEEN, None, DOMAIN)
     assert found == finder.Match(
-        "ananya.rao@northwind.example", finder.PUBLIC, "https://github.com/northwind-labs/api"
+        "ananya.rao@northwind.example", finder.PUBLIC, "https://blog.example/launch"
     )
 
 
@@ -238,12 +238,11 @@ def test_the_domain_from_exa() -> None:
 
 def _site(request: httpx.Request) -> httpx.Response:
     pages = {
-        "/careers": (
-            "<p>Write to careers@northwind.example. "
-            '<a href="https://github.com/northwind-labs">GitHub</a> '
-            '<a href="https://github.com/features">features</a></p>'
+        "/careers": "<p>Write to careers@northwind.example.</p>",
+        "/team": (
+            "<p>Priya Nair, priya.nair@northwind.example. "
+            "Karan Mehta, karan.mehta@northwind.example</p>"
         ),
-        "/team": "<p>Priya Nair, priya.nair@northwind.example</p>",
         "/contact": f'<a href="/cdn-cgi/l/email-protection#{hide(f"hello@{DOMAIN}")}">e</a>',
     }
     if request.url.path == "/.well-known/security.txt":
@@ -255,35 +254,6 @@ def _site(request: httpx.Request) -> httpx.Response:
     if request.url.path in pages:
         return httpx.Response(200, html=pages[request.url.path])
     return httpx.Response(404)
-
-
-def _commit(name: str, email: str) -> dict[str, Any]:
-    who = {"name": name, "email": email, "date": "2026-11-30T10:00:00Z"}
-    return {"commit": {"author": who, "committer": who}}
-
-
-COMMITS = [
-    _commit("Ananya Rao", "ananya.rao@northwind.example"),
-    _commit("Vikram Shah", "Vikram.Shah@northwind.example"),
-    _commit("Ananya Rao", "ananya.rao@northwind.example"),
-    _commit("someone", "1234+someone@users.noreply.github.com"),
-    _commit("Old Friend", "friend@gmail.com"),
-]
-
-
-def _github(mock: respx.MockRouter, *, org_blog: str = "https://northwind.example") -> respx.Route:
-    api = {"host": "api.github.com"}
-    mock.get(**api, path="/orgs/northwind-labs").respond(
-        json={"login": "northwind-labs", "name": "Northwind Labs", "blog": org_blog}
-    )
-    mock.get(**api, path="/orgs/northwind-labs/repos").respond(
-        json=[
-            {"full_name": "northwind-labs/api", "fork": False, "archived": False},
-            {"full_name": "northwind-labs/old", "fork": False, "archived": True},
-            {"full_name": "northwind-labs/linux", "fork": True, "archived": False},
-        ]
-    )
-    return mock.get(**api, path="/repos/northwind-labs/api/commits").respond(json=COMMITS)
 
 
 def _mx(
@@ -301,60 +271,57 @@ def public_ip(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("public_ip")
-def test_the_lookup_reads_the_site_github_and_dns() -> None:
+def test_the_lookup_reads_the_site_and_dns_and_never_github() -> None:
     with respx.mock(assert_all_called=False) as mock:
         mock.get(host=DOMAIN).mock(side_effect=_site)
-        commits = _github(mock)
+        github = mock.route(host__regex=r"(^|\.)github(usercontent)?\.(com|io)$").respond(200)
         _mx(mock, [{"name": DOMAIN, "type": 15, "data": "1 mx.northwind.example."}])
         exa_calls = mock.post(EXA).respond(json={})
-        found = finder.discover(DOMAIN, "Northwind Labs", exa_key="", github_token="gh-test")
-    assert found.mx is True and found.org == "northwind-labs" and found.cost_usd == 0
+        found = finder.discover(DOMAIN, "Northwind Labs", exa_key="")
+    assert found.mx is True and found.cost_usd == 0
     assert not exa_calls.called  # no key, no web search
-    assert commits.calls.last.request.headers["Authorization"] == "Bearer gh-test"
+    assert not github.called  # GitHub's policies forbid its data for cold email
     by_email = {s.email: s for s in found.seen}
     assert set(by_email) == {
-        "ananya.rao@northwind.example",
-        "vikram.shah@northwind.example",
         "careers@northwind.example",
         "priya.nair@northwind.example",
+        "karan.mehta@northwind.example",
         "hello@northwind.example",
         "security@northwind.example",
     }
-    assert by_email["vikram.shah@northwind.example"].name == "Vikram Shah"
     assert by_email["careers@northwind.example"].where == "https://northwind.example/careers"
-    assert found.counts == {"site": 4, "github": 2, "web": 0}  # each address once
+    assert found.counts == {"site": 5, "web": 0}
     # With those, a pattern, and a likely address for someone else.
-    pattern = finder.infer(finder.samples(found.seen, ["Priya Nair"]))
-    assert pattern == Pattern("first.last", 3, 3)
+    pattern = finder.infer(finder.samples(found.seen, ["Priya Nair", "Karan Mehta"]))
+    assert pattern == Pattern("first.last", 2, 2)
 
 
 @pytest.mark.usefixtures("public_ip")
-def test_an_org_that_isnt_the_companys_is_not_read() -> None:
+def test_a_domain_with_no_mx_record() -> None:
     with respx.mock(assert_all_called=False) as mock:
         mock.get(host=DOMAIN).respond(404)
-        search = mock.get(host="api.github.com", path="/search/users").respond(
-            json={"items": [{"login": "northwind-labs"}]}
-        )
-        commits = _github(mock, org_blog="https://someone-else.example")
         _mx(mock, [])
-        found = finder.discover(DOMAIN, "Acme Robotics", exa_key="", github_token="")
-    assert search.called and "type:org" in str(search.calls.last.request.url.params["q"])
-    assert not commits.called and found.org == "" and found.seen == []
-    assert found.mx is False  # no MX record: the domain takes no email
+        found = finder.discover(DOMAIN, "Northwind Labs", exa_key="")
+    assert found.mx is False and found.seen == []  # the domain takes no email
 
 
 @pytest.mark.usefixtures("public_ip")
-def test_web_pages_that_mention_the_domain() -> None:
+def test_web_pages_that_mention_the_domain_but_not_githubs() -> None:
     results = [
         {"url": "https://blog.example/post", "text": "Mail neha.gupta@northwind.example or me."},
+        {
+            "url": "https://github.com/northwind/api/blob/main/AUTHORS",
+            "text": "a.b@northwind.example",
+        },
+        {"url": "https://raw.githubusercontent.com/x/y/z", "text": "c.d@northwind.example"},
+        {"url": "https://northwind.github.io/team", "text": "e.f@northwind.example"},
         {"url": "https://other.example/", "text": "nothing here"},
     ]
     with respx.mock(assert_all_called=False) as mock:
         mock.get(host=DOMAIN).respond(404)
-        mock.get(host="api.github.com").respond(404)
         _mx(mock, status=2)  # DNS trouble: we can't tell
         route = mock.post(EXA).respond(json={"results": results, "costDollars": {"total": 0.017}})
-        found = finder.discover(DOMAIN, "Northwind Labs", exa_key="exa-test", github_token="")
+        found = finder.discover(DOMAIN, "Northwind Labs", exa_key="exa-test")
     body = json.loads(route.calls.last.request.content)
     assert "category" not in body and body["contents"] == {"text": {"maxCharacters": 6000}}
     assert body["query"] == "Northwind Labs email address @northwind.example"
@@ -366,10 +333,9 @@ def test_web_pages_that_mention_the_domain() -> None:
 def test_exa_failing_still_gives_the_rest() -> None:
     with respx.mock(assert_all_called=False) as mock:
         mock.get(host=DOMAIN).mock(side_effect=_site)
-        mock.get(host="api.github.com").respond(403)
         _mx(mock, [{"type": 15, "data": "1 mx."}])
         mock.post(EXA).respond(429)
-        found = finder.discover(DOMAIN, "Northwind Labs", exa_key="exa-test", github_token="")
+        found = finder.discover(DOMAIN, "Northwind Labs", exa_key="exa-test")
     assert found.exa_error == exa.BUSY and found.cost_usd == 0
     assert "careers@northwind.example" in {s.email for s in found.seen}
 

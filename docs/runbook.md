@@ -514,41 +514,31 @@ Hunter, like PDL, refuses personal and college email addresses at sign-up, so st
 1. **The company's email domain:** PDL's match if there was one, else an address or link in the job post, else the job post's own site, else what an earlier lookup found for the same company name, else one Exa company search (about $0.007).
 2. **Public addresses at that domain, all at once (about 15 seconds at most):**
    - the company's own pages (home, contact, careers, about, team, privacy, `security.txt`), including addresses Cloudflare hides from scrapers;
-   - pages anywhere that mention `@domain` (one Exa search with page text, about $0.017);
-   - the company's public GitHub repositories: the org its site links to, or that GitHub's search finds and whose website or address is the company's. The authors' names and addresses at the domain in recent commits;
+   - pages anywhere that mention `@domain` (one Exa search with page text, about $0.017), except pages on GitHub;
    - Google's public DNS: whether the domain takes email at all (an MX record).
 3. **What each person gets:**
-   - **Public**: an address published with their name (a commit), or one that fits their whole name ("meera.iyer@"). It links to where it was seen.
+   - **Public**: an address published with their name, or one that fits their whole name ("meera.iyer@"). It links to where it was seen.
    - **Likely**: if at least 2 public addresses agree on a pattern, and they're at least 60% of them, the pattern applied to their name ("northwind.example addresses look like firstname.lastname@… (3 of 3 public ones)"). The card says nobody checked it, so it can bounce. No guess if the domain takes no email.
    - Nothing, and the card says so: use LinkedIn.
 4. **The Email HR card** gets the hiring inboxes the company publishes (careers@, jobs@, an address in the job post first), or its general ones (hello@) if it has none. Recruiters' own addresses are on the referrers card, under Recruiters and HR.
 
 What the sources said about a domain is kept 7 days (`company_mail`) and shared, because it's public: a second lookup for the same company, by anyone, costs nothing. The Exa part counts against `EXA_MONTHLY_BUDGET_USD` with people searches (a `referrer_searches` row with `steps.kind = "emails"`). Each user gets 10 lookups a day (admins: no limit). Only the company's name and domain leave Shortlist, never a person's name. The AI service writes each email from an id and a first name ("Hi there" for an inbox), never the address.
 
-### A. GitHub token (recommended)
-
-Without a token GitHub allows 60 requests an hour for the whole server, and each lookup uses about 6. With one it's 5,000. Production may already have `GITHUB_TOKEN` from GitHub import (section 1D); if it does, skip to B.
-
-1. GitHub → profile picture → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
-2. Name it `shortlist-prod-public-read`, set an expiration, Resource owner = you.
-3. Repository access: **Public repositories**. Add **no** permissions. **Generate token**, and copy it with its copy button. Never paste it into a chat.
-4. Vercel → the **web** project → **Settings** → **Environment Variables** → **Add New**: key `GITHUB_TOKEN`, paste the token, **Production**, **Sensitive** → **Save**. Then **Deployments** → the latest → **⋯** → **Redeploy**.
-
-### B. Check it
+### A. Check it
 
 1. Open a job whose people you found. The referrers card says **Rather email them?** with **Find their work emails** and "Free · 10 left today". The Email HR card has **Find HR emails at <company>**. Nothing mentions Hunter, and `/keys/hunter` is a 404.
 2. Click **Find their work emails**. Within about 20 seconds a line says what was found ("Found 1 inbox the company publishes and 2 people's own public address at …", and if there's a pattern, how many people have a likely address).
    - Each person with an address shows it with **Public** or **Likely**, why ("Published on coderabbit.ai/careers · See it", or the pattern and its count) and **Copy address**. A moment later each has **Email to <first name>**.
    - The Email HR card below changed too.
-3. Vercel → web → **Logs**: one line per lookup, `email lookup site=N github=N web=N org=True mx=True cost=0.0240`. Counts only, never an address or a name.
+3. Vercel → web → **Logs**: one line per lookup, `email lookup site=N web=N mx=True cost=0.0240`. Counts only, never an address or a name.
 4. Click **Find their work emails** on another job at the same company: it's instant (from the 7-day cache), and costs nothing.
 
-### C. When it goes wrong
+### B. When it goes wrong
 
 - **"We couldn't tell which website is <company>'s"**: no domain from PDL, the post or Exa. A job post that names the company's site or an address there fixes it.
 - **"<domain> doesn't seem to take email"**: no MX record. Nothing is guessed.
 - **"We found no addresses at <domain> for these people…"**: the company publishes few addresses. Use LinkedIn.
-- **GitHub finds nothing for a company that has public repos**: the logs say `github email lookup refused status=403`, the hourly limit. Add the token (A).
+- **Why not GitHub?** GitHub's Acceptable Use Policies and API terms forbid using information from GitHub "for the purposes of sending unsolicited emails to users", whether scraped or through the API. So the finder never reads commits or GitHub pages, and no GitHub token is needed for it. (`GITHUB_TOKEN` is only for importing a user's own public work.)
 - **A likely address bounces**: Gmail tells you within minutes. The pattern was wrong for that person; write to them on LinkedIn.
 
 ---
