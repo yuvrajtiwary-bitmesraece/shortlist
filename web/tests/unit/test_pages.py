@@ -82,3 +82,34 @@ def test_the_header_marks_the_section_a_page_belongs_to() -> None:
     assert section("/keys/gemini") == "settings"
     assert section("/privacy") == ""
     assert nav(RequestFactory().get("/"))["nav_section"] == ""  # no match resolved
+
+
+def _footer(body: str) -> str:
+    return body.split('<footer class="site-footer">', 1)[1].split("</footer>", 1)[0]
+
+
+def test_footer_links_the_family_and_opens_other_sites_safely(client: Client) -> None:
+    footer = _footer(client.get("/").content.decode())
+    for site in (
+        "https://earlybird-22ht.onrender.com/",
+        "https://ai-mock-interview-dev2.vercel.app/",
+    ):
+        assert f'href="{site}"' in footer
+    for chunk in footer.split("<a ")[1:]:
+        tag = chunk.split(">", 1)[0]
+        if 'href="https://' in tag:
+            assert 'target="_blank" rel="noopener noreferrer"' in tag, tag
+    assert "How it works" in footer
+    assert "/jobs/" not in footer  # signed-out visitors get no app links
+
+
+def test_footer_shows_app_links_when_signed_in() -> None:
+    from types import SimpleNamespace
+
+    from django.template.loader import render_to_string
+
+    user = SimpleNamespace(is_authenticated=True, email="asha@example.com")
+    footer = render_to_string("includes/site_footer.html", {"user": user})
+    assert 'href="/jobs/"' in footer
+    assert "Signed in as asha@example.com" in footer
+    assert "How it works" not in footer

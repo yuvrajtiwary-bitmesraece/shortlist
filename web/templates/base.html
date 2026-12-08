@@ -75,15 +75,7 @@
     {% block body %}{% block content %}{% endblock content %}{% endblock body %}
   </main>
 
-  <footer class="mt-8 border-t border-white/[0.06]">
-    <div class="page flex flex-col gap-3 py-7 text-sm text-ink-400 sm:flex-row sm:items-center sm:justify-between">
-      <p class="flex items-center gap-2.5">
-        {% include "includes/logo_tile.html" with size="size-5" %}
-        <span>Shortlist prepares; you send. Nothing goes out on your behalf.</span>
-      </p>
-      <p>{% if user.is_authenticated %}<span class="hidden sm:inline">Signed in as {{ user.email }} · </span>{% endif %}<a href="{% url 'privacy' %}" class="link">Privacy</a></p>
-    </div>
-  </footer>
+  {% include "includes/site_footer.html" %}
   <div id="request-error" class="request-error" role="alert" hidden>
     <span data-request-error-text></span>
     <button type="button" class="request-error-close" data-action="dismiss-request-error" aria-label="Dismiss">
