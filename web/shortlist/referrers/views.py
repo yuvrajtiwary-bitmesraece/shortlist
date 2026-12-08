@@ -31,7 +31,7 @@ from shortlist.profiles.services import get_profile
 from shortlist.tracker import services as tracker
 from shortlist.tracker.models import Application, ApplicationEvent
 
-from . import links, notes, samples, services
+from . import links, notes, roles, samples, services
 from . import query as q
 from .models import ReferrerCandidate
 from .ranking import first_name
@@ -42,6 +42,8 @@ TRACKED_EVENTS: dict[str, str] = {
     ReferrerCandidate.Status.ACCEPTED: ApplicationEvent.Type.REQUEST_ACCEPTED,
 }
 UNKNOWN_STATUS = "That isn't a status we know."
+HR_ROLES = frozenset({roles.HR_ROLE, *roles.PDL_SUB_ROLES[roles.HR_ROLE]})
+LEADER_LEVELS = frozenset({"cxo", "owner", "partner", "vp", "director", "manager"})
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,41 @@ class Card:
     referral: OutreachDraft | None
     shortened: str
     email: email_cards.EmailBox | None = None  # once Hunter found their address
+
+
+@dataclass(frozen=True)
+class Group:
+    label: str
+    cards: list[Card]
+
+
+def _group(p: ReferrerCandidate) -> int:
+    """Which heading someone goes under: their college first, then the job's role,
+    recruiters and HR, people who lead, and everyone else."""
+    if p.alumni:
+        return 0
+    if p.bucket in (q.TENURE_SAME_ROLE, q.SAME_ROLE):
+        return 1
+    if p.role in HR_ROLES:
+        return 2
+    if set(p.title_levels) & LEADER_LEVELS:
+        return 3
+    return 4
+
+
+def groups(cards: list[Card], *, college: str, company: str) -> list[Group]:
+    """The card's people under headings, best first inside each (they come ranked)."""
+    labels = (
+        f"From {college}" if college else "From your college",
+        "Same role",
+        "Recruiters and HR",
+        "Founders, leaders and managers",
+        f"Others at {company}" if company else "Others",
+    )
+    by_group: dict[int, list[Card]] = {}
+    for card in cards:
+        by_group.setdefault(_group(card.person), []).append(card)
+    return [Group(labels[n], by_group[n]) for n in sorted(by_group)]
 
 
 def _user(request: HttpRequest) -> User:
@@ -81,23 +118,27 @@ def _costs(user: User, source: str, left: int | None, company: str) -> dict[str,
         daily = ratelimit.EXA_PEOPLE.max_hits
         free = "1 of your free searches today" if today is not None else "a free search"
         return {
+            "intro": f"Everyone Shortlist can find at {company}, grouped by why they could "
+            "help, each with a note to send.",
             "can_find": today is None or today > 0,
             "cost_line": "Free."
             if today is None
             else f"Free: {today} of {daily} searches left today.",
             "refresh_line": "Free" if today is None else f"Free · {today} left today",
-            "refresh_confirm": f"Find new people at {company}? This uses {free}. People "
-            "you've marked as request sent or accepted stay on the list.",
+            "refresh_confirm": f"Look further for more people at {company}? This uses "
+            f"{free}. Everyone already on the list stays.",
             "replace_label": "Replace",
             "replace_confirm": f"Find someone else at {company}? This uses {free}.",
         }
     return {
+        "intro": f"Up to {q.SLOTS} people at a time at {company}, with why each one is a "
+        "good bet and a note to send.",
         "can_find": bool(left),
         "cost_line": f"Uses up to {q.SLOTS} credits. You have {left} left this month.",
         "refresh_line": f"Up to {q.SLOTS} credits · {left} left this month",
-        "refresh_confirm": f"Find {q.SLOTS} new people at {company}? This uses up to "
-        f"{q.SLOTS} credits. You have {left} left this month. People you've marked as "
-        "request sent or accepted stay on the list.",
+        "refresh_confirm": f"Find {q.SLOTS} more people at {company}? This uses up to "
+        f"{q.SLOTS} credits. You have {left} left this month. Everyone already on the "
+        "list stays.",
         "replace_label": "Replace (1 credit)",
         "replace_confirm": f"Find someone else at {company}? This uses 1 credit. You have "
         f"{left} left this month.",
@@ -134,6 +175,7 @@ def card_context(
             )
         )
     company = job.display_company
+    shown = [c for c in cards if c.person.status != ReferrerCandidate.Status.LEFT]
     return {
         "job": job,
         "company": company,
@@ -144,7 +186,8 @@ def card_context(
         "credits_left": left,
         "max_credits": q.SLOTS,
         "searched": services.latest_find(user, job) is not None,
-        "cards": [c for c in cards if c.person.status != ReferrerCandidate.Status.LEFT],
+        "cards": shown,
+        "groups": groups(shown, college=profile.college_name.strip(), company=company),
         "left_cards": [c for c in cards if c.person.status == ReferrerCandidate.Status.LEFT],
         "needs_notes": auto_notes and bool(notes.todo(people, found, current, contacts, sent_to)),
         "free_links": links.free_links(
@@ -176,8 +219,8 @@ def card(request: HttpRequest, job_id: UUID) -> HttpResponse:
 @login_required
 @require_POST
 def find(request: HttpRequest, job_id: UUID) -> HttpResponse:
-    """Find people (or, with a search already done, 5 new ones: "Refresh"). The notes
-    are written by the card's next request, so neither request runs long."""
+    """Find people (or, with a search already done, more of them: "Find more people").
+    The notes are written by the card's next request, so neither request runs long."""
     job = _job(request, job_id)
     result = services.find(_user(request), job)
     return _card(request, job, message=result.message, error=result.error)

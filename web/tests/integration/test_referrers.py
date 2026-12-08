@@ -1,5 +1,5 @@
 """Referrers (spec 3.9): finding people with the user's own PDL key (≤ 5 credits),
-caching, Refresh, status buttons, Left and Replace, per-person notes from the AI
+caching, Find more people, status buttons, Left and Replace, per-person notes from the AI
 service, sample cards without a key, failures, and who can see what. PDL and the AI
 service are mocked with respx. Needs Postgres (CI)."""
 
@@ -200,9 +200,7 @@ def test_the_card_is_cached_and_reloading_costs_nothing(signed_in: Client, user:
     assert keys.used(user.pk, "pdl", timezone.now()) == 5
 
 
-def test_refresh_finds_new_people_and_keeps_the_ones_being_worked_on(
-    signed_in: Client, user: User
-) -> None:
+def test_finding_more_adds_new_people_and_keeps_everyone(signed_in: Client, user: User) -> None:
     job = job_for(user)
     with_key(user)
     fake = FakePDL(FULL)
@@ -217,18 +215,19 @@ def test_refresh_finds_new_people_and_keeps_the_ones_being_worked_on(
         excluded = set(body["query"]["bool"]["must_not"][0]["terms"]["id"])
         assert first <= excluded
     shown = [p.provider_person_id for p in services.visible(user, job)]
-    assert MEERA["id"] in shown  # request sent: stays
-    assert ROHAN["id"] not in shown  # only shown before: gone after a Refresh
-    # Meera, plus 5 new people: engineers 4 to 8 (1 to 3 were shown already).
-    assert len(shown) == 6 and engineer(4)["id"] in shown and engineer(1)["id"] not in shown
-    assert "Refresh: find new people" in page
+    assert first <= set(shown)  # finding more never takes anyone away
+    assert MEERA["id"] in shown and ROHAN["id"] in shown
+    # The first 5, plus 5 new people: engineers 4 to 8 (1 to 3 were shown already).
+    assert len(shown) == 10 and engineer(4)["id"] in shown and engineer(8)["id"] in shown
+    assert "Find more people" in page
 
 
-def test_refresh_asks_first(signed_in: Client, user: User) -> None:
+def test_finding_more_asks_first(signed_in: Client, user: User) -> None:
     job = job_for(user)
     with_key(user)
     page, _ = find(signed_in, job, FakePDL(FULL))
-    assert 'hx-confirm="Find 5 new people at Northwind Labs? This uses up to 5 credits.' in page
+    assert 'hx-confirm="Find 5 more people at Northwind Labs? This uses up to 5 credits.' in page
+    assert "Up to 5 people at a time at Northwind Labs" in page
 
 
 def test_fewer_than_five_shows_them_with_the_free_links(signed_in: Client, user: User) -> None:

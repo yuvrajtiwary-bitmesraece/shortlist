@@ -379,20 +379,20 @@ def choose(
     found: Sequence[tuple[Person, q.Facts]],
     t: q.Target,
     *,
-    slots: int,
+    slots: int | None,
     alumni_taken: int = 0,
 ) -> list[Pick]:
-    """The best `slots` people, in the cascade's order: alumni (at most 3 on the card),
+    """The best `slots` people (everyone, if None), in the cascade's order: alumni,
     long-serving people in the same role, the same role, HR in the job's city, then the
-    rest by time at the company."""
-    room = max(0, q.ALUMNI_CAP - alumni_taken)
+    rest by time at the company. With a few slots, alumni take at most 3."""
+    room = len(found) if slots is None else max(0, q.ALUMNI_CAP - alumni_taken)
     alumni = sorted((x for x in found if x[1].alumni), key=lambda x: _order(x[0], x[1], q.ALUMNI))
     chosen = alumni[:room]
     taken = {x[0].id for x in chosen}
     pool = [Pick(p, f, q.ALUMNI) for p, f in chosen]
     pool += [Pick(p, f, q.classify(f, t, alumni_room=False)) for p, f in found if p.id not in taken]
     pool.sort(key=lambda pick: _order(pick.person, pick.facts, pick.bucket))
-    return pool[:slots]
+    return pool if slots is None else pool[:slots]
 
 
 def worked_together(person: Person, my_companies: Sequence[str]) -> str:

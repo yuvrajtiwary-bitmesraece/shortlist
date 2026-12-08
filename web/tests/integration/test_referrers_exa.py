@@ -1,6 +1,7 @@
 """Referrers without a PDL key (delta 2026-12-08): Shortlist's own Exa key searches
-public profiles, a few searches a day per user inside a monthly budget. Exa is mocked
-with respx; every person here is made up. Needs Postgres (CI)."""
+public profiles, a few searches a day per user inside a monthly budget, and keeps
+everyone who works at the company now. Exa is mocked with respx; every person here is
+made up. Needs Postgres (CI)."""
 
 import json
 from typing import Any
@@ -81,6 +82,11 @@ RECRUITERS = [
     person(8, "Rita Recruiter", "Technical Recruiter", url="https://people.example.com/rita"),
     person(9, "Far Away", "Recruiter", city="Pune, Maharashtra, India"),
 ]
+LEADERS = [person(10, "Lena Founder", "Co-founder & CTO", start="2017-05")]
+# Anyone who works there: someone new, and Rohan again (he's kept once).
+OTHERS = [person(11, "Priya Designer", "Product Designer", start="2022-04"), SAME_ROLE[0]]
+# Only further down the results, which "Find more people" asks for.
+DEEPER = [person(12, "Neel Newhire", "Backend Engineer", start="2026-06")]
 
 
 class FakeExa:
@@ -102,10 +108,16 @@ class FakeExa:
             if "studied at" in query
             else MANAGERS
             if "managers" in query
+            else LEADERS
+            if "founders" in query
             else RECRUITERS
             if "recruiters" in query
+            else OTHERS
+            if query.startswith("people who work at")
             else SAME_ROLE
         )
+        if body["numResults"] > 10:
+            results = [*results, *DEEPER]
         return httpx.Response(200, json={"results": results, "costDollars": {"total": 0.007}})
 
 
@@ -146,10 +158,11 @@ def test_without_a_pdl_key_the_card_offers_free_people_search(
     page = signed_in.get(f"/jobs/{job.id}").content.decode()
     assert "Free: 5 of 5 searches left today." in page
     assert "Find people at Northwind Labs" in page
+    assert "Everyone Shortlist can find at Northwind Labs" in page
     assert "Sample people" not in page
 
 
-def test_exa_finds_people_who_work_there_now_ranked_with_reasons(
+def test_exa_finds_everyone_who_works_there_now_ranked_with_reasons(
     signed_in: Client, user: User
 ) -> None:
     with_college(user)
@@ -161,18 +174,24 @@ def test_exa_finds_people_who_work_there_now_ranked_with_reasons(
     page = find(signed_in, job, fake)
 
     queries = [b["query"] for b in fake.bodies]
-    assert len(queries) == 4 and all(b["category"] == "people" for b in fake.bodies)
+    assert len(queries) == 6 and all(b["category"] == "people" for b in fake.bodies)
+    assert all(b["numResults"] == 10 for b in fake.bodies)
     assert "people who work at Northwind Labs and studied at EIT Ranchi" in queries
     assert "recruiters and talent acquisition at Northwind Labs in Bengaluru" in queries
+    assert "founders and leaders at Northwind Labs" in queries
+    assert "people who work at Northwind Labs in Bengaluru" in queries
     alumni_ask = next(b for b in fake.bodies if "studied at" in b["query"])
     assert alumni_ask["contents"]["highlights"]["query"] == "studied at EIT Ranchi"
 
     rows = list(ReferrerCandidate.objects.filter(user=user, job=job).order_by("rank"))
     names = [r.full_name for r in rows]
-    assert names == ["Kabir Alum", "Meera Alum", "Rohan Senior", "Tara Newer", "Rita Recruiter"]
+    assert names == [
+        "Kabir Alum", "Meera Alum", "Rohan Senior", "Tara Newer", "Rita Recruiter",
+        "Lena Founder", "Mia Manager", "Far Away", "Priya Designer",
+    ]  # fmt: skip
     assert "Left Already" not in page and "Else Where" not in page
     assert all(r.provider == "exa" for r in rows)
-    kabir, _meera, rohan, _tara, rita = rows
+    kabir, _meera, rohan, _tara, rita = rows[:5]
     assert kabir.alumni and "From EIT Ranchi" in kabir.reasons
     assert rohan.bucket == "tenure_same_role"
     assert "Same role" in rohan.reasons and "Senior" in rohan.reasons
@@ -181,31 +200,45 @@ def test_exa_finds_people_who_work_there_now_ranked_with_reasons(
     assert rita.linkedin_url == "" and rita.profile_url == "https://people.example.com/rita"
     assert kabir.linkedin_url == "https://www.linkedin.com/in/fixture-person-2"
     assert "Open profile" in page and "Open LinkedIn" in page
-    assert "Found 5 people at Northwind Labs. 4 free searches left today." in page
+    assert "Found 9 people at Northwind Labs. 4 free searches left today." in page
     assert "found by searching the web" in page
+    assert "9 people at Northwind Labs, under 5 headings." in page
+    headings = [
+        "From EIT Ranchi", "Same role", "Recruiters and HR", "Founders, leaders and managers",
+        "Others at Northwind Labs",
+    ]  # fmt: skip
+    places = [page.index(f'aria-label="{h}"') for h in headings]
+    assert places == sorted(places)
+    assert page.index("Rita Recruiter") < page.index("Far Away") < page.index("Lena Founder")
 
     search = ReferrerSearch.objects.get(user=user, job=job)
-    assert search.provider == "exa" and search.cost_usd_micros == 28_000
+    assert search.provider == "exa" and search.cost_usd_micros == 42_000
     assert search.credits_used == 0
 
 
-def test_refresh_looks_further_and_skips_people_already_shown(
+def test_finding_more_looks_further_adds_new_people_and_keeps_everyone(
     signed_in: Client, user: User
 ) -> None:
-    with_college(user)  # 7 people work there: 5 on the card, 2 left for a Refresh
+    with_college(user)
     job = job_for(user)
     find(signed_in, job, FakeExa())
     first = set(
         ReferrerCandidate.objects.filter(user=user, job=job).values_list("full_name", flat=True)
     )
+    assert len(first) == 9
     fake = FakeExa()
     page = find(signed_in, job, fake)
     assert all(b["numResults"] == 20 for b in fake.bodies)
     newest = ReferrerSearch.objects.filter(user=user, job=job).latest("created_at")
-    again = set(newest.candidates.values_list("full_name", flat=True))
-    assert again and not again & first
-    assert again == {"Mia Manager", "Far Away"}
-    assert "Found only 2 people" in page and "3 free searches left today." in page
+    assert set(newest.candidates.values_list("full_name", flat=True)) == {"Neel Newhire"}
+    shown = {c.full_name for c in services.visible(user, job)}
+    assert shown == first | {"Neel Newhire"}
+    assert "Found 1 more person at Northwind Labs. 3 free searches left today." in page
+    assert "Find more people" in page and "Everyone already on the list stays." in page
+
+    page = find(signed_in, job, FakeExa())
+    assert "We found nobody new at Northwind Labs." in page
+    assert len(services.visible(user, job)) == 10
 
 
 def test_five_searches_a_day_then_none(signed_in: Client, user: User) -> None:
@@ -224,7 +257,8 @@ def test_admins_have_no_daily_limit(signed_in: Client, user: User) -> None:
     for _ in range(6):
         ratelimit.hit(user, ratelimit.EXA_PEOPLE)
     page = find(signed_in, job, FakeExa())
-    assert "Found 5 people" in page and "left today" not in page
+    # No college on the profile, so no alumni search: everyone else is still found.
+    assert "Found 7 people" in page and "left today" not in page
 
 
 def test_the_monthly_budget_stops_every_search(signed_in: Client, user: User) -> None:
