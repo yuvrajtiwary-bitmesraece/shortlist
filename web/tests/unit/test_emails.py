@@ -7,6 +7,7 @@ search for one person, and the Gmail links and which messages need writing."""
 
 import json
 import uuid
+from collections import Counter
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -639,7 +640,76 @@ def test_a_found_address_adds_the_email_to_the_persons_messages() -> None:
     assert notes.stale([fresh, with_email], found, "b1") == [fresh]
 
 
+def test_no_email_is_written_to_an_address_that_bounced() -> None:
+    person = _person()
+    found = {person.id: {"connection_note": _note("b1")}}
+    bounced = EmailContact(id=uuid.uuid4(), outcome=EmailContact.Outcome.BOUNCED)
+    assert notes.todo([person], found, "b1", {person.id: bounced}, {}) == []
+
+
 def test_hr_emails_to_write() -> None:
     written, old, missing = (EmailContact(id=uuid.uuid4()) for _ in range(3))
     emails = {written.id: _draft(written.id, "b1"), old.id: _draft(old.id, "b0")}
     assert drafts.todo([written, old, missing], emails, "b1") == [old, missing]
+
+
+# --- Who runs the mail, and guessing (delta 2026-12-08) ---
+
+
+@pytest.mark.parametrize(
+    ("hosts", "provider"),
+    [
+        (["aspmx.l.google.com.", "alt1.aspmx.l.google.com."], finder.GOOGLE),
+        (["smtp.google.com"], finder.GOOGLE),
+        (["northwind-example.mail.protection.outlook.com."], finder.MICROSOFT),
+        (["mx.zoho.in.", "mx2.zoho.in."], finder.ZOHO),
+        (["mx.northwind.example."], ""),
+        (["aspmx.l.google.com.", "mx.zoho.in."], ""),  # a mix: can't say
+        (["notgoogle.com."], ""),
+        ([], ""),
+    ],
+)
+def test_who_runs_the_mail(hosts: list[str], provider: str) -> None:
+    assert finder.provider_of(hosts) == provider
+
+
+def test_the_mail_server_check_says_who_runs_it() -> None:
+    with respx.mock(assert_all_called=False) as mock:
+        _mx(
+            mock,
+            [
+                {"name": DOMAIN, "type": 15, "data": "1 aspmx.l.google.com."},
+                {"name": DOMAIN, "type": 15, "data": "5 alt1.aspmx.l.google.com."},
+            ],
+        )
+        assert finder.mail_server(DOMAIN) == (True, finder.GOOGLE)
+    with respx.mock(assert_all_called=False) as mock:
+        _mx(mock, [{"name": DOMAIN, "type": 15, "data": ""}])
+        assert finder.mail_server(DOMAIN) == (True, "")
+    with respx.mock(assert_all_called=False) as mock:
+        _mx(mock, None, status=3)  # no such domain
+        assert finder.mail_server(DOMAIN) == (False, "")
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get("https://dns.google/resolve").respond(500, text="busy")
+        assert finder.mail_server(DOMAIN) == (None, "")
+
+
+def test_guesses_start_with_what_works_at_more_companies() -> None:
+    assert finder.guess_order() == list(finder.GUESS_ORDER)
+    learned = Counter({"first.last": 3, "flast": 1})
+    assert finder.guess_order(learned)[:3] == ["first.last", "flast", "first"]
+
+
+def test_the_next_guess_skips_what_was_tried_and_puts_bounces_last() -> None:
+    order = list(finder.GUESS_ORDER)
+    assert finder.next_guess("Meera Iyer", DOMAIN, order) == ("first", f"meera@{DOMAIN}")
+    tried = finder.next_guess("Meera Iyer", DOMAIN, order, tried={"first"})
+    assert tried == ("first.last", f"meera.iyer@{DOMAIN}")
+    # firstname.lastname@ bounced for someone else here: tried after the others.
+    later = finder.next_guess(
+        "Meera Iyer", DOMAIN, order, tried={"first"}, bounced_here={"first.last"}
+    )
+    assert later == ("flast", f"miyer@{DOMAIN}")
+    # A one-word name only fits firstname@; once tried, there's nothing left.
+    assert finder.next_guess("Meera", DOMAIN, order) == ("first", f"meera@{DOMAIN}")
+    assert finder.next_guess("Meera", DOMAIN, order, tried={"first"}) is None

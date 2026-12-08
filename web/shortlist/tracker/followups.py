@@ -68,9 +68,9 @@ def targets(application: Application) -> list[Target]:
     out: list[Target] = []
     if Application.Channel.EMAIL in application.channels:
         sent = list(
-            EmailContact.objects.filter(
-                user_id=user_id, job_id=job_id, sent_at__isnull=False
-            ).order_by("sent_at")[:MAX_PER_CHANNEL]
+            EmailContact.objects.filter(user_id=user_id, job_id=job_id, sent_at__isnull=False)
+            .exclude(outcome=EmailContact.Outcome.BOUNCED)  # no follow-up to a bounce
+            .order_by("sent_at")[:MAX_PER_CHANNEL]
         )
         out += [Target(c.id, EMAIL, first_name(c.full_name), contact=c) for c in sent]
         if not sent:

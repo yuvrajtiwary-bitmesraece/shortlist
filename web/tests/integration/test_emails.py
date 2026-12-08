@@ -25,7 +25,7 @@ from shortlist.accounts.models import User
 from shortlist.common import ratelimit
 from shortlist.emails import finder, services
 from shortlist.emails.finder import Seen
-from shortlist.emails.models import CompanyMail, EmailContact
+from shortlist.emails.models import CompanyMail, EmailContact, MailForm
 from shortlist.emails.views import DRAFTS_FAILED
 from shortlist.jobs.models import Job, UserJob
 from shortlist.keys import services as keys
@@ -33,6 +33,8 @@ from shortlist.outreach.models import OutreachDraft
 from shortlist.profiles.models import Profile
 from shortlist.profiles.services import get_profile
 from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
+from shortlist.tracker import followups
+from shortlist.tracker.models import Application
 
 from .test_jobs import AI
 from .test_referrers import FULL, MEERA, ROHAN, FakePDL, find, job_for, with_key
@@ -660,6 +662,8 @@ def test_email_actions_need_sign_in_and_post(client: Client, user: User) -> None
         f"/jobs/{job.id}/emails/drafts",
         f"/jobs/{job.id}/referrers/emails",
         f"/jobs/{job.id}/referrers/{someone}/email-search",
+        f"/jobs/{job.id}/referrers/{someone}/email-guess",
+        f"/jobs/{job.id}/emails/{someone}/outcome",
     ):
         response = client.post(url)
         assert response.status_code == 302 and response["Location"].startswith("/accounts/login")
@@ -670,6 +674,8 @@ def test_email_actions_need_sign_in_and_post(client: Client, user: User) -> None
         f"/jobs/{job.id}/emails/drafts",
         f"/jobs/{job.id}/referrers/emails",
         f"/jobs/{job.id}/referrers/{someone}/email-search",
+        f"/jobs/{job.id}/referrers/{someone}/email-guess",
+        f"/jobs/{job.id}/emails/{someone}/outcome",
     ):
         assert client.get(url).status_code == 405
 
@@ -720,3 +726,173 @@ def test_a_person_search_on_your_own_exa_key(
     assert fake.calls == [(OWN_KEY, meera.full_name, DOMAIN)]
     search = ReferrerSearch.objects.get(user=user, job=job, steps__kind=services.LOOKED_FOR)
     assert search.provider == "exa_own"
+
+
+# --- Guessing, and what happened after sending (delta 2026-12-08) ---
+
+
+def guess_for(client: Client, job: Job, person: ReferrerCandidate) -> str:
+    response = client.post(f"/jobs/{job.id}/referrers/{person.id}/email-guess", {"page": "1"})
+    assert response.status_code == 200
+    return response.content.decode()
+
+
+def tell(client: Client, job: Job, contact: EmailContact, outcome: str) -> str:
+    response = client.post(
+        f"/jobs/{job.id}/emails/{contact.id}/outcome",
+        {"outcome": outcome, "card": "referrers", "page": "1"},
+    )
+    assert response.status_code == 200
+    return response.content.decode()
+
+
+def test_a_guess_that_goes_through_gives_everyone_an_address(
+    signed_in: Client, user: User, lookup: FakeLookup
+) -> None:
+    job, meera, rohan = looked(signed_in, user, lookup)
+    card = signed_in.get(f"/jobs/{job.id}/referrers").content.decode()
+    assert "Guess Meera's address" in card and "Guess Rohan's address" in card
+    page = guess_for(signed_in, job, meera)
+    contact = EmailContact.objects.get(user=user, job=job, candidate=meera)
+    assert contact.email == f"meera@{DOMAIN}" and contact.source == EmailContact.Source.GUESS
+    assert contact.form == "first"
+    assert contact.basis == (
+        f"Guess 1: firstname@{DOMAIN}. Nothing public shows how {DOMAIN}'s addresses look."
+    )
+    assert escape(services.GUESSED.format(email=f"meera@{DOMAIN}", first="Meera")) in page
+    assert "It bounced" in page and "No bounce after 30 minutes" in page
+    # Nobody else gets one yet: a guess is tested with one email first.
+    assert EmailContact.objects.filter(user=user, job=job, candidate__isnull=False).count() == 1
+    page = tell(signed_in, job, contact, "went")
+    contact.refresh_from_db()
+    assert contact.outcome == EmailContact.Outcome.WENT and contact.outcome_at is not None
+    row = MailForm.objects.get(domain=DOMAIN, form="first")
+    assert (row.went, row.bounced, row.public) == (1, 0, False)
+    # It went through, so the form is the company's: everyone else on the card gets it
+    # (one of the eight "engineer number" people: they'd all get the same address).
+    likely = EmailContact.objects.get(user=user, job=job, candidate=rohan)
+    assert likely.email == f"rohan@{DOMAIN}" and likely.source == EmailContact.Source.LIKELY
+    assert likely.basis == (
+        f"Emails to firstname@{DOMAIN} went through for Shortlist users (1 of 1 sent)"
+    )
+    assert likely.form == "first" and likely.confidence == 100
+    assert (
+        escape(
+            f"Marked as went through, so {DOMAIN}'s addresses look like firstname@{DOMAIN}: "
+            "2 more people on the card got an address in that form."
+        )
+        in page
+    )
+    assert "Went through" in page
+
+
+def test_what_went_through_helps_the_next_person_asking(
+    signed_in: Client, user: User, lookup: FakeLookup
+) -> None:
+    MailForm.objects.create(domain=DOMAIN, form="first.last", went=1, updated_at=timezone.now())
+    lookup.found = ONE_ADDRESS
+    job, meera, _ = people(signed_in, user)
+    page = for_people(signed_in, job)
+    contact = EmailContact.objects.get(user=user, job=job, candidate=meera)
+    assert contact.email == f"meera.iyer@{DOMAIN}" and contact.source == EmailContact.Source.LIKELY
+    assert (
+        f"Emails that Shortlist users sent to firstname.lastname@{DOMAIN} went through (1 of 1)"
+        in page
+    )
+
+
+def test_a_bounced_guess_offers_the_next_form(
+    signed_in: Client, user: User, lookup: FakeLookup
+) -> None:
+    job, meera, _ = looked(signed_in, user, lookup)
+    guess_for(signed_in, job, meera)
+    first = EmailContact.objects.get(user=user, job=job, candidate=meera)
+    page = tell(signed_in, job, first, "bounced")
+    assert escape(services.BOUNCED.format(first="Meera")) in page
+    assert "Try another guess" in page and "This address bounced." in page
+    assert MailForm.objects.get(domain=DOMAIN, form="first").bounced == 1
+    # A bounce gives nobody anything.
+    assert EmailContact.objects.filter(user=user, candidate__isnull=False).count() == 1
+    page = guess_for(signed_in, job, meera)
+    second = EmailContact.objects.filter(user=user, job=job, candidate=meera).exclude(pk=first.pk)
+    assert [c.email for c in second] == [f"meera.iyer@{DOMAIN}"]
+    assert second[0].form == "first.last" and second[0].basis.startswith(
+        "Guess 2: firstname.lastname@"
+    )
+    assert f"meera.iyer@{DOMAIN}" in page
+    # Undo puts the count back.
+    tell(signed_in, job, first, "")
+    first.refresh_from_db()
+    assert first.outcome == "" and first.outcome_at is None
+    assert MailForm.objects.get(domain=DOMAIN, form="first").bounced == 0
+
+
+def test_two_bounces_rule_out_the_public_pattern(
+    signed_in: Client, user: User, lookup: FakeLookup
+) -> None:
+    MailForm.objects.create(domain=DOMAIN, form="first.last", bounced=2, updated_at=timezone.now())
+    job, meera, rohan = people(signed_in, user)
+    page = for_people(signed_in, job)
+    assert not EmailContact.objects.filter(user=user, job=job, candidate=meera).exists()
+    published = EmailContact.objects.get(user=user, job=job, candidate=rohan)
+    assert published.source == EmailContact.Source.PUBLIC  # on the team page, so it stays
+    assert escape(services.TRY_ONE) in page
+
+
+def test_a_public_pattern_is_remembered_for_guessing_elsewhere(
+    signed_in: Client, user: User, lookup: FakeLookup
+) -> None:
+    job, _, _ = people(signed_in, user)
+    for_people(signed_in, job)
+    row = MailForm.objects.get(domain=DOMAIN)
+    assert row.form == "first.last" and row.public and (row.went, row.bounced) == (0, 0)
+    assert services.learned_order()[0] == "first.last"
+
+
+def test_guesses_start_with_forms_that_work_elsewhere(
+    signed_in: Client, user: User, lookup: FakeLookup
+) -> None:
+    now = timezone.now()
+    for domain in ("a.example", "b.example"):
+        MailForm.objects.create(domain=domain, form="flast", public=True, updated_at=now)
+    job, meera, _ = looked(signed_in, user, lookup)
+    guess_for(signed_in, job, meera)
+    contact = EmailContact.objects.get(user=user, job=job, candidate=meera)
+    assert contact.email == f"miyer@{DOMAIN}"
+
+
+def test_no_follow_up_to_a_bounced_address(
+    signed_in: Client, user: User, lookup: FakeLookup
+) -> None:
+    job, meera, _ = looked(signed_in, user, lookup)
+    guess_for(signed_in, job, meera)
+    contact = EmailContact.objects.get(user=user, job=job, candidate=meera)
+    EmailContact.objects.filter(pk=contact.pk).update(sent_at=timezone.now())
+    application = Application.objects.create(
+        user=user, job=job, applied_at=timezone.now(), channels=[Application.Channel.EMAIL]
+    )
+    assert [t.contact.pk for t in followups.targets(application) if t.contact] == [contact.pk]
+    tell(signed_in, job, contact, "bounced")
+    assert not [t for t in followups.targets(application) if t.contact]
+
+
+def test_nobody_marks_or_guesses_for_another_user(
+    client: Client, user: User, other: User, lookup: FakeLookup
+) -> None:
+    client.force_login(user)
+    job, meera, _ = looked(client, user, lookup)
+    guess_for(client, job, meera)
+    mine = EmailContact.objects.get(user=user, candidate=meera)
+    assert (
+        client.post(f"/jobs/{job.id}/emails/{mine.id}/outcome", {"outcome": "maybe"}).status_code
+        == 400
+    )
+    client.force_login(other)
+    url = f"/jobs/{job.id}/emails/{mine.id}/outcome"
+    assert client.post(url, {"outcome": "went"}).status_code == 404
+    UserJob.objects.create(user=other, job=job, origin=UserJob.Origin.PASTE)
+    assert client.post(url, {"outcome": "went"}).status_code == 404
+    page = guess_for(client, job, meera)
+    assert escape(services.NOT_ON_CARD) in page
+    assert not MailForm.objects.exists()
+    assert not EmailContact.objects.filter(user=other).exists()

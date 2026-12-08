@@ -13,6 +13,13 @@ for pages that give that person's address (finder.person). What it turns up join
 known about the domain, so it can also show the company's pattern, and everyone without
 an address gets a likely one.
 
+When nothing public shows how the company's addresses look, "Guess their address" under
+one person gives the common forms one at a time (delta 2026-12-08). The user sends one
+email and tells us what happened: "It bounced" moves on to the next form; "It went
+through" shows the form, so everyone on the card gets an address in it. What users tell
+us is counted per domain and form (`MailForm`, no addresses), so the next person asking
+about that company starts from it.
+
 No key is needed. What a domain's sources say is kept for 7 days (`CompanyMail`), so a
 second look, or another user asking about the same company, costs nothing. Exa's part
 (about $0.034 the first time, $0.012 a person) counts against Shortlist's monthly Exa
@@ -20,6 +27,7 @@ budget, recorded like a people search. Lookups for one (user, job) are serialise
 an advisory lock, so a double click runs once.
 """
 
+from collections import Counter
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
@@ -27,6 +35,8 @@ from typing import Any
 from uuid import UUID
 
 from django.db import transaction
+from django.db.models import F, Q
+from django.db.models.functions import Greatest
 from django.utils import timezone
 
 from shortlist.accounts.models import User
@@ -40,7 +50,7 @@ from shortlist.referrers.people import company_key
 from shortlist.referrers.ranking import first_name
 
 from . import finder
-from .models import CompanyMail, EmailContact
+from .models import CompanyMail, EmailContact, MailForm
 
 FRESH = timedelta(days=7)
 INBOXES = 3  # hiring inboxes on the Email HR card (spec 3.10's "up to 3")
@@ -55,7 +65,12 @@ NO_DOMAIN = (
 NO_MAIL = "{domain} doesn't seem to take email, so we didn't guess any addresses."
 NOTHING = (
     "We found no addresses at {domain} for these people, and too few public ones to tell "
-    "how its addresses look. Use LinkedIn for them."
+    "how its addresses look."
+)
+TRY_ONE = (
+    "Press “Guess their address” under the person you most want to reach, send them your "
+    "email, and tell us whether it bounced: one email that goes through gives everyone on "
+    "the card an address."
 )
 IN_POST = "In the job post"
 ALREADY_RUNNING = "A lookup for this job is already running. Give it a few seconds."
@@ -85,6 +100,29 @@ PERSON_LIKELY = (
     "it: it can bounce."
 )
 PERSON_NONE = "No page on the web gives {first}'s address at {domain}. Use LinkedIn for them."
+# Guessing one person's address, and what the user saw after sending
+GUESSED = (
+    "Try {email}. It's a guess: send your email to {first}, then tell us whether it "
+    "bounced. Gmail says “Address not found” within a few minutes if it did."
+)
+NO_MORE = (
+    "We've tried every common form of {first}'s name at {domain}. Write to them on "
+    "LinkedIn instead."
+)
+BOUNCED = (
+    "Marked as bounced, so {first} won't get a follow-up there. Press “Try another guess” "
+    "for the next form, or write to them on LinkedIn."
+)
+BOUNCED_PUBLIC = (
+    "Marked as bounced, so {first} won't get a follow-up there. The address was public, "
+    "so {first} may have left: write to them on LinkedIn."
+)
+WENT = "Marked as went through. Thanks: that helps everyone who writes to {domain}."
+WENT_ALL = (
+    "Marked as went through, so {domain}'s addresses look like {form}: {n} more "
+    "{people} on the card got an address in that form."
+)
+UNDONE = "Undone."
 
 
 @dataclass
@@ -98,14 +136,29 @@ class Result:
 
 
 def for_people(user: User, job: Job, candidate_ids: list[UUID]) -> dict[UUID, EmailContact]:
+    """Each person's address: the first one that didn't bounce, or if all of theirs did,
+    the newest (the card says so and offers another guess)."""
     found: dict[UUID, EmailContact] = {}
     if not candidate_ids:
         return found
     rows = EmailContact.objects.filter(user=user, job=job, candidate_id__in=candidate_ids)
     for contact in rows.order_by("created_at"):
-        if contact.candidate_id is not None:
-            found.setdefault(contact.candidate_id, contact)
+        if contact.candidate_id is None:
+            continue
+        current = found.get(contact.candidate_id)
+        if current is None or current.outcome == EmailContact.Outcome.BOUNCED:
+            found[contact.candidate_id] = contact
     return found
+
+
+def working(has: Mapping[UUID, EmailContact]) -> dict[UUID, EmailContact]:
+    """The people whose address didn't bounce."""
+    return {k: c for k, c in has.items() if c.outcome != EmailContact.Outcome.BOUNCED}
+
+
+def taken_by(user: User, job: Job) -> set[str]:
+    """Every address this user has for this job, bounced ones too: never given twice."""
+    return set(EmailContact.objects.filter(user=user, job=job).values_list("email", flat=True))
 
 
 def hr(user: User, job: Job) -> list[EmailContact]:
@@ -164,14 +217,84 @@ def names_for(user: User, job: Job) -> list[str]:
     return list(dict.fromkeys(rows))
 
 
+# --- What users' emails showed (delta 2026-12-08) ---
+
+
+def forms_at(domain: str) -> dict[str, MailForm]:
+    return {f.form: f for f in MailForm.objects.filter(domain=domain)}
+
+
+def ruled_out(row: MailForm | None) -> bool:
+    """Bounced for two people and never went through: not the company's form, whatever
+    the public addresses suggest (one bounce can be someone who left)."""
+    return row is not None and row.bounced >= 2 and row.went == 0
+
+
+def sent_pattern(forms: Mapping[str, MailForm]) -> finder.Pattern | None:
+    """The form emails went through in, if one stands out: it went through more often
+    than it bounced, and more often than any other form did."""
+    good = sorted(
+        (f for f in forms.values() if f.went > f.bounced), key=lambda f: (-f.went, f.bounced)
+    )
+    if not good or (len(good) > 1 and good[1].went == good[0].went):
+        return None
+    best = good[0]
+    return finder.Pattern(best.form, best.went, best.went + best.bounced, sent=True)
+
+
+def learned_order() -> list[str]:
+    """The forms to guess in: those shown at more companies (by public addresses or by
+    emails that went through) first."""
+    rows = MailForm.objects.filter(Q(public=True) | Q(went__gt=F("bounced")))
+    return finder.guess_order(Counter(rows.values_list("form", flat=True)))
+
+
+def _count(domain: str, form: str, outcome: str, by: int, now: datetime) -> None:
+    """One more (or, undone, one fewer) email in this form that went or bounced."""
+    MailForm.objects.bulk_create(
+        [MailForm(domain=domain, form=form, updated_at=now)], ignore_conflicts=True
+    )
+    column = "went" if outcome == EmailContact.Outcome.WENT else "bounced"
+    MailForm.objects.filter(domain=domain, form=form).update(
+        **{column: Greatest(F(column) + by, 0)}, updated_at=now
+    )
+
+
+def _note_public(domain: str, form: str, now: datetime) -> None:
+    MailForm.objects.bulk_create(
+        [MailForm(domain=domain, form=form, public=True, updated_at=now)],
+        update_conflicts=True,
+        unique_fields=["domain", "form"],
+        update_fields=["public", "updated_at"],
+    )
+
+
 def pattern_in(
     mail: CompanyMail, seen: Sequence[finder.Seen], names: Sequence[str]
 ) -> finder.Pattern | None:
-    """How the company's addresses look, if enough public ones agree, and only if the
-    domain takes email."""
+    """How the company's addresses look, only if the domain takes email: the one enough
+    public addresses agree on, unless emails to it kept bouncing; else the one emails
+    that users sent went through in."""
     if mail.mx is False:
         return None
-    return finder.infer(finder.samples(seen, names))
+    forms = forms_at(mail.domain)
+    public = finder.infer(finder.samples(seen, names))
+    if public is not None and not ruled_out(forms.get(public.form)):
+        return public
+    return sent_pattern(forms)
+
+
+def describe(pattern: finder.Pattern, domain: str) -> str:
+    """Why a likely address is likely."""
+    if pattern.sent:
+        return (
+            f"Emails to {pattern.describe(domain)} went through for Shortlist users "
+            f"({pattern.support} of {pattern.samples} sent)"
+        )
+    return (
+        f"{domain} addresses look like {pattern.describe(domain)} "
+        f"({pattern.support} of {pattern.samples} public ones)"
+    )
 
 
 def _matches(
@@ -180,12 +303,15 @@ def _matches(
     pattern: finder.Pattern | None,
     people: Sequence[ReferrerCandidate],
     has: Mapping[UUID, EmailContact],
+    taken_by_all: Collection[str] = (),
 ) -> Iterator[tuple[ReferrerCandidate, finder.Match]]:
-    """An address for each person without one, never one somebody already has (two
-    people with the same name would get the same likely address)."""
-    taken = {c.email for c in has.values()}
+    """An address for each person without one that works, never one this user already has
+    (two people with the same name would get the same likely address, and one that
+    bounced isn't given again)."""
+    taken = {c.email for c in has.values()} | set(taken_by_all)
+    works = working(has)
     for c in people:
-        if c.id in has:
+        if c.id in works:
             continue
         found = finder.match(c.full_name, seen, pattern, mail.domain)
         if found is None or found.email in taken:
@@ -204,7 +330,8 @@ def would_give(
     """How many of these people, without an address yet, a look would give one."""
     seen = seen_for(job, mail)
     pattern = pattern_in(mail, seen, names_for(user, job))
-    return sum(1 for _ in _matches(mail, seen, pattern, people, has))
+    taken = taken_by(user, job)
+    return sum(1 for _ in _matches(mail, seen, pattern, people, has, taken))
 
 
 def searched_for(user: User, job: Job) -> set[UUID]:
@@ -317,6 +444,7 @@ def _save(
     basis: str = "",
     confidence: int | None = None,
     candidate: ReferrerCandidate | None = None,
+    form: str = "",
 ) -> EmailContact:
     contact, created = EmailContact.objects.get_or_create(
         user=user,
@@ -330,6 +458,7 @@ def _save(
             "found_at": found_at[:500] if found_at.startswith("https://") else "",
             "basis": basis[:200],
             "confidence": confidence,
+            "form": form,
         },
     )
     if not created and candidate is not None and contact.candidate_id is None:
@@ -350,6 +479,7 @@ class Given:
     public: int
     likely: int
     pattern: finder.Pattern | None
+    left: int = 0  # people on the card still without an address that works
 
 
 def _give(user: User, job: Job, mail: CompanyMail) -> Given:
@@ -372,21 +502,22 @@ def _give(user: User, job: Job, mail: CompanyMail) -> Given:
             basis=basis_of(s.email, s.where, post),
         )
     pattern = pattern_in(mail, seen, names_for(user, job))
+    if pattern is not None and not pattern.sent:
+        _note_public(mail.domain, pattern.form, timezone.now())
     has = for_people(user, job, [c.id for c in people])
     public = likely = 0
-    for c, found in list(_matches(mail, seen, pattern, people, has)):
+    for c, found in list(_matches(mail, seen, pattern, people, has, taken_by(user, job))):
         if found.how == finder.PUBLIC:
             public += 1
             basis = basis_of(found.email, found.where, post)
             source, confidence = EmailContact.Source.PUBLIC, None
+            form = form_of(found.email, c.full_name)
         elif pattern is not None:
             likely += 1
-            basis = (
-                f"{mail.domain} addresses look like {pattern.describe(mail.domain)} "
-                f"({pattern.support} of {pattern.samples} public ones)"
-            )
+            basis = describe(pattern, mail.domain)
             source = EmailContact.Source.LIKELY
             confidence = round(100 * pattern.support / pattern.samples)
+            form = pattern.form
         else:
             continue
         _save(
@@ -400,15 +531,23 @@ def _give(user: User, job: Job, mail: CompanyMail) -> Given:
             basis=basis,
             confidence=confidence,
             candidate=c,
+            form=form,
         )
-    return Given(len(inboxes), public, likely, pattern)
+    left = sum(1 for c in people if c.id not in working(has)) - public - likely
+    return Given(len(inboxes), public, likely, pattern, left)
+
+
+def form_of(email: str, name: str) -> str:
+    """The one form this person's name makes this address in, if just one does."""
+    forms = finder.fits(email.split("@", 1)[0], *finder.name_parts(name))
+    return next(iter(forms)) if len(forms) == 1 else ""
 
 
 def summary(mail: CompanyMail, given: Given) -> str:
     if not given.inboxes and not given.public and given.pattern is None:
         if mail.mx is False:
             return NO_MAIL.format(domain=mail.domain)
-        return NOTHING.format(domain=mail.domain)
+        return f"{NOTHING.format(domain=mail.domain)} {TRY_ONE}"
     parts = []
     if given.inboxes:
         n = given.inboxes
@@ -419,11 +558,20 @@ def summary(mail: CompanyMail, given: Given) -> str:
     text = f"Found {' and '.join(parts)} at {mail.domain}." if parts else ""
     if given.pattern is not None:
         p, n = given.pattern, given.likely
+        form = p.describe(mail.domain)
+        if p.sent:
+            lead = (
+                f" Emails that Shortlist users sent to {form} went through "
+                f"({p.support} of {p.samples})"
+            )
+        else:
+            lead = f" Addresses there look like {form} ({p.support} of {p.samples} public ones)"
         text += (
-            f" Addresses there look like {p.describe(mail.domain)} ({p.support} of "
-            f"{p.samples} public ones), so {n} more {'person has' if n == 1 else 'people have'} "
-            "a likely address. Likely means nobody checked it: it can bounce."
+            f"{lead}, so {n} more {'person has' if n == 1 else 'people have'} a likely "
+            "address. Likely means nobody checked it: it can bounce."
         )
+    elif mail.mx is not False and given.left > 0:
+        text += f" {TRY_ONE}"
     return text.strip()
 
 
@@ -491,7 +639,7 @@ def find_person(user: User, job: Job, candidate_id: UUID, now: datetime | None =
         return Result(error=LOOK_FIRST)
     if mail.mx is False:
         return Result(error=NO_MAIL.format(domain=mail.domain))
-    if for_people(user, job, [person.id]):
+    if working(for_people(user, job, [person.id])):
         return Result(message=HAS_ONE.format(first=first))
     if person.id in searched_for(user, job):
         return Result(message=SEARCHED.format(first=first, domain=mail.domain))
@@ -537,3 +685,115 @@ def _found_for(
     if others > 0:
         text += f" {others} more {'person' if others == 1 else 'people'} on the card got one too."
     return text
+
+
+# --- Guessing one person's address, and what happened when the user sent to it ---
+
+
+def can_guess(mail: CompanyMail | None) -> bool:
+    """Whether "Guess their address" makes sense: the company's addresses were looked
+    at and it takes email. Free: no outside service is asked."""
+    return mail is not None and mail.mx is not False
+
+
+def guess(user: User, job: Job, candidate_id: UUID, now: datetime | None = None) -> Result:
+    """The next common form of this person's name at the company's domain, for the user
+    to test with one email: forms that work at more companies first, never one tried
+    for them already."""
+    when = now or timezone.now()
+    people = referrers.shortlist(user, job).shown
+    person = next((c for c in people if c.id == candidate_id), None)
+    if person is None:
+        return Result(error=NOT_ON_CARD)
+    first = first_name(person.full_name) or person.full_name
+    mail = mail_for(job)
+    if mail is None:
+        return Result(error=LOOK_FIRST)
+    if mail.mx is False:
+        return Result(error=NO_MAIL.format(domain=mail.domain))
+    if not ratelimit.hit(user, ratelimit.EMAIL_LOOKUPS, when):
+        return Result(error=TOO_MANY)
+    with transaction.atomic():
+        if not locks.try_xact_lock("emails", user.pk, job.pk):
+            return Result(error=ALREADY_RUNNING)
+        theirs = list(EmailContact.objects.filter(user=user, job=job, candidate=person))
+        if any(c.outcome != EmailContact.Outcome.BOUNCED for c in theirs):
+            return Result(message=HAS_ONE.format(first=first))
+        name = finder.name_parts(person.full_name)
+        tried = {c.form for c in theirs if c.form}
+        for c in theirs:
+            tried |= finder.fits(c.email.split("@", 1)[0], *name)
+        forms = forms_at(mail.domain)
+        bounced_here = {f for f, row in forms.items() if row.bounced > row.went}
+        order = learned_order()
+        taken = taken_by(user, job)
+        while True:
+            pick = finder.next_guess(
+                person.full_name, mail.domain, order, tried=tried, bounced_here=bounced_here
+            )
+            if pick is None:
+                return Result(message=NO_MORE.format(first=first, domain=mail.domain))
+            form, email = pick
+            if email not in taken:
+                break
+            tried.add(form)
+        attempt = len(theirs) + 1
+        basis = (
+            f"Guess {attempt}: {finder.LABELS[form]}{mail.domain}. Nothing public shows how "
+            f"{mail.domain}'s addresses look."
+        )
+        _save(
+            user,
+            job,
+            email,
+            source=EmailContact.Source.GUESS,
+            full_name=person.full_name,
+            position=person.job_title,
+            basis=basis,
+            candidate=person,
+            form=form,
+        )
+    return Result(message=GUESSED.format(email=email, first=first))
+
+
+def tell(
+    user: User, job: Job, contact: EmailContact, outcome: str, now: datetime | None = None
+) -> Result:
+    """What happened after the user sent to this address: it bounced, it went through,
+    or "" to undo. Counted for the address's form at its domain; one that went through
+    can show the pattern, so everyone on the card without an address gets one."""
+    when = now or timezone.now()
+    before = contact.outcome
+    if outcome == before:
+        return Result()
+    domain = contact.email.rsplit("@", 1)[-1]
+    first = first_name(contact.full_name) or "them"
+    with transaction.atomic():
+        contact.outcome = outcome
+        contact.outcome_at = when if outcome else None
+        contact.save(update_fields=["outcome", "outcome_at"])
+        if contact.form and contact.candidate_id is not None:
+            if before:
+                _count(domain, contact.form, before, -1, when)
+            if outcome:
+                _count(domain, contact.form, outcome, 1, when)
+        mail = mail_for(job)
+        given = None
+        if outcome == EmailContact.Outcome.WENT and mail is not None and mail.domain == domain:
+            given = _give(user, job, mail)
+    if not outcome:
+        return Result(message=UNDONE)
+    if outcome == EmailContact.Outcome.BOUNCED:
+        public = contact.source in (EmailContact.Source.PUBLIC, EmailContact.Source.INBOX)
+        return Result(message=(BOUNCED_PUBLIC if public else BOUNCED).format(first=first))
+    if given is not None and given.likely and given.pattern is not None and mail is not None:
+        n = given.likely
+        return Result(
+            message=WENT_ALL.format(
+                domain=domain,
+                form=given.pattern.describe(domain),
+                n=n,
+                people="person" if n == 1 else "people",
+            )
+        )
+    return Result(message=WENT.format(domain=domain))
