@@ -265,7 +265,7 @@ def test_too_few_addresses_to_tell(signed_in: Client, user: User, lookup: FakeLo
     job, _, _ = people(signed_in, user)
     page = for_people(signed_in, job)
     assert escape(services.NOTHING.format(domain=DOMAIN)) in page
-    assert escape(f"we couldn't work one out from {DOMAIN}'s public addresses") in page
+    assert f"we couldn't work one out from {DOMAIN}'s public addresses" in page  # template text
     assert "Find their work emails" not in page
 
 
