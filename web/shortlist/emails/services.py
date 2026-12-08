@@ -287,10 +287,11 @@ class Given:
 
 def _give(user: User, job: Job, mail: CompanyMail) -> Given:
     """Save what was found for this user: inboxes, and an address for each person on
-    the card or in reserve who hasn't one yet."""
+    the card (the best 20) who hasn't one yet. Someone moving up from the reserve gets
+    theirs from the next press, free from the 7-day cache."""
     seen = seen_for(job, mail)
     post = set(finder.addresses(job.description, mail.domain))
-    people = [c for c in referrers.visible(user, job) if c.status != ReferrerCandidate.Status.LEFT]
+    people = referrers.shortlist(user, job).shown
     inboxes = inboxes_in(seen)
     for s in inboxes:
         hiring = finder.kind(s.email) == finder.HIRING
