@@ -62,7 +62,9 @@ PARSED: dict[str, Any] = {
 }
 NO_LINES = "Your profile has no job or project lines to build a resume from."
 FERNET_KEY = Fernet.generate_key().decode()
-VERIFIED = {"bullets": [{"id": "b1", "supported": True}]}
+# The draft rewords e2, the second line of the resume, so it is b2 (bullets keep
+# the resume's order).
+VERIFIED = {"bullets": [{"id": "b2", "supported": True}]}
 FIT: dict[str, Any] = {
     "requirements": [
         {"id": "r1", "status": "proven", "evidence": ["e1"], "note": "Built a DRF API."},
@@ -596,7 +598,7 @@ async def test_an_admin_reviews_and_approves_a_one_page_pdf(
             "parse_job": [PARSED],
             "fit_check": [FIT],
             "draft_resume": [DRAFT],
-            "verify_claims": [{"bullets": [{"id": "b1", "supported": True}]}],
+            "verify_claims": [VERIFIED],
         }
     )
     owner, job = world["owner"], world["owner_job"]
@@ -615,8 +617,8 @@ async def test_an_admin_reviews_and_approves_a_one_page_pdf(
     assert draft["status"] == "draft" and draft["user_id"] == owner and draft["job_id"] == job
     bullets = draft["content"]["sections"][0]["items"][0]["bullets"]
     assert [(b["id"], b["change"]) for b in bullets] == [
-        ("b1", "edited"),
-        ("b2", "none"),
+        ("b1", "none"),
+        ("b2", "edited"),
         ("b3", "none"),
     ]
     assert draft["verification"]["llm_checked"] == 1 and draft["critic"]["passed"] is True
