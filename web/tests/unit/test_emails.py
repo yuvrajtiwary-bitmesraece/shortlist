@@ -522,7 +522,12 @@ def test_the_search_for_one_person() -> None:
     body = json.loads(route.calls.last.request.content)
     assert body["query"] == '"Meera M Iyer" "@northwind.example"'
     assert body["type"] == "lite" and body["numResults"] == 8 and "category" not in body
-    assert "linkedin.com" in body["excludeDomains"] and "github.com" in body["excludeDomains"]
+    assert body["excludeDomains"] == [
+        "github.com",
+        "githubusercontent.com",
+        "github.io",
+        "linkedin.com",
+    ]
     assert seen == [
         Seen("meera.iyer@northwind.example", "Meera Iyer", "https://conf.example/speakers"),
         Seen("press@northwind.example", "", "https://news.example/x"),

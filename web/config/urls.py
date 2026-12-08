@@ -55,7 +55,7 @@ urlpatterns = [
         name="referrers_emails",
     ),
     path(
-        "jobs/<uuid:job_id>/referrers/<uuid:candidate_id>/email",
+        "jobs/<uuid:job_id>/referrers/<uuid:candidate_id>/email-search",
         emails.find_for_person,
         name="referrer_email_search",
     ),

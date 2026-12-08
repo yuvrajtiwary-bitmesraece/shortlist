@@ -8,6 +8,7 @@ address here is made up. Needs Postgres (CI)."""
 import html
 import json
 import re
+import uuid
 from dataclasses import replace
 from datetime import timedelta
 from typing import Any
@@ -308,7 +309,7 @@ class FakePerson:
 
 
 def search_for(client: Client, job: Job, person: ReferrerCandidate) -> str:
-    response = client.post(f"/jobs/{job.id}/referrers/{person.id}/email", {"page": "1"})
+    response = client.post(f"/jobs/{job.id}/referrers/{person.id}/email-search", {"page": "1"})
     assert response.status_code == 200
     return response.content.decode()
 
@@ -423,7 +424,7 @@ def test_searches_for_one_person_have_limits(
     assert escape(services.NO_BUDGET) in search_for(signed_in, job, rohan)
     # Nobody can search for someone on another user's card.
     signed_in.force_login(other)
-    response = signed_in.post(f"/jobs/{job.id}/referrers/{rohan.id}/email", {"page": "1"})
+    response = signed_in.post(f"/jobs/{job.id}/referrers/{rohan.id}/email-search", {"page": "1"})
     assert response.status_code == 404 and len(fake.calls) == 1
 
 
@@ -645,11 +646,13 @@ def test_hunters_pages_are_gone(signed_in: Client, user: User) -> None:
 
 def test_email_actions_need_sign_in_and_post(client: Client, user: User) -> None:
     job = job_for(user)
+    someone = uuid.uuid4()
     for url in (
         f"/jobs/{job.id}/emails",
         f"/jobs/{job.id}/emails/hr",
         f"/jobs/{job.id}/emails/drafts",
         f"/jobs/{job.id}/referrers/emails",
+        f"/jobs/{job.id}/referrers/{someone}/email-search",
     ):
         response = client.post(url)
         assert response.status_code == 302 and response["Location"].startswith("/accounts/login")
@@ -659,5 +662,6 @@ def test_email_actions_need_sign_in_and_post(client: Client, user: User) -> None
         f"/jobs/{job.id}/emails/hr",
         f"/jobs/{job.id}/emails/drafts",
         f"/jobs/{job.id}/referrers/emails",
+        f"/jobs/{job.id}/referrers/{someone}/email-search",
     ):
         assert client.get(url).status_code == 405
