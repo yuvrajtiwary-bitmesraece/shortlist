@@ -89,6 +89,7 @@ urlpatterns = [
     path("stats", tracker.stats_page, name="stats"),
     path("internal/tasks/run", internal.run_task, name="internal_task_run"),
     path("internal/schedules/<slug:name>", internal.run_schedule, name="internal_schedule"),
+    path("internal/cron/<slug:name>", internal.run_cron, name="internal_cron"),
     path("internal/earlybird/link", earlybird.link, name="earlybird_link"),
     path(
         "internal/earlybird/prepared/<uuid:run_id>",

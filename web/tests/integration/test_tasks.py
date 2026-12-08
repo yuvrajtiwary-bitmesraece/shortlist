@@ -381,3 +381,42 @@ def test_maintenance_clears_expired_sessions() -> None:
     )
     assert maintenance.call()["sessions"] == 1
     assert list(Session.objects.values_list("session_key", flat=True)) == [fresh.session_key]
+
+
+# --- Vercel Cron: the daily schedules without QStash ---
+
+CRON_SECRET = "a-test-cron-secret-of-some-length"
+
+
+def cron(client: Client, name: str, secret: str = CRON_SECRET) -> Any:
+    headers = {"Authorization": f"Bearer {secret}"} if secret else {}
+    return client.get(f"/internal/cron/{name}", headers=headers)
+
+
+@override_settings(CRON_SECRET=CRON_SECRET)
+def test_cron_runs_a_daily_schedule(client: Client, user: User) -> None:
+    services.apply(user, job_for(user), ["cold_apply"], now=timezone.now() - timedelta(days=6))
+    response = cron(client, "daily_followups")
+    assert response.status_code == 200 and response.json() == {"status": "done"}
+    assert Notification.objects.filter(user=user, kind="check").count() == 1
+    assert cron(client, "maintenance").status_code == 200
+    assert TaskRecord.objects.filter(task_path=MAINTENANCE, status="SUCCESSFUL").count() == 1
+
+
+@override_settings(CRON_SECRET=CRON_SECRET)
+def test_cron_needs_the_secret_and_a_daily_name(client: Client) -> None:
+    assert cron(client, "maintenance", secret="").status_code == 401
+    assert cron(client, "maintenance", secret="not-the-secret").status_code == 401
+    assert cron(client, "consume_earlybird").status_code == 404  # every 15 min: not cron
+    assert cron(client, "mine_bitcoin").status_code == 404
+    post = client.post("/internal/cron/maintenance", headers={"Authorization": "x"})
+    assert post.status_code == 405
+    assert not TaskRecord.objects.exists()
+
+
+@override_settings(CRON_SECRET="")
+def test_cron_without_a_secret_set_does_nothing(client: Client) -> None:
+    response = cron(client, "maintenance", secret="anything")
+    assert response.status_code == 503
+    assert cron(client, "maintenance", secret="").status_code == 503
+    assert not TaskRecord.objects.exists()

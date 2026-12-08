@@ -599,6 +599,22 @@
   .row-link {
     @apply block rounded-2xl border border-white/[0.07] bg-ink-900/60 p-4 transition-colors hover:border-white/[0.14] hover:bg-ink-900;
   }
+  /* "Waiting on you" (tracker/_todo.html): one row per thing to do, its icon by kind. */
+  .todo-row {
+    @apply flex items-center gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-white/[0.04];
+  }
+  .todo-icon {
+    @apply inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-violet-400/10 text-violet-300 ring-1 ring-violet-300/20 ring-inset;
+  }
+  .todo-icon svg {
+    @apply size-4;
+  }
+  .todo-row[data-kind="apply"] .todo-icon {
+    @apply bg-emerald-400/10 text-emerald-300 ring-emerald-300/20;
+  }
+  .todo-row[data-kind="close"] .todo-icon {
+    @apply bg-white/[0.05] text-ink-300 ring-white/10;
+  }
   .bar {
     @apply h-2 overflow-hidden rounded-full bg-white/[0.06];
   }

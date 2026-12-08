@@ -1210,3 +1210,29 @@ Hunter, PDL and Tomba all refuse personal and college email addresses at sign-up
 - **"People search is busy"** or **"didn't answer"**: Exa was slow or overloaded. Try again in a minute; `/status` counts the failures under Exa.
 - **"used up for this month"**: the budget is spent. It comes back on the 1st. Exa's dashboard shows the real balance. Don't raise `EXA_MONTHLY_BUDGET_USD` above 10 unless the account has more free credit; never add a card.
 - **Nobody found**: few public profiles name the company. The free LinkedIn links on the card still work.
+
+---
+
+## 18. Daily reminders with Vercel Cron (no QStash)
+
+The live site doesn't use QStash, so the tracker's daily run (the day-5 "Any reply?", the day-7 and day-14 follow-ups, the day-21 close) and the nightly clean-up never ran. Vercel Cron runs them once a day instead. It only needs a password that Vercel sends with each call, so nobody else can start them.
+
+### A. Add the secret (you do this; I never see it)
+
+1. Open <https://vercel.com> → the **web** project (the one at `tryshortlist.vercel.app`) → **Settings** → **Environment Variables**.
+2. Click **Add Environment Variable** (or **Add New**).
+   - **Key:** `CRON_SECRET`
+   - **Value:** type a long random string: at least 32 letters and digits, mixed, no spaces. You never need to type it again, so it doesn't have to be memorable.
+   - **Environments:** tick **Production** only.
+3. Click **Save**.
+4. Go to **Deployments** → the top one marked **Production** → **⋯** → **Redeploy** → **Redeploy**. The new value only reaches the site after a deploy.
+
+### B. Check it
+
+1. Tell me when the redeploy is done. I'll call the endpoint without the secret: it should answer 401 (before step A it answers 503, "CRON_SECRET isn't set").
+2. In the project, open **Observability** → **Schedules** → the **Cron Jobs** tab. Two jobs are listed: `/internal/cron/maintenance` (22:00 UTC) and `/internal/cron/daily_followups` (04:00 UTC). On the free plan each runs at some minute within its hour: 03:30–04:29 and 09:30–10:29 IST.
+3. The day after, click **View Logs** next to each: a call with status 200. A 401 means the value in Vercel changed after the last deploy: redeploy.
+
+### C. Turning it off
+
+The same **Cron Jobs** tab has **Disable Cron Jobs**. It stays off until you enable it again there. If you ever set up QStash's schedules (section 9 B), turn these off: one daily run is enough.

@@ -31,6 +31,7 @@ from shortlist.resumes.views import card_context as resume_card_context
 from shortlist.resumes.views import latest_approved
 from shortlist.runs import trials
 from shortlist.runs.models import FitReport, Run
+from shortlist.tracker import todo
 from shortlist.tracker.views import card_context as tracker_card_context
 
 from . import prep, services
@@ -85,7 +86,13 @@ def inbox(request: HttpRequest) -> HttpResponse:
         .annotate(fit_score=Subquery(latest_score), run_status=Subquery(latest_status))
         .order_by("-created_at")[:100]
     )
-    context = {"items": items, "earlybird_available": linking.available()}
+    waiting, total = todo.for_user(user, timezone.now())
+    context = {
+        "items": items,
+        "earlybird_available": linking.available(),
+        "todo": waiting,
+        "todo_total": total,
+    }
     return render(request, "jobs/inbox.html", context)
 
 
