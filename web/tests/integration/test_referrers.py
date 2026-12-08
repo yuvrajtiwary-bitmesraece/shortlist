@@ -62,8 +62,8 @@ def job_for(user: User, **changes: Any) -> Job:
 
 def found(user: User, job: Job) -> tuple[ReferrerCandidate, ReferrerCandidate]:
     """People a search found at Northwind Labs, stored as Exa's search stores them: Meera
-    (an alum), Rohan (long in the role), a recruiter and three engineers. The job's
-    company domain is known."""
+    (an alum), Rohan (long in the role) and three engineers. The job's company domain is
+    known."""
     Job.objects.filter(pk=job.pk).update(company_domain=DOMAIN)
     job.refresh_from_db()
     profile = get_profile(user)
@@ -98,17 +98,6 @@ def found(user: User, job: Job) -> tuple[ReferrerCandidate, ReferrerCandidate]:
             reasons=["7 yrs at Northwind Labs", "Same role", "Manager"],
             rank=1,
         ),
-        ReferrerCandidate(
-            **common,
-            provider_person_id="person-arjun",
-            full_name="Arjun Mehta",
-            job_title="Technical Recruiter",
-            role="recruiting",
-            linkedin_url="https://www.linkedin.com/in/arjun-mehta-fixture",
-            bucket="hr_city",
-            reasons=["Recruiter · Bengaluru"],
-            rank=2,
-        ),
         *(
             ReferrerCandidate(
                 **common,
@@ -119,7 +108,7 @@ def found(user: User, job: Job) -> tuple[ReferrerCandidate, ReferrerCandidate]:
                 linkedin_url=f"https://www.linkedin.com/in/engineer-{n}-fixture",
                 bucket="same_role",
                 reasons=["Same role"],
-                rank=2 + n,
+                rank=1 + n,
             )
             for n in range(1, 4)
         ),
