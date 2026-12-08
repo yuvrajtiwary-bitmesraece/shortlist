@@ -1,0 +1,39 @@
+{
+  "total_count": 60,
+  "incomplete_results": false,
+  "items": [
+    {
+      "title": "Bump the github-actions group with 3 updates",
+      "html_url": "https://github.com/pallets/flask/pull/5539",
+      "repository_url": "https://api.github.com/repos/pallets/flask",
+      "number": 5539,
+      "state": "closed",
+      "pull_request": {
+        "html_url": "https://github.com/pallets/flask/pull/5539",
+        "merged_at": "2024-08-03T14:28:46Z"
+      }
+    },
+    {
+      "title": "Bump the github-actions group with 2 updates",
+      "html_url": "https://github.com/pallets/flask/pull/5516",
+      "repository_url": "https://api.github.com/repos/pallets/flask",
+      "number": 5516,
+      "state": "closed",
+      "pull_request": {
+        "html_url": "https://github.com/pallets/flask/pull/5516",
+        "merged_at": "2024-07-01T19:47:02Z"
+      }
+    },
+    {
+      "title": "Bump the python-requirements group in /requirements with 5 updates",
+      "html_url": "https://github.com/pallets/flask/pull/5514",
+      "repository_url": "https://api.github.com/repos/pallets/flask",
+      "number": 5514,
+      "state": "closed",
+      "pull_request": {
+        "html_url": "https://github.com/pallets/flask/pull/5514",
+        "merged_at": "2024-07-01T23:14:08Z"
+      }
+    }
+  ]
+}

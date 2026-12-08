@@ -1,4 +1,5 @@
-"""GitHub import against real responses saved on 2026-12-06 (tests/fixtures/github/)."""
+"""GitHub import against real responses saved on 2026-12-06 (GraphQL) and 2026-12-09 (REST,
+without a token), in tests/fixtures/github/."""
 
 import json
 from pathlib import Path
@@ -90,10 +91,113 @@ def test_network_errors() -> None:
     assert info.value.message == github.UNREACHABLE
 
 
-def test_no_token_means_not_configured() -> None:
+# Without a token: the REST API (real responses saved on 2026-12-09) -----------------
+
+
+def _rest(repos: Any, prs: Any, user: str = "octocat") -> tuple[respx.Route, respx.Route]:
+    repos_route = respx.get(host="api.github.com", path=f"/users/{user}/repos").respond(json=repos)
+    search_route = respx.get(host="api.github.com", path="/search/issues").respond(json=prs)
+    return repos_route, search_route
+
+
+NO_PRS = {"total_count": 0, "incomplete_results": False, "items": []}
+
+
+@respx.mock
+def test_without_a_token_repos_come_from_the_rest_api() -> None:
+    repos_route, search_route = _rest(fixture("rest_octocat_repos.json"), NO_PRS)
+    items = github.fetch_items("octocat", "")
+    assert [i.text for i in items][:3] == [
+        "Spoon-Knife: This repo is for demonstration purposes only. (HTML)",
+        "Hello-World: My first repository on GitHub!",
+        "octocat.github.io (CSS)",
+    ]
+    assert items[0].url == "https://github.com/octocat/Spoon-Knife"
+    assert not [i for i in items if "linguist" in i.url or "boysenberry" in i.url]  # forks
+    assert all(i.source == "github_repo" for i in items)
+    for route in (repos_route, search_route):
+        assert "Authorization" not in route.calls.last.request.headers
+    assert repos_route.calls.last.request.url.params["type"] == "owner"
+    query = search_route.calls.last.request.url.params["q"]
+    assert query == "is:pr is:merged is:public author:octocat"
+
+
+@respx.mock
+def test_without_a_token_merged_prs_come_from_search() -> None:
+    _rest([], fixture("rest_dependabot_flask_prs.json"), user="someone")
+    prs = github.fetch_items("someone", "")
+    assert [p.text for p in prs] == [
+        "Merged PR in pallets/flask: Bump the github-actions group with 3 updates",
+        "Merged PR in pallets/flask: Bump the github-actions group with 2 updates",
+        "Merged PR in pallets/flask: Bump the python-requirements group in /requirements "
+        "with 5 updates",
+    ]
+    assert prs[0].url == "https://github.com/pallets/flask/pull/5539"
+
+
+def _item(repo: str, n: int, merged: bool = True) -> dict[str, Any]:
+    return {
+        "title": f"PR {n}",
+        "html_url": f"https://github.com/{repo}/pull/{n}",
+        "repository_url": f"https://api.github.com/repos/{repo}",
+        "pull_request": {"merged_at": "2026-01-01T00:00:00Z" if merged else None},
+    }
+
+
+def test_public_prs_put_other_projects_first_then_the_deepest_and_cap_at_30() -> None:
+    prs = [_item("asha/own", n) for n in range(5)]  # their own repo: last
+    prs += [_item("small/lib", 50)]  # one PR
+    prs += [_item("big/project", n) for n in range(60, 63)]  # three PRs: first
+    prs += [_item("big/project", 99, merged=False), {}]  # unmerged and empty results
+    prs += [_item("more/lib", n) for n in range(100, 130)]  # 30 PRs
+    items = github.parse_public("Asha", [], prs)
+    assert len(items) == 30
+    assert [i.text for i in items[:2]] == [
+        "Merged PR in more/lib: PR 100",
+        "Merged PR in more/lib: PR 101",
+    ]
+    assert "Merged PR in big/project: PR 99" not in [i.text for i in items]
+    assert not [i for i in items if "asha/own" in i.url]  # pushed past the cap
+    ranked = github.parse_public("asha", [], prs[:9])
+    assert [i.text for i in ranked] == [
+        "Merged PR in big/project: PR 60",
+        "Merged PR in big/project: PR 61",
+        "Merged PR in big/project: PR 62",
+        "Merged PR in small/lib: PR 50",
+        *[f"Merged PR in asha/own: PR {n}" for n in range(5)],
+    ]
+
+
+@respx.mock
+def test_without_a_token_an_unknown_user_is_named() -> None:
+    respx.get(host="api.github.com", path="/users/no-such-user-xyz/repos").respond(
+        404, json={"message": "Not Found", "status": "404"}
+    )
+    with pytest.raises(github.GitHubError, match="couldn't find the GitHub user"):
+        github.fetch_items("no-such-user-xyz", "")
+
+
+@respx.mock
+@pytest.mark.parametrize("status", [403, 429])
+def test_without_a_token_githubs_limit_says_try_later(status: int) -> None:
+    respx.get(host="api.github.com", path="/users/octocat/repos").respond(
+        status,
+        json={"message": "API rate limit exceeded"},
+        headers={"x-ratelimit-remaining": "0"},
+    )
     with pytest.raises(github.GitHubError) as info:
         github.fetch_items("octocat", "")
-    assert info.value.message == github.NOT_CONFIGURED
+    assert info.value.message == github.BUSY
+
+
+@respx.mock
+def test_without_a_token_network_errors() -> None:
+    respx.get(host="api.github.com", path="/users/octocat/repos").mock(
+        side_effect=httpx.ConnectTimeout("slow")
+    )
+    with pytest.raises(github.GitHubError) as info:
+        github.fetch_items("octocat", "")
+    assert info.value.message == github.UNREACHABLE
 
 
 @pytest.mark.parametrize(

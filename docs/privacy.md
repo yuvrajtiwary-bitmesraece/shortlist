@@ -30,7 +30,7 @@ The Supabase `anon` and `authenticated` roles have no access to any table (each 
 | Sign-in session (`django_session`) | Staying signed in | Nobody | 30 days; expired ones are deleted nightly |
 | Uploaded resume PDF | Extracting the profile | Nobody; never stored. Kept: SHA-256, page count, the masked extraction until confirmed | While it's read |
 | Profile, entries, evidence, skills, links | Fit check, tailored resume, messages | Gemini (masked) | Until the user deletes them or everything |
-| GitHub username and imported public work (merged PRs, owned repos; `web/shortlist/profiles/github.py`) | More evidence | GitHub (the username, on Shortlist's read-only `GITHUB_TOKEN`); Gemini like other evidence, with emails and phones masked (`mask_private`) | Until the user deletes them or everything |
+| GitHub username and imported public work (merged PRs, owned repos; `web/shortlist/profiles/github.py`) | More evidence | GitHub (the username: on Shortlist's read-only `GITHUB_TOKEN` when one is set, else through GitHub's REST API without a token); Gemini like other evidence, with emails and phones masked (`mask_private`) | Until the user deletes them or everything |
 | Phone number | Resume PDF header | Nobody (encrypted) | Until deleted |
 | Jobs the user adds, fit reports, resume versions, drafts | Preparing applications | Gemini (job post and evidence) | Until delete everything |
 | Resume PDFs | Download (60-second presigned links) and share links | Whoever holds a share link, until it's turned off | Until delete everything |

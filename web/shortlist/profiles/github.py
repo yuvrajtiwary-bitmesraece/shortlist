@@ -1,12 +1,19 @@
-"""GitHub import (spec 3.4): merged PRs and owned repos as evidence.
+"""GitHub import (spec 3.4): merged PRs and owned repos as evidence. Only public data,
+and only the user's own work (never used to find anyone's email).
 
-One GraphQL request fetches both lists (the REST API would need a search call plus a
-languages call per repo). Uses the app's read-only GITHUB_TOKEN; only public data.
-Response shape verified against the live API on 2026-12-06 (tests/fixtures/github/).
+With the app's read-only GITHUB_TOKEN, one GraphQL request fetches both lists and
+ranks PRs by their repo's stars. GraphQL refuses requests without a token, and
+production has none (delta 2026-12-09), so without one the import uses the REST API,
+which GitHub answers without a token (60 requests an hour per address, 10 searches a
+minute): two requests, the user's own repos and a search for their merged PRs. Those
+results carry no repo stars, so PRs to other people's projects come first, then the
+projects they contributed to most. Response shapes verified against the live API on
+2026-12-06 (GraphQL) and 2026-12-09 (REST); see tests/fixtures/github/.
 """
 
 import logging
 import re
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
@@ -17,6 +24,12 @@ from shortlist.common import outside
 logger = logging.getLogger(__name__)
 
 GRAPHQL_URL = "https://api.github.com/graphql"
+REST_URL = "https://api.github.com"
+REST_HEADERS = {
+    "Accept": "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "shortlist-app",
+}
 TIMEOUT_S = 10.0
 TOP_PRS = 30
 TOP_REPOS = 10
@@ -54,6 +67,7 @@ query($login: String!, $prQuery: String!) {
 
 NOT_CONFIGURED = "GitHub import isn't available right now."
 UNREACHABLE = "We couldn't reach GitHub. Try again in a minute."
+BUSY = "GitHub is limiting imports right now. Try again in an hour."
 
 
 class GitHubError(Exception):
@@ -148,5 +162,100 @@ def parse(body: dict[str, Any]) -> list[GitHubItem]:
     return items
 
 
+def _not_found(username: str) -> GitHubError:
+    return GitHubError(f"We couldn't find the GitHub user “{username}”.")
+
+
+def _get(url: str, params: dict[str, Any], username: str) -> Any:
+    """One REST request without a token; GitHubError with a message for the user."""
+    try:
+        response = httpx.get(url, params=params, headers=REST_HEADERS, timeout=TIMEOUT_S)
+    except httpx.HTTPError as exc:
+        logger.warning("github public import failed: %s", type(exc).__name__)
+        raise GitHubError(UNREACHABLE) from exc
+    if response.status_code == 404:
+        raise _not_found(username)
+    if response.status_code in (403, 429):
+        # GitHub's limit for requests without a token (per address) is used up.
+        logger.warning(
+            "github public import limited status=%s remaining=%s",
+            response.status_code,
+            response.headers.get("x-ratelimit-remaining", ""),
+        )
+        raise GitHubError(BUSY)
+    if response.status_code == 422:  # a search for a user GitHub can't search
+        raise _not_found(username)
+    if response.status_code != 200:
+        logger.warning("github public import failed status=%s", response.status_code)
+        raise GitHubError(UNREACHABLE)
+    return response.json()
+
+
+def fetch_public(username: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The user's public repos and merged public PRs, through the REST API, no token."""
+    outside.guard("GitHub")
+    repos = _get(
+        f"{REST_URL}/users/{username}/repos",
+        {"type": "owner", "sort": "pushed", "per_page": 100},
+        username,
+    )
+    search = _get(
+        f"{REST_URL}/search/issues",
+        {
+            "q": f"is:pr is:merged is:public author:{username}",
+            "sort": "updated",
+            "order": "desc",
+            "per_page": 100,
+        },
+        username,
+    )
+    if not isinstance(repos, list) or not isinstance(search, dict):
+        raise GitHubError(UNREACHABLE)
+    return repos, list(search.get("items") or [])
+
+
+def parse_public(
+    username: str, repos: list[dict[str, Any]], prs: list[dict[str, Any]]
+) -> list[GitHubItem]:
+    """The REST results as the same evidence `parse` makes: top 30 merged PRs (others'
+    projects first, then the projects with most of the user's PRs, then the newest),
+    then the top 10 owned non-fork repos by stars."""
+    merged = [
+        n
+        for n in prs
+        if n
+        and (n.get("pull_request") or {}).get("merged_at")
+        and str(n.get("repository_url") or "").startswith(f"{REST_URL}/repos/")
+    ]
+
+    def repo_of(node: dict[str, Any]) -> str:
+        return str(node["repository_url"]).removeprefix(f"{REST_URL}/repos/")
+
+    counts = Counter(repo_of(n) for n in merged)
+    me = username.casefold()
+    # Stable sort: equal ranks keep GitHub's order (most recently updated first).
+    merged.sort(key=lambda n: (repo_of(n).split("/")[0].casefold() == me, -counts[repo_of(n)]))
+    items = [
+        GitHubItem(
+            source="github_pr",
+            text=_cap(f"Merged PR in {repo_of(n)}: {n.get('title') or ''}".rstrip(": ")),
+            url=str(n.get("html_url") or ""),
+        )
+        for n in merged[:TOP_PRS]
+        if n.get("html_url")
+    ]
+    own = [r for r in repos if r and not r.get("fork") and not r.get("private")]
+    own.sort(key=lambda r: -int(r.get("stargazers_count") or 0))
+    for repo in own[:TOP_REPOS]:
+        name = str(repo.get("name") or "")
+        text = f"{name}: {repo['description']}" if repo.get("description") else name
+        if repo.get("language"):
+            text += f" ({repo['language']})"
+        items.append(GitHubItem(source="github_repo", text=_cap(text), url=str(repo["html_url"])))
+    return items
+
+
 def fetch_items(username: str, token: str) -> list[GitHubItem]:
+    if not token:
+        return parse_public(username, *fetch_public(username))
     return parse(fetch(username, token))
