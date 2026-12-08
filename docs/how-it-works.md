@@ -44,7 +44,7 @@ With the user's own People Data Labs key (encrypted with Fernet, shown only by i
 
 Shortlist's keys pay first (`web/shortlist/keys/own.py`). Once the user's free share for today is used, or Shortlist's budget for the month, a user who saved their own free key carries on with it, with no Shortlist limits: only their provider's.
 - **Exa** (people searches, email lookups, "Search the web for their email"): the card says the free ones are used and offers **Add your free Exa key (2 minutes)**. The key page tests a key with one small `lite` search (about $0.004 of the user's own credit). Searches on it are recorded as `exa_own`, so they don't count against Shortlist's budget, and the card says "This search used your own Exa key."
-- **Gemini:** the AI service already runs everything on a saved key; the web side's daily caps on reading new jobs and drafting answers are lifted with it. Reading a resume always uses Shortlist's key, so its cap stays.
+- **Gemini:** a saved key runs everything: runs, reading new jobs, drafting answers, reading resumes, and embedding and searching evidence. The web side's daily caps on reading new jobs, reading resumes and drafting answers are lifted with it. A new user without a key reads their first resume on Shortlist's key (10 a day). If Google refuses the user's key, or it hits its own daily limit, Shortlist's key reads the resume or embeds the evidence instead, so onboarding never stalls; the refused key is set aside. Runs don't do this: they ask the user to add the key again.
 - A key its provider refuses is set aside (status invalid) until it's added again. A key whose credit is used up is skipped until the credit comes back (Exa's on the 1st), then tried again.
 
 ## How a person's email is found

@@ -60,7 +60,7 @@ The nightly clean-up (`web/shortlist/tasks/maintenance.py`) enforces the retenti
 ## Gemini
 
 - The free tier is free of charge, and Google's terms say free-tier content may be used to improve its products. That is why contact details are masked first. The in-app page says this plainly.
-- Shortlist's own key covers each user's 2 free runs, inside a daily budget (`APP_DAILY_LLM_BUDGET`, `APP_DAILY_EMBED_BUDGET`). After that, the user's own free key (their own Google Cloud project, so their own limits) runs everything.
+- Shortlist's own key covers each user's 2 free runs, inside a daily budget (`APP_DAILY_LLM_BUDGET`, `APP_DAILY_EMBED_BUDGET`). After that, the user's own free key (their own Google Cloud project, so their own limits) runs everything, reading their resume and embedding their evidence included. Shortlist's key reads the resume only for users without a working key of their own.
 - Billing is never turned on, and users are told not to turn it on.
 - No search grounding.
 

@@ -21,6 +21,7 @@ from shortlist_ai.llm import (
     GeminiLLM,
     LLMError,
     LLMKeyInvalid,
+    LLMOverloaded,
     LLMRateLimited,
     key_rejected,
 )
@@ -303,3 +304,88 @@ async def test_the_embedder_treats_a_bad_key_as_invalid(monkeypatch: pytest.Monk
     settings = Settings(_env_file=None, ai_jwt_secret=SECRET, gemini_api_key="k")
     with pytest.raises(LLMKeyInvalid):
         await GeminiEmbedder(settings, "bad").embed(["a"], "document")
+
+
+# --- Reading a resume, embedding and searching evidence: the user's own key first
+# (delta 2026-12-08) ---
+
+
+class KeyRowDB(RecordingDB):
+    """A database whose key lookup finds `row`."""
+
+    def __init__(self, row: dict[str, Any] | None) -> None:
+        super().__init__()
+        self.row = row
+
+    async def fetchone(self) -> Any:
+        return self.row
+
+
+async def test_a_saved_working_key_reads_the_resume(
+    settings: Settings, left: dict[str, Any]
+) -> None:
+    db = KeyRowDB({"key_ciphertext": "token", "key_status": "ok"})
+    payer = await quota.saved_payer(cast(Database, db), settings, USER, FakeLLM(), FakeEmbedder())
+    assert payer is not None
+    assert payer.billing == quota.OWN_KEY and payer.key_owner == str(USER)
+    assert db.executed[0] == (sql.USER_GEMINI_KEY, {"user_id": USER})
+    assert left["touched"] == 1
+
+
+NO_KEY_ROWS = [
+    None,
+    {"key_ciphertext": "token", "key_status": "invalid"},
+    {"key_ciphertext": None, "key_status": None},
+]
+
+
+@pytest.mark.parametrize("row", NO_KEY_ROWS)
+async def test_without_a_working_key_shortlists_key_reads_it(
+    settings: Settings, left: dict[str, Any], row: dict[str, Any] | None
+) -> None:
+    db = cast(Database, KeyRowDB(row))
+    assert await quota.saved_payer(db, settings, USER, FakeLLM(), FakeEmbedder()) is None
+    assert await quota.saved_payer(None, settings, USER, FakeLLM(), FakeEmbedder()) is None
+    assert await quota.saved_payer(db, settings, None, FakeLLM(), FakeEmbedder()) is None
+    assert left["touched"] == 0
+
+
+@pytest.mark.parametrize("error", [LLMKeyInvalid(), LLMRateLimited()])
+async def test_shortlists_key_steps_in_when_the_users_key_is_refused_or_at_its_limit(
+    settings: Settings, error: LLMError
+) -> None:
+    db = RecordingDB()
+    own = quota.own_payer(None, settings, USER, "AIzaKey", FakeLLM(), FakeEmbedder())
+    tried: list[str] = []
+
+    async def run(payer: quota.Payer | None) -> str:
+        tried.append(payer.billing if payer else "app")
+        if payer is not None:
+            raise error
+        return "read"
+
+    assert await quota.own_first(cast(Database, db), USER, own, run) == "read"
+    assert tried == [quota.OWN_KEY, "app"]
+    marked = [p for s, p in db.executed if s == sql.MARK_GEMINI_KEY]
+    refused = isinstance(error, LLMKeyInvalid)
+    assert marked == ([{"user_id": USER, "status": "invalid"}] if refused else [])
+
+
+async def test_an_overloaded_google_isnt_the_keys_fault(settings: Settings) -> None:
+    own = quota.own_payer(None, settings, USER, "AIzaKey", FakeLLM(), FakeEmbedder())
+
+    async def run(payer: quota.Payer | None) -> str:
+        raise LLMOverloaded()
+
+    with pytest.raises(LLMOverloaded):
+        await quota.own_first(cast(Database, RecordingDB()), USER, own, run)
+
+
+async def test_without_a_key_it_runs_once_on_shortlists(settings: Settings) -> None:
+    tried: list[quota.Payer | None] = []
+
+    async def run(payer: quota.Payer | None) -> str:
+        tried.append(payer)
+        return "read"
+
+    assert await quota.own_first(None, None, None, run) == "read" and tried == [None]

@@ -875,3 +875,59 @@ async def test_a_background_run_needs_the_users_own_key(
     assert run["status"] == "failed" and run["llm_calls"] == 0
     assert run["error_message"] == (message or BACKGROUND_NEEDS_KEY)
     assert await trials_left(db, carol) == 2
+
+
+# --- Reading a resume and embedding evidence on the user's own key (delta 2026-12-08) ---
+
+
+async def usage_for(db: Database, owner: str) -> int:
+    (row,) = await _execute(
+        db,
+        "SELECT coalesce(sum(requests), 0) AS n FROM llm_usage_daily WHERE key_owner = %s",
+        owner,
+    )
+    return int(row["n"])
+
+
+async def test_a_resume_is_read_on_the_users_own_key(
+    db: Database, world: dict[str, uuid.UUID]
+) -> None:
+    from .test_profile_extract import MASKED, REPLY
+
+    carol = world["carol"]
+    await save_key(db, carol)
+    app = make_app(FakeLLM({"extract_profile": [REPLY]}), field_encryption_keys=FERNET_KEY)
+    body = {"text": MASKED, "user_id": str(carol)}
+    response = await post(app, "/v1/profile/extract", body, service_headers())
+    assert response.status_code == 200, response.text
+    assert await usage_for(db, str(carol)) == 1
+
+
+async def test_a_refused_key_is_marked_and_shortlists_key_reads_the_resume(
+    db: Database, world: dict[str, uuid.UUID]
+) -> None:
+    from .test_profile_extract import MASKED, REPLY
+
+    carol = world["carol"]
+    await save_key(db, carol)
+    llm = FakeLLM({"extract_profile": [LLMKeyInvalid(), REPLY]})
+    app = make_app(llm, field_encryption_keys=FERNET_KEY)
+    body = {"text": MASKED, "user_id": str(carol)}
+    response = await post(app, "/v1/profile/extract", body, service_headers())
+    assert response.status_code == 200, response.text
+    (key,) = await _execute(db, "SELECT status FROM api_credentials WHERE user_id = %s", carol)
+    assert key["status"] == "invalid"
+    assert await usage_for(db, str(carol)) == 0  # the failed call isn't counted
+
+
+async def test_evidence_is_embedded_on_the_users_own_key(
+    db: Database, world: dict[str, uuid.UUID]
+) -> None:
+    carol = world["carol"]
+    await save_key(db, carol)
+    await _insert_evidence(db, carol)
+    app = make_app(to_review(), field_encryption_keys=FERNET_KEY)
+    response = await post(app, "/v1/embed", {"user_id": str(carol)}, service_headers())
+    assert response.status_code == 200, response.text
+    assert response.json()["embedded"] > 0
+    assert await usage_for(db, str(carol)) >= 1

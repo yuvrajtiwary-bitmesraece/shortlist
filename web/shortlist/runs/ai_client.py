@@ -66,9 +66,13 @@ def _post(path: str, payload: dict[str, Any], timeout_s: float) -> dict[str, Any
     return data
 
 
-def extract_profile(masked_text: str) -> dict[str, Any]:
-    """Structured profile from masked resume text (never send unmasked text)."""
-    return _post("/v1/profile/extract", {"text": masked_text}, timeout_s=TIMEOUT_S)
+def extract_profile(masked_text: str, user_id: Any = None) -> dict[str, Any]:
+    """Structured profile from masked resume text (never send unmasked text). With
+    `user_id`, the user's own Gemini key reads it when they saved one."""
+    payload: dict[str, Any] = {"text": masked_text}
+    if user_id is not None:
+        payload["user_id"] = str(user_id)
+    return _post("/v1/profile/extract", payload, timeout_s=TIMEOUT_S)
 
 
 def embed_evidence(user_id: Any, evidence_ids: list[Any] | None = None) -> dict[str, Any]:

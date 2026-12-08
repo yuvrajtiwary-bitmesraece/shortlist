@@ -203,6 +203,14 @@ FROM llm_usage_daily
 WHERE pacific_date = %(day)s AND key_owner = 'app'
 """
 
+# The user's own Gemini key, for calls that aren't about one job: reading their resume,
+# embedding and searching their evidence (delta 2026-12-08).
+USER_GEMINI_KEY = """
+SELECT ciphertext AS key_ciphertext, status AS key_status
+FROM api_credentials
+WHERE user_id = %(user_id)s AND provider = 'gemini'
+"""
+
 MARK_GEMINI_KEY = """
 UPDATE api_credentials
 SET status = %(status)s
@@ -408,6 +416,7 @@ ALL_STATEMENTS = {
     "INSERT_RUN": INSERT_RUN,
     "ADD_LLM_USAGE": ADD_LLM_USAGE,
     "APP_USAGE_TODAY": APP_USAGE_TODAY,
+    "USER_GEMINI_KEY": USER_GEMINI_KEY,
     "MARK_GEMINI_KEY": MARK_GEMINI_KEY,
     "TOUCH_GEMINI_KEY": TOUCH_GEMINI_KEY,
     "RUN_FOR_USER": RUN_FOR_USER,

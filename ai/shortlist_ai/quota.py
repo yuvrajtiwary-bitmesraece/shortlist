@@ -18,6 +18,7 @@ logged, never returned and never put in a prompt.
 
 import logging
 import math
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from uuid import UUID
@@ -251,6 +252,61 @@ def own_key(settings: Settings, found: Account) -> str | None:
         logger.warning("a saved Gemini key couldn't be decrypted")
         return None
     return key
+
+
+async def saved_payer(
+    db: Database | None,
+    settings: Settings,
+    user_id: UUID | None,
+    app_llm: LLMClient,
+    app_embedder: Embedder,
+) -> Payer | None:
+    """The user's own key for calls that aren't about one job (reading their resume,
+    embedding and searching their evidence), if they saved one that works. None: these
+    run on Shortlist's key, as they did before anyone could have a key (delta 2026-12-08)."""
+    if db is None or user_id is None:
+        return None
+    async with db.connection() as conn:
+        cursor = await conn.execute(sql.USER_GEMINI_KEY, {"user_id": user_id})
+        row = await cursor.fetchone()
+    if row is None:
+        return None
+    found = Account(
+        is_staff=False,
+        trials_left=0,
+        key_ciphertext=row["key_ciphertext"],
+        key_status=row["key_status"],
+    )
+    key = own_key(settings, found)
+    if key is None:
+        return None
+    await touch_key(db, user_id)
+    return own_payer(db, settings, user_id, key, app_llm, app_embedder)
+
+
+def covered(exc: LLMError) -> bool:
+    """An own-key failure Shortlist's key steps in for, on those calls: Google refused
+    the key, or it hit its own daily limit. (Overload isn't the key's fault.)"""
+    return isinstance(exc, (LLMKeyInvalid, LLMRateLimited))
+
+
+async def own_first[T](
+    db: Database | None,
+    user_id: UUID | None,
+    own: Payer | None,
+    run: Callable[[Payer | None], Awaitable[T]],
+) -> T:
+    """`run` on the user's own key, then on Shortlist's (`run(None)`) if Google refused
+    the key (it's marked, so web asks for it again) or it hit its daily limit."""
+    if own is not None and db is not None and user_id is not None:
+        try:
+            return await run(own)
+        except LLMError as exc:
+            if not covered(exc):
+                raise
+            await on_failure(db, user_id, own.billing, exc)
+            logger.info("own key failed (%s): Shortlist's key steps in", type(exc).__name__)
+    return await run(None)
 
 
 async def choose(

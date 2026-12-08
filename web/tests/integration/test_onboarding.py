@@ -14,9 +14,12 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import CommandError, call_command
 from django.db import connection
 from django.test import Client
+from django.utils import timezone
 
 from shortlist.accounts.models import User
 from shortlist.common import ratelimit
+from shortlist.common.models import RateCounter
+from shortlist.keys import services as keys
 from shortlist.profiles import github
 from shortlist.profiles.models import EvidenceItem, Profile, ProfileEntry, ResumeUpload
 from shortlist.profiles.services import READER_VERSION
@@ -252,8 +255,25 @@ def test_eleventh_upload_of_the_day_is_refused(signed_in: Client, user: User, ai
         ratelimit.hit(user, ratelimit.RESUME_UPLOADS)
     response = upload(signed_in)
     assert response.status_code == 200
-    assert "You&#x27;ve uploaded 10 resumes today" in response.content.decode()
+    page = response.content.decode()
+    assert "You&#x27;ve uploaded 10 resumes today" in page
+    assert "Add your free Gemini key" in page and "/keys/gemini?next=" in page
     assert ai["extract"].call_count == 0
+
+
+def test_your_own_gemini_key_reads_past_the_daily_limit(
+    signed_in: Client, user: User, ai: Any
+) -> None:
+    for _ in range(10):
+        ratelimit.hit(user, ratelimit.RESUME_UPLOADS)
+    keys.save(user, "gemini", "gemini-own-key-not-real-1234", credits_left=None, now=timezone.now())
+    response = upload(signed_in)
+    assert response.status_code == 302, response.content
+    assert ai["extract"].call_count == 1
+    sent = json.loads(ai["extract"].calls.last.request.content)
+    assert sent["user_id"] == str(user.pk)  # the AI service reads it on the user's key
+    used = RateCounter.objects.get(user=user, bucket=ratelimit.RESUME_UPLOADS.bucket)
+    assert used.count == 10  # nothing more was counted
 
 
 def test_an_admin_uploads_past_the_daily_limit(signed_in: Client, user: User, ai: Any) -> None:

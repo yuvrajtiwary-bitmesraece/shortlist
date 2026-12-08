@@ -6,7 +6,8 @@ key goes on with it, with no Shortlist limits: only their provider's. Without on
 card offers to add it ("Add your free Exa key to keep going").
 
 Gemini works the same way in the AI service (runs/trials.py): a saved key pays for every
-run, and the web side's daily caps on reading jobs and drafting answers lift with it.
+run and reads the user's resume, and the web side's daily caps on reading jobs, reading
+resumes and drafting answers lift with it.
 """
 
 from dataclasses import dataclass

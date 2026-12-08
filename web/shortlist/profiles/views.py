@@ -13,6 +13,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from django_htmx.http import HttpResponseClientRedirect
 
 from shortlist.accounts.models import User
+from shortlist.keys import own
 from shortlist.runs.ai_client import AIServiceError
 
 from . import forms, github, pdf, services
@@ -57,6 +58,7 @@ def resume(request: HttpRequest) -> HttpResponse:
         request.FILES or None,
         initial={"github_username": profile.github_username},
     )
+    key_url = ""
     if request.method == "POST" and form.is_valid():
         try:
             result = services.process_upload(
@@ -66,6 +68,7 @@ def resume(request: HttpRequest) -> HttpResponse:
             form.add_error("resume", str(exc))
         except services.UploadLimitReached as exc:
             form.add_error("resume", exc.message)
+            key_url = own.key_url("gemini", reverse("onboarding_resume"))
         except AIServiceError as exc:
             form.add_error(None, exc.message)
         else:
@@ -74,7 +77,7 @@ def resume(request: HttpRequest) -> HttpResponse:
             return _go(request, reverse("onboarding_confirm", args=[result.upload.id]))
     htmx = bool(getattr(request, "htmx", False))
     template = "profiles/_upload_form.html" if htmx else "profiles/resume.html"
-    return render(request, template, {"form": form})
+    return render(request, template, {"form": form, "gemini_key_url": key_url})
 
 
 def same_file_notice(upload: ResumeUpload) -> str:
