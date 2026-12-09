@@ -25,6 +25,10 @@ OVERLOADED = (
 )
 # Longer than the AI service's retry budget (45 s), so web hears its answer.
 TIMEOUT_S = 55
+# One client per instance: a warm function reuses its connection to the AI service
+# instead of a new TLS handshake for every call. A connection idle for 20 s is dropped,
+# so one that sat in a frozen instance is never tried again.
+_client = httpx.Client(limits=httpx.Limits(keepalive_expiry=20))
 
 
 class AIServiceError(Exception):
@@ -39,7 +43,7 @@ def _post(path: str, payload: dict[str, Any], timeout_s: float) -> dict[str, Any
     url = f"{settings.AI_BASE_URL}{path}"
     headers = {"Authorization": f"Bearer {issue_service_token()}"}
     try:
-        response = httpx.post(url, json=payload, headers=headers, timeout=timeout_s)
+        response = _client.post(url, json=payload, headers=headers, timeout=timeout_s)
     except httpx.HTTPError as exc:
         logger.warning("ai call failed path=%s error=%s", path, type(exc).__name__)
         raise AIServiceError() from exc
