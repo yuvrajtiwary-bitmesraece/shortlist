@@ -92,6 +92,39 @@
     return data;
   }
 
+  // When this browser last told the server about its subscription, for this account.
+  const SYNC_KEY = "shortlist.push.synced";
+  const RESYNC_MS = 7 * 24 * 60 * 60 * 1000;
+
+  function syncMark(endpoint) {
+    return [card.dataset.account || "", card.dataset.pushKey || "", endpoint].join("|");
+  }
+
+  function needsSync(endpoint) {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(SYNC_KEY) || "null");
+      return !saved || saved.mark !== syncMark(endpoint) || Date.now() - saved.at > RESYNC_MS;
+    } catch (error) {
+      return true;
+    }
+  }
+
+  function markSynced(endpoint) {
+    try {
+      window.localStorage.setItem(SYNC_KEY, JSON.stringify({ mark: syncMark(endpoint), at: Date.now() }));
+    } catch (error) {
+      // Private mode or storage full: we'll just post again next time.
+    }
+  }
+
+  function forgetSync() {
+    try {
+      window.localStorage.removeItem(SYNC_KEY);
+    } catch (error) {
+      // Nothing to forget.
+    }
+  }
+
   async function registration() {
     await navigator.serviceWorker.register("/sw.js");
     return navigator.serviceWorker.ready;
@@ -115,10 +148,13 @@
     const subscription = await current();
     if (subscription) {
       show("on", "On for this device");
-      // Keep the server's copy in step (it drops subscriptions a push service rejects).
-      post(card.dataset.subscribeUrl, { ...subscription.toJSON(), device: deviceName() }).catch(
-        () => {},
-      );
+      // Keep the server's copy in step (it drops subscriptions a push service rejects):
+      // when the endpoint changed, or once a week, not on every visit to Settings.
+      if (needsSync(subscription.endpoint)) {
+        post(card.dataset.subscribeUrl, { ...subscription.toJSON(), device: deviceName() })
+          .then(() => markSynced(subscription.endpoint))
+          .catch(() => {});
+      }
     } else {
       show("off", "Off on this device");
     }
@@ -140,6 +176,7 @@
       if (subscription) await subscription.unsubscribe(); // it may use an older key
       subscription = await ready.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
       await post(card.dataset.subscribeUrl, { ...subscription.toJSON(), device: deviceName() });
+      markSynced(subscription.endpoint);
       show("on", "On for this device");
       say("Done. Tap Send a test to see one.");
     } catch (error) {
@@ -159,6 +196,7 @@
         await post(card.dataset.removeUrl, { endpoint: subscription.endpoint });
         await subscription.unsubscribe();
       }
+      forgetSync();
       show("off", "Off on this device");
     } catch (error) {
       say(error.message || "That didn't work. Try again.", true);

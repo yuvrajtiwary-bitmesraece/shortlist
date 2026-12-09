@@ -810,6 +810,8 @@ Vercel's **Add Environment Variable** form (checked 2026-12-07) asks for a **Typ
 
 **Going straight to production (no dev site on Vercel):** give every variable **Production only**. Previews then have no settings, so a pull request's preview build stops at "DATABASE_URL_MIGRATIONS is not set" and never touches the production database. A failed Vercel preview on a pull request is expected.
 
+Since 2026-12-09 both `vercel.json` files turn previews off (`git.deploymentEnabled`: only `main` deploys), so pull requests show no Vercel check at all. Each project also builds only when its own folder changed since its last good deploy (`ignoreCommand`); otherwise Vercel lists that deploy as **Canceled**, which is expected. So after a merge that only touched `web/`, shortlist-ai keeps its previous build, and `/healthz` on the web project shows the last commit that changed `web/`. A redeploy of the same commit from the dashboard always builds.
+
 **`shortlist-<x>` (web):**
 
 | Variable | Production value |
@@ -1266,3 +1268,18 @@ Settings → **Reminders** lets each user get a notification on their devices an
    - **Email** → **Send a test**: it arrives from "Shortlist" within a minute. The first one may land in Spam: mark it **Not spam**.
    - **Notifications on this device** → **Turn on**, allow, then **Send a test**. On an iPhone, first add Shortlist to the Home Screen (Share → **Add to Home Screen**) and open it from there.
 3. Gmail lets a personal account send about 500 emails a day; the daily pass stops at `REMINDER_EMAILS_PER_DAY` (400). If Gmail refuses the app password, Vercel's logs say "Gmail refused the app password".
+
+## 20. Staying inside the free tiers
+
+Checked on 2026-12-09 (Vercel Usage, Supabase Usage, AI Studio Usage and Rate Limit). What runs out first, and what to look at:
+
+| Service | Free limit | Where to look | Notes |
+|---|---|---|---|
+| Vercel (whole team, last 30 days) | 1M function calls, 4 h active CPU, 360 GB-h memory, 1M CDN requests, 100 GB transfer, 10 GB storage | Vercel → **Usage** | Going over **pauses every deployment** until support lifts it. Storage is the one that ran close (8.6 GB on Dec 9, with Fledgling's projects): keep **Deployment Retention** at 1 day on both Shortlist projects. |
+| Supabase (whole org, per cycle) | 500 MB database per project, 5 GB egress, 1 GB storage | Supabase → Organization → **Usage** | EarlyBird shares the org and uses most of the egress. |
+| Gemini, Shortlist's key (`shortlist-prod`, per project, resets at midnight Pacific) | 3.5 Flash-Lite and 3.1 Flash-Lite: 15/min, 500/day each; 3.6 Flash and 3 Flash: 5/min, 20/day; Gemma 4 31B: 30/min, 16K tokens/min, 14,400/day; Embedding 2: 100/min, 1,000/day | AI Studio → **Rate Limit** (project `shortlist-prod`) | |
+| Exa, Shortlist's key | $10 a month, back on the 1st | dashboard.exa.ai → **Usage** | `EXA_MONTHLY_BUDGET_USD` (9) stops it first. |
+| Gmail (shortlist.reminders) | about 500 emails a day | | `REMINDER_EMAILS_PER_DAY` (400) stops it first. |
+
+Not used in production (so they can't run out): QStash, Sentry, Kafka, a GitHub token.
+

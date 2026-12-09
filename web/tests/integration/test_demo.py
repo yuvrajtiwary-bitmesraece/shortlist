@@ -44,6 +44,7 @@ def test_try_the_demo(client: Client) -> None:
     assert response["Location"] == reverse("jobs")
     user = demo_user()
     assert client.session["_auth_user_id"] == str(user.pk)
+    assert client.session.get_expiry_age() == 60 * 60  # an hour, not a 30-day row
     assert not user.is_staff and not user.is_superuser
     assert not user.has_usable_password()
     assert user.profile.is_demo
