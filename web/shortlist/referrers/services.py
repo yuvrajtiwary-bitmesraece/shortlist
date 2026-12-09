@@ -19,12 +19,12 @@ from collections import deque
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.utils import timezone
 
 from shortlist.accounts.models import User
@@ -56,6 +56,10 @@ EXA_DAILY = (
 EXA_MONTH = (
     "Shortlist's free people searches are used up for this month. Add your own free Exa "
     "key to keep going; the free LinkedIn links below still work."
+)
+EXA_TODAY = (
+    "Shortlist's free people searches are used up for today: they come back tomorrow. "
+    "Add your own free Exa key to keep going now; the free LinkedIn links below still work."
 )
 EXA_OWN_REFUSED = "Exa didn't accept your key. Add it again to keep going."
 EXA_OWN_USED_UP = "Your Exa key's free credit is used up for this month. It comes back on the 1st."
@@ -259,8 +263,47 @@ def exa_spent_micros(now: datetime) -> int:
     return int(total or 0)
 
 
+# Shortlist's monthly Exa budget is shared out day by day (delta 2026-12-09): a few busy
+# users could spend it in two weeks, and then nobody had free searches until the 1st.
+# Each day may spend twice its share of what's left, so a busy day isn't cut short and
+# the budget still lasts the month.
+EXA_PACE = 2
+MONTH_SPENT = "month"
+TODAY_SPENT = "today"
+
+
+def exa_spent(now: datetime) -> tuple[int, int]:
+    """What Shortlist's Exa key has spent this calendar month and this day (UTC), in
+    $0.000001, in one query."""
+    day = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    month = day.replace(day=1)
+    totals = ReferrerSearch.objects.filter(provider=EXA, created_at__gte=month).aggregate(
+        month=Sum("cost_usd_micros"), today=Sum("cost_usd_micros", filter=Q(created_at__gte=day))
+    )
+    return int(totals["month"] or 0), int(totals["today"] or 0)
+
+
+def exa_spent_out(now: datetime) -> str:
+    """ "" while Shortlist's Exa key may search; MONTH_SPENT once the month's budget is
+    spent; TODAY_SPENT once today's share of what's left is."""
+    budget = settings.EXA_MONTHLY_BUDGET_USD * 1_000_000
+    month, today = exa_spent(now)
+    if month >= budget:
+        return MONTH_SPENT
+    day = now.astimezone(UTC).date()
+    next_month = (day.replace(day=28) + timedelta(days=4)).replace(day=1)
+    days_left = (next_month - day).days  # today included
+    share = EXA_PACE * (budget - (month - today)) / days_left
+    return TODAY_SPENT if today >= share else ""
+
+
 def exa_budget_left(now: datetime) -> bool:
-    return exa_spent_micros(now) < settings.EXA_MONTHLY_BUDGET_USD * 1_000_000
+    return not exa_spent_out(now)
+
+
+def exa_spent_message(now: datetime, *, month: str, today: str) -> str:
+    """`month` or `today`, as what's spent says."""
+    return month if exa_spent_out(now) == MONTH_SPENT else today
 
 
 @dataclass(frozen=True)
@@ -368,7 +411,9 @@ def _find_exa(user: User, job: Job, *, search: ExaSearch) -> Result:
         return Result(error=TOO_MANY)
     paid = exa_turn(user, ratelimit.EXA_PEOPLE, now)
     if not paid.key:
-        return Result(error=EXA_DAILY if paid.why == own.DAILY else EXA_MONTH)
+        if paid.why == own.DAILY:
+            return Result(error=EXA_DAILY)
+        return Result(error=exa_spent_message(now, month=EXA_MONTH, today=EXA_TODAY))
     with transaction.atomic():
         if not locks.try_xact_lock("referrers", user.pk, job.pk):
             own.give_back(user, ratelimit.EXA_PEOPLE, paid, now)

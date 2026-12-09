@@ -219,41 +219,64 @@ def _candidates() -> Any:
     )
 
 
+def _hang_up(mail: BaseEmailBackend) -> None:
+    try:
+        mail.close()
+    except (smtplib.SMTPException, OSError):
+        logger.warning("reminder emails: closing the connection failed")
+
+
 def run_daily(now: datetime, deadline: float) -> Pass:
+    """One pass over everyone with a job (delta 2026-12-09): one sign-in to Gmail for
+    the whole pass, not one per email (a dropped connection is opened again for the
+    next one), and nothing is worked out for someone with nowhere to send it."""
     reminded = pushed = emailed = failed = 0
     can_push, can_email = webpush.available(), email_available()
     email_cap = int(settings.REMINDER_EMAILS_PER_DAY)
     mail = connection() if can_email else None
-    with httpx.Client() as client:
-        for user in _candidates().iterator():
-            if time.monotonic() > deadline:
-                return Pass(reminded, pushed, emailed, failed, more=True)
-            items = todo.waiting(user, now)
-            state = state_for(user)
-            if not should_send(items, state.last_keys, state.last_sent_at, now):
-                continue
-            reached = 0
-            if can_push:
-                count = push_to(user, push_message(items), client, now)
-                pushed += count
-                reached += count
-            if mail is not None and state.email and user.email and emailed < email_cap:
-                try:
-                    if mail.send_messages([email_message(user, items)]) == 1:
-                        emailed += 1
-                        reached += 1
-                except smtplib.SMTPAuthenticationError:
-                    logger.warning("reminder emails: Gmail refused the app password")
-                    mail = None  # the rest would fail the same way
-                    failed += 1
-                except (smtplib.SMTPException, OSError) as error:
-                    logger.warning("reminder email failed: %s", type(error).__name__)
-                    failed += 1
-            if reached:
-                reminded += 1
-                state.last_sent_at = now
-                state.last_keys = [t.key for t in items]
-                state.save(update_fields=["last_sent_at", "last_keys", "updated_at"])
+    try:
+        with httpx.Client() as client:
+            for user in _candidates().iterator():
+                if time.monotonic() > deadline:
+                    return Pass(reminded, pushed, emailed, failed, more=True)
+                state = state_for(user)
+                by_email = (
+                    mail is not None and state.email and bool(user.email) and emailed < email_cap
+                )
+                by_push = can_push and PushSubscription.objects.filter(user=user).exists()
+                if not by_email and not by_push:
+                    continue
+                items = todo.waiting(user, now)
+                if not should_send(items, state.last_keys, state.last_sent_at, now):
+                    continue
+                reached = 0
+                if by_push:
+                    count = push_to(user, push_message(items), client, now)
+                    pushed += count
+                    reached += count
+                if by_email and mail is not None:
+                    try:
+                        mail.open()  # once; then kept open for the rest of the pass
+                        if mail.send_messages([email_message(user, items)]) == 1:
+                            emailed += 1
+                            reached += 1
+                    except smtplib.SMTPAuthenticationError:
+                        logger.warning("reminder emails: Gmail refused the app password")
+                        _hang_up(mail)
+                        mail = None  # the rest would fail the same way
+                        failed += 1
+                    except (smtplib.SMTPException, OSError) as error:
+                        logger.warning("reminder email failed: %s", type(error).__name__)
+                        _hang_up(mail)  # the next one signs in again
+                        failed += 1
+                if reached:
+                    reminded += 1
+                    state.last_sent_at = now
+                    state.last_keys = [t.key for t in items]
+                    state.save(update_fields=["last_sent_at", "last_keys", "updated_at"])
+    finally:
+        if mail is not None:
+            _hang_up(mail)
     return Pass(reminded, pushed, emailed, failed, more=False)
 
 
