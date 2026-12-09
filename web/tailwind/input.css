@@ -680,6 +680,14 @@
   .job-row.htmx-swapping {
     @apply opacity-0 transition-opacity duration-200;
   }
+  /* The last job deleted: the list fades out and "No jobs yet" fades in. */
+  #job-list {
+    @apply transition-opacity duration-200;
+  }
+  #job-list.htmx-swapping,
+  #job-list.htmx-added {
+    @apply opacity-0;
+  }
   /* "Waiting on you" (tracker/_todo.html): one row per thing to do, its icon by kind. */
   .todo-row {
     @apply flex items-center gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-white/[0.04];

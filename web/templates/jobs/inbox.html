@@ -11,7 +11,8 @@
     Add a job
   </a>
 </div>
-{% include "tracker/_todo.html" %}
+<div id="todo">{% include "tracker/_todo.html" %}</div>
+<div id="job-list">
 {% if items %}
   <ul class="mt-8 space-y-2.5">
     {% for item in items %}
@@ -51,11 +52,7 @@
     {% endfor %}
   </ul>
 {% else %}
-  <section class="card mx-auto mt-10 max-w-xl px-6 py-10 text-center">
-    {% include "includes/logo_tile.html" with size="size-11" %}
-    <p class="mt-5 text-lg font-semibold text-white">No jobs yet.</p>
-    <p class="mx-auto mt-2 max-w-sm text-sm text-ink-400">Paste a job post or a link, and Shortlist checks each requirement against your own evidence.{% if earlybird_available %} Or <a href="{% url 'settings' %}#earlybird-card" class="link">connect EarlyBird</a>, and its alerts land here.{% endif %}</p>
-    <a href="{% url 'jobs_new' %}" class="btn btn-primary mt-6">Add your first job</a>
-  </section>
+  {% include "jobs/_no_jobs.html" %}
 {% endif %}
+</div>
 {% endblock content %}
