@@ -233,6 +233,23 @@
   ::view-transition-new(root) {
     animation: 220ms ease-out both fade;
   }
+  /* A page's own entrance: short, and only where the cross-fade above doesn't run,
+     so a click never waits on two animations in a row. */
+  .page-enter {
+    animation: rise-soft 0.24s var(--ease-out-expo) both;
+  }
+  @supports (view-transition-name: none) {
+    .page-enter {
+      animation: none;
+    }
+  }
+}
+
+@keyframes rise-soft {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
 }
 
 @layer components {
@@ -401,6 +418,17 @@
   }
   .link {
     @apply text-violet-300 underline decoration-violet-300/35 underline-offset-[3px] transition-colors hover:text-violet-200 hover:decoration-violet-200;
+  }
+  /* A part that loads by itself and failed (app.js): its spinner gives way to this. */
+  .load-failed {
+    @apply inline-block animate-fade py-1 text-sm text-ink-400;
+  }
+  /* Phones: a button carrying a company's or a person's name wraps instead of running
+     off the card. */
+  @media (max-width: 40rem) {
+    .btn {
+      @apply max-w-full whitespace-normal text-balance;
+    }
   }
   .nav-link {
     @apply rounded-full px-3 py-1.5 text-sm text-ink-300 transition-colors hover:bg-white/[0.06] hover:text-white;
@@ -949,10 +977,14 @@
     @apply sticky top-0 z-40 border-b border-white/[0.06] bg-ink-950/95;
     view-transition-name: site-header;
   }
+  /* Blurred from md up: on phones the header is two rows tall, and re-blurring it on
+     every scroll frame stutters on low-end Android. */
   @supports (backdrop-filter: blur(1px)) {
-    .site-header {
-      @apply bg-ink-950/75;
-      backdrop-filter: blur(18px) saturate(140%);
+    @media (min-width: 48rem) {
+      .site-header {
+        @apply bg-ink-950/75;
+        backdrop-filter: blur(18px) saturate(140%);
+      }
     }
   }
   /* Site footer: brand, link columns, and the wordmark sinking into the bottom edge.

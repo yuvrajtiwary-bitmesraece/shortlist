@@ -62,6 +62,8 @@ MIDDLEWARE = [
     "shortlist.ops.observability.RequestIdMiddleware",
     # Next, so its total covers every other middleware.
     "shortlist.ops.middleware.ServerTimingMiddleware",
+    # Rows read once per request (shortlist/common/request_cache.py).
+    "shortlist.common.request_cache.RequestCacheMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -74,6 +76,8 @@ MIDDLEWARE = [
     # After authentication: the demo account is read-only (shortlist/accounts/demo.py).
     "shortlist.accounts.middleware.DemoMiddleware",
     "django_htmx.middleware.HtmxMiddleware",
+    # After HtmxMiddleware: a signed-out HTMX request goes to sign in as a whole page.
+    "shortlist.ops.middleware.HtmxLoginRedirectMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"

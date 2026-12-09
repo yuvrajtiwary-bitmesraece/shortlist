@@ -25,7 +25,7 @@ from shortlist.outreach.models import OutreachDraft
 from shortlist.profiles.models import EvidenceItem
 from shortlist.profiles.services import get_profile
 from shortlist.referrers.models import ReferrerCandidate
-from shortlist.runs.models import LlmUsageDaily, Run, RunEvent
+from shortlist.runs.models import FitReport, LlmUsageDaily, Run, RunEvent
 from shortlist.tasks import qstash
 from shortlist.tasks.maintenance import maintenance
 from shortlist.tasks.models import QStashDay, TaskRecord
@@ -415,6 +415,15 @@ def test_the_nightly_clean_up_closes_runs_nobody_will_finish(user: User) -> None
         assert get_profile(owner).trial_runs_left == trials[owner.pk] + back
     assert not TaskRecord.objects.filter(pk=stuck_task.pk).exists()
     assert maintenance.call()["stale_runs"] == 0
+
+    # Waiting at the deal-breaker after its fit report: the free run is used, not
+    # given back (security audit, 2026-12-09).
+    reported = run(users[2], Run.Status.AWAITING_INPUT, 25 * 60, trial=True)
+    FitReport.objects.create(run=reported, score=30, recommendation=FitReport.Recommendation.SKIP)
+    before = get_profile(users[2]).trial_runs_left
+    assert maintenance.call()["unanswered_runs"] == 1
+    assert state(reported) == ("cancelled", "unanswered")
+    assert get_profile(users[2]).trial_runs_left == before
 
 
 def test_archived_evidence_loses_its_vector_overnight(user: User) -> None:

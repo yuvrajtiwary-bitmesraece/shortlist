@@ -30,6 +30,7 @@ from django.db import connection, transaction
 from django.db.models import F, Model, Q, QuerySet
 
 from shortlist.accounts.models import User
+from shortlist.common import request_cache
 from shortlist.emails.models import EmailContact
 from shortlist.integrations.earlybird.models import EarlyBirdLink
 from shortlist.jobs.models import UserJob
@@ -250,7 +251,9 @@ def delete_job(user: User, user_job: UserJob, now: datetime) -> None:
             raise JobDeleteFailed from exc
     with transaction.atomic():
         run_ids = [str(i) for i in runs.values_list("id", flat=True)]
-        held = runs.filter(trial_reserved=True).count()
+        # A free run held by a run with its fit report is used, not given back: the
+        # report is what it pays for (security audit, 2026-12-09).
+        held = runs.filter(trial_reserved=True, fit_report__isnull=True).count()
         applications = Application.objects.filter(user=user, job=job).values_list("id", flat=True)
         page = f"/jobs/{job.id}"
         Notification.objects.filter(user=user).filter(
@@ -277,4 +280,5 @@ def delete_job(user: User, user_job: UserJob, now: datetime) -> None:
             user_job.delete()
         if held:
             Profile.objects.filter(user=user).update(trial_runs_left=F("trial_runs_left") + held)
+            request_cache.forget(("profile", user.pk))
     logger.info("deleted job user_id=%s job_id=%s", user.pk, job.pk)

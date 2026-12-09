@@ -27,7 +27,7 @@ from shortlist.profiles.services import get_profile
 from shortlist.referrers import services as referrers
 from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 from shortlist.resumes.models import ResumeVersion
-from shortlist.runs.models import LlmUsageDaily, Run
+from shortlist.runs.models import FitReport, LlmUsageDaily, Run
 from shortlist.tracker.models import Application, Notification
 
 from .test_jobs import add
@@ -333,6 +333,21 @@ def test_a_job_being_prepared_isnt_deleted_until_its_done(signed_in: Client, use
     signed_in.post(f"/jobs/{user_job.job_id}/delete", headers={"HX-Request": "true"})
     assert not Job.objects.filter(pk=user_job.job_id).exists()
     assert get_profile(user).trial_runs_left == left + 1
+
+
+def test_deleting_a_job_keeps_a_free_run_its_fit_report_used(signed_in: Client, user: User) -> None:
+    """Security audit, 2026-12-09: refunding it after the fit check let one account get
+    fit checks on Shortlist's key without end, by deleting the job each time."""
+    user_job = add(user)
+    run = Run.objects.create(
+        user=user, job=user_job.job, billing=Run.Billing.TRIAL, status=Run.Status.AWAITING_INPUT,
+        thread_id="t", trial_reserved=True,
+    )  # fmt: skip
+    FitReport.objects.create(run=run, score=30, recommendation=FitReport.Recommendation.SKIP)
+    left = get_profile(user).trial_runs_left
+    signed_in.post(f"/jobs/{user_job.job_id}/delete", headers={"HX-Request": "true"})
+    assert not Job.objects.filter(pk=user_job.job_id).exists()
+    assert get_profile(user).trial_runs_left == left
 
 
 @respx.mock

@@ -143,6 +143,7 @@ def detail(request: HttpRequest, job_id: UUID) -> HttpResponse:
         question = asked[-1].data if asked else None
     track = tracker_card_context(user, user_job.job)
     interview = bool(track["application"]) and track["application"].status == "interview"
+    has_report = bool(run and hasattr(run, "fit_report"))
     context = {
         "user_job": user_job,
         "job": user_job.job,
@@ -150,7 +151,8 @@ def detail(request: HttpRequest, job_id: UUID) -> HttpResponse:
         "events": events,
         "last_seq": events[-1].seq if events else 0,
         "question": question,
-        "has_report": bool(run and hasattr(run, "fit_report")),
+        "has_report": has_report,
+        "fit": fit_context(user, run) if run and has_report else None,
         "profile_ready": EvidenceItem.objects.filter(user=user, archived_at__isnull=True).exists(),
         "ai_url": settings.AI_BASE_URL,
         "access": trials.access(user, timezone.now()),
@@ -242,6 +244,13 @@ def fit(request: HttpRequest, job_id: UUID) -> HttpResponse:
     )
     if run is None:
         return render(request, "jobs/_fit.html", {"report": None})
+    return render(request, "jobs/_fit.html", fit_context(user, run))
+
+
+def fit_context(user: User, run: Run) -> dict[str, Any]:
+    """The fit report of a run that has one, each requirement with its cited evidence:
+    for the partial, and drawn with the job page itself (no second request, and nothing
+    below it jumps when it arrives)."""
     report = run.fit_report
     cited = _uuids([i for r in report.requirements for i in r.get("evidence_ids", [])])
     evidence = {str(e.id): e for e in EvidenceItem.objects.filter(user=user, id__in=cited)}
@@ -253,7 +262,7 @@ def fit(request: HttpRequest, job_id: UUID) -> HttpResponse:
         }
         for r in report.requirements
     ]
-    context = {
+    return {
         "report": report,
         "recommendation": RECOMMENDATIONS.get(report.recommendation, ""),
         "must": [r for r in rows if r.get("kind") == "must"],
@@ -261,4 +270,3 @@ def fit(request: HttpRequest, job_id: UUID) -> HttpResponse:
         "knockouts": report.knockouts,
         "contact": owner_contact(user),
     }
-    return render(request, "jobs/_fit.html", context)

@@ -158,7 +158,8 @@
           message = (await response.json()).error || message;
         } catch {}
       }
-      throw new RunError(message);
+      // With a status, the caller shows this instead of falling back to polling.
+      throw new RunError(message, response.status);
     }
     const body = await response.json();
     state.token = body.token;
@@ -731,4 +732,12 @@
     startPolling();
   }
   renderSteps();
+
+  // "Check my fit" is on screen: wake the AI service while the reader reads, so the
+  // click doesn't also wait for it to start (a cold start is a second or two).
+  if (startButton && !startButton.hidden && root.dataset.aiUrl) {
+    const wake = () => fetch(root.dataset.aiUrl + "/health?warm=1").catch(() => {});
+    if ("requestIdleCallback" in window) window.requestIdleCallback(wake, { timeout: 3000 });
+    else window.setTimeout(wake, 1500);
+  }
 })();

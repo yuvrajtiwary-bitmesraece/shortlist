@@ -9,7 +9,9 @@ no segment started for 10 minutes. A reserved free run goes back, as there.
 
 The nightly clean-up also closes runs left waiting for an answer: after a day if they
 hold a free run (the AI service's rule), and after 30 days otherwise, so their
-checkpoints can go.
+checkpoints can go. A run waiting at the deal-breaker question already has its fit
+report, which is what a free run pays for, so that free run is used, not given back
+(security audit, 2026-12-09: refunds after the fit check meant fit checks without end).
 """
 
 from collections import Counter
@@ -19,16 +21,17 @@ from uuid import UUID
 from django.db import transaction
 from django.db.models import F, Q, QuerySet
 
+from shortlist.common import request_cache
 from shortlist.profiles.models import Profile
 
-from .models import Run
+from .models import FitReport, Run
 
 STALE_RUN_S = 600  # ai/shortlist_ai/runs/runner.py STALE_RUN_S
 UNANSWERED_S = 86_400  # ...UNANSWERED_S: a free run waits a day for an answer
 ABANDONED = timedelta(days=30)  # any other run waiting for an answer
 
 STALE = "This run stopped unexpectedly. Please start it again."  # runner.py STALE
-UNANSWERED = "This run waited a day for your answer, so it stopped. Your free run is back."
+UNANSWERED = "This run waited a day for your answer, so it stopped. Its fit report stays."
 LEFT = "This run waited 30 days for your answer, so it stopped. Start it again any time."
 
 
@@ -41,11 +44,27 @@ def is_stale(run: Run, now: datetime) -> bool:
     return run.status in Run.ACTIVE and started < now - timedelta(seconds=STALE_RUN_S)
 
 
-def _close(runs: QuerySet[Run], status: str, code: str, message: str, now: datetime) -> int:
+def _close(
+    runs: QuerySet[Run],
+    status: str,
+    code: str,
+    message: str,
+    now: datetime,
+    *,
+    waited: bool = False,
+) -> int:
+    """Close `runs`. A free run they hold goes back, except, with `waited` (runs
+    left waiting for the user), when the run already has its fit report."""
     with transaction.atomic():
         closing = list(runs.select_for_update(of=("self",)).only("id", "user_id", "trial_reserved"))
         if not closing:
             return 0
+        held = [run.id for run in closing if run.trial_reserved]
+        reported = (
+            set(FitReport.objects.filter(run_id__in=held).values_list("run_id", flat=True))
+            if waited and held
+            else set()
+        )
         Run.objects.filter(id__in=[run.id for run in closing]).update(
             status=status,
             error_code=code,
@@ -53,11 +72,14 @@ def _close(runs: QuerySet[Run], status: str, code: str, message: str, now: datet
             finished_at=now,
             trial_reserved=False,
         )
-        refunds = Counter(run.user_id for run in closing if run.trial_reserved)
+        refunds = Counter(
+            run.user_id for run in closing if run.trial_reserved and run.id not in reported
+        )
         for user_id, count in refunds.items():
             Profile.objects.filter(user_id=user_id).update(
                 trial_runs_left=F("trial_runs_left") + count
             )
+            request_cache.forget(("profile", user_id))
     return len(closing)
 
 
@@ -77,5 +99,5 @@ def expire_unanswered(now: datetime) -> int:
     a_day = now - timedelta(seconds=UNANSWERED_S)
     day = waiting.filter(_started_before(a_day), trial_reserved=True)
     month = waiting.filter(_started_before(now - ABANDONED), trial_reserved=False)
-    closed = _close(day, Run.Status.CANCELLED, "unanswered", UNANSWERED, now)
+    closed = _close(day, Run.Status.CANCELLED, "unanswered", UNANSWERED, now, waited=True)
     return closed + _close(month, Run.Status.CANCELLED, "unanswered", LEFT, now)

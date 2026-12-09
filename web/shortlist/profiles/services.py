@@ -18,7 +18,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from shortlist.accounts.models import User
-from shortlist.common import ratelimit
+from shortlist.common import ratelimit, request_cache
 from shortlist.keys import own
 from shortlist.keys.models import ApiCredential
 from shortlist.runs import ai_client
@@ -68,8 +68,14 @@ def archive_fields(now: datetime) -> dict[str, Any]:
 
 
 def get_profile(user: User) -> Profile:
-    profile, _ = Profile.objects.get_or_create(user=user)
-    return profile
+    """The user's profile, made if missing. Read once per request (common/request_cache):
+    the job page's cards share one row instead of each asking."""
+
+    def read() -> Profile:
+        profile, _ = Profile.objects.get_or_create(user=user)
+        return profile
+
+    return request_cache.get_or_make(("profile", user.pk), read)
 
 
 def contact_for(profile: Profile, upload: ResumeUpload | None) -> ContactDetails:
@@ -314,6 +320,7 @@ def save_confirmed(
         profile.field = top.get("field") or ""
     profile.onboarding_state = Profile.Onboarding.DONE
     profile.save()
+    request_cache.forget(("profile", user.pk))  # a different instance than get_profile's
 
     contact = contact_for(profile, upload)
 

@@ -22,8 +22,31 @@
     if (box) box.hidden = true;
   }
 
+  // A part of the page that loads by itself (on load, or when its fold opens) and
+  // failed: say so in its place, with a way to try again, so its spinner doesn't spin on.
+  function loadsItself(element) {
+    const trigger = element?.getAttribute?.("hx-trigger") || "";
+    const asks = element.hasAttribute("hx-get") || element.hasAttribute("hx-post");
+    return asks && /\b(load|toggle)\b/.test(trigger);
+  }
+
+  function showRetry(element) {
+    const line = document.createElement("span"); // the part may itself be a <p>
+    line.className = "load-failed";
+    line.append("Couldn't load this part. ");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "link";
+    button.dataset.action = "reload-part";
+    button.textContent = "Try again";
+    line.append(button);
+    element.replaceChildren(line);
+  }
+
   function show(event, text) {
-    if (polling(event.detail?.elt)) return;
+    const element = event.detail?.elt;
+    if (polling(element)) return;
+    if (element && loadsItself(element)) showRetry(element);
     const box = document.getElementById("request-error");
     const line = box?.querySelector("[data-request-error-text]");
     if (!box || !line) return;
@@ -38,6 +61,73 @@
   document.addEventListener("htmx:timeout", (event) => show(event, OFFLINE));
   document.addEventListener("click", (event) => {
     if (event.target.closest('[data-action="dismiss-request-error"]')) hide();
+    const retry = event.target.closest('[data-action="reload-part"]');
+    const part = retry?.closest("[hx-get], [hx-post]");
+    if (part && window.htmx) {
+      hide();
+      retry.disabled = true;
+      const post = part.hasAttribute("hx-post");
+      const url = part.getAttribute(post ? "hx-post" : "hx-get");
+      window.htmx.ajax(post ? "POST" : "GET", url, { source: part });
+    }
+  });
+
+  // HTMX buttons and forms wait while their request runs, so a second click can't send
+  // it twice (a page of the people card, Undo, Revoke, EarlyBird's buttons …). Values
+  // are already collected by then; elements with their own hx-disabled-elt are left be.
+  const BUSY = "data-htmx-busy";
+  document.addEventListener("htmx:beforeRequest", (event) => {
+    const element = event.detail?.elt;
+    if (!element?.matches || polling(element) || element.hasAttribute("hx-disabled-elt")) return;
+    const buttons = element.matches("form")
+      ? element.querySelectorAll("button:not([disabled])")
+      : element.matches("button:not([disabled])")
+        ? [element]
+        : [];
+    for (const button of buttons) {
+      button.disabled = true;
+      button.setAttribute(BUSY, "");
+    }
+  });
+  document.addEventListener("htmx:afterRequest", (event) => {
+    const element = event.detail?.elt;
+    if (!element?.matches) return;
+    const buttons = element.matches(`[${BUSY}]`) ? [element] : element.querySelectorAll(`[${BUSY}]`);
+    for (const button of buttons) {
+      button.disabled = false;
+      button.removeAttribute(BUSY);
+    }
+  });
+
+  // Plain (non-HTMX) forms: once sent, their buttons wait, so a second click can't send
+  // it again while the next page loads. After the event, so the clicked button's name
+  // and value still go with the form. Back again after 10 s (a download keeps the page),
+  // and when the browser brings the page back from its back/forward cache.
+  const LOCKED = "data-submit-locked";
+  function unlock() {
+    for (const button of document.querySelectorAll(`[${LOCKED}]`)) {
+      button.disabled = false;
+      button.removeAttribute(LOCKED);
+      button.removeAttribute("aria-busy");
+    }
+  }
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || event.defaultPrevented) return;
+    if (form.method !== "post" || form.hasAttribute("hx-post")) return;
+    const submitter = event.submitter;
+    window.setTimeout(() => {
+      for (const button of form.querySelectorAll('button, input[type="submit"]')) {
+        if (button.disabled) continue;
+        button.disabled = true;
+        button.setAttribute(LOCKED, "");
+      }
+      submitter?.setAttribute("aria-busy", "true");
+      window.setTimeout(unlock, 10000);
+    });
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) unlock();
   });
 
   // The resume drop zone (onboarding): a dropped file goes into the zone's file input,
