@@ -692,11 +692,38 @@
     }
   });
 
-  // Polling responses say when the run stops (HX-Trigger: run-stopped).
+  // Polling responses say when the run stops (HX-Trigger: run-stopped). A run the
+  // server closed because it stopped moving comes with its message.
   document.body.addEventListener("run-stopped", (event) => {
     syncSeq();
-    stopped((event.detail && event.detail.status) || "completed");
+    const detail = event.detail || {};
+    stopped(detail.status || "completed");
+    if (detail.message) showError(detail.message);
   });
+
+  // The polling fallback costs a server call each time (delta 2026-12-09): none while
+  // the tab is hidden (the next tick after it's back catches up), and it gives up after
+  // a few failures in a row instead of retrying forever.
+  const MAX_POLL_FAILURES = 5;
+  let pollFailures = 0;
+  const isPoller = (event) => event.detail?.elt?.id === "poller";
+  document.body.addEventListener("htmx:beforeRequest", (event) => {
+    if (isPoller(event) && document.hidden) event.preventDefault();
+  });
+  document.body.addEventListener("htmx:afterRequest", (event) => {
+    if (isPoller(event) && event.detail.successful) pollFailures = 0;
+  });
+  const pollFailed = (event) => {
+    if (!isPoller(event)) return;
+    pollFailures += 1;
+    if (pollFailures < MAX_POLL_FAILURES) return;
+    pollFailures = 0;
+    stopPolling();
+    state.busy = false;
+    showError("We lost touch with this run. Reload the page to see where it got to.");
+  };
+  document.body.addEventListener("htmx:responseError", pollFailed);
+  document.body.addEventListener("htmx:sendError", pollFailed);
 
   // A run still going (another tab, or a reload): follow it.
   if (["queued", "running"].includes(root.dataset.runStatus)) {

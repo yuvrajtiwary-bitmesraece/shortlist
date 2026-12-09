@@ -25,6 +25,8 @@ from shortlist.jobs import fetch, services
 from shortlist.jobs.models import Job, UserJob
 from shortlist.keys import services as keys
 from shortlist.profiles.models import EvidenceItem
+from shortlist.profiles.services import get_profile
+from shortlist.runs import stale
 from shortlist.runs.models import FitReport, Run, RunEvent
 
 pytestmark = pytest.mark.django_db
@@ -453,6 +455,46 @@ def test_polling_a_finished_run_says_it_stopped(signed_in: Client, user: User) -
     run = make_run(user, add(user).job, Run.Status.COMPLETED)
     response = signed_in.get(reverse("run_events", args=[run.id]), {"after": "0"})
     assert json.loads(response["HX-Trigger"]) == {"run-stopped": {"status": "completed"}}
+
+
+@pytest.mark.parametrize(("age_s", "every"), [(30, "1500ms"), (200, "3s"), (400, "6s")])
+def test_polling_slows_down_as_a_run_ages(
+    signed_in: Client, user: User, age_s: int, every: str
+) -> None:
+    run = make_run(user, add(user).job, Run.Status.RUNNING)
+    Run.objects.filter(pk=run.pk).update(started_at=timezone.now() - timedelta(seconds=age_s))
+    body = signed_in.get(reverse("run_events", args=[run.id])).content.decode()
+    assert f'hx-trigger="every {every}"' in body
+
+
+def test_a_run_that_stopped_moving_is_closed_and_its_free_run_returned(
+    signed_in: Client, user: User
+) -> None:
+    """A function Vercel stopped leaves its run "running"; polling used to ask forever."""
+    run = Run.objects.create(
+        user=user,
+        job=add(user).job,
+        billing=Run.Billing.TRIAL,
+        status=Run.Status.RUNNING,
+        thread_id="t",
+        trial_reserved=True,
+    )
+    Run.objects.filter(pk=run.pk).update(started_at=timezone.now() - timedelta(minutes=11))
+    left = get_profile(user).trial_runs_left
+
+    response = signed_in.get(reverse("run_events", args=[run.id]))
+
+    assert json.loads(response["HX-Trigger"]) == {
+        "run-stopped": {"status": "failed", "message": stale.STALE}
+    }
+    assert "hx-get" not in response.content.decode()  # the poller is disarmed
+    run.refresh_from_db()
+    assert (run.status, run.error_code, run.trial_reserved) == ("failed", "stale", False)
+    assert run.finished_at is not None
+    assert get_profile(user).trial_runs_left == left + 1
+    # A second look changes nothing more.
+    signed_in.get(reverse("run_events", args=[run.id]))
+    assert get_profile(user).trial_runs_left == left + 1
 
 
 # Isolation and the database --------------------------------------------------------

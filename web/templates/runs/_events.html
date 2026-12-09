@@ -2,7 +2,7 @@
 {% if events %}<ol hx-swap-oob="beforeend:#timeline">{% for event in events %}{% include "runs/_event.html" %}{% endfor %}</ol>{% endif %}
 <div id="question" class="mt-4" hx-swap-oob="outerHTML">{% if question %}{% include "runs/_question.html" %}{% endif %}</div>
 {% if polling %}
-  <div id="poller" hx-swap-oob="outerHTML" hx-get="{% url 'run_events' run.id %}?after={{ last_seq }}" hx-trigger="every 1500ms" hx-swap="none"></div>
+  <div id="poller" hx-swap-oob="outerHTML" hx-get="{% url 'run_events' run.id %}?after={{ last_seq }}" hx-trigger="every {{ poll_every }}" hx-swap="none"></div>
 {% else %}
   <div id="poller" hx-swap-oob="outerHTML"></div>
 {% endif %}
