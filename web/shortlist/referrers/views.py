@@ -198,6 +198,7 @@ def card_context(
         "can_find_more": len(shown) < services.SHOWN,
         "left_cards": [c for c in cards if c.person.status == ReferrerCandidate.Status.LEFT],
         "needs_notes": auto_notes and bool(notes.todo(people, found, current, contacts, sent_to)),
+        "network_links": links.network_links(company=company),
         "free_links": links.free_links(
             company=company,
             role=services.job_role(job),

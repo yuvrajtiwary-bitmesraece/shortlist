@@ -956,6 +956,10 @@
   .person {
     @apply rounded-xl border border-white/[0.07] bg-white/[0.02] p-4;
   }
+  /* "Start with people you know": the people card's first stop, before any search. */
+  .network-box {
+    @apply rounded-xl border border-violet-400/20 bg-violet-500/[0.05] p-4;
+  }
   /* A work email (referrers and Email HR cards), a follow-up. */
   .email-box {
     @apply mt-3 rounded-xl border border-white/[0.07] bg-ink-950/50 p-3;
