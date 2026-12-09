@@ -352,11 +352,11 @@ async def test_the_same_post_pasted_by_two_people_is_parsed_once(
     alices = await _insert_job(db, world["alice"], sha)
     bobs = await _insert_job(db, world["bob"], sha)
     llm = FakeLLM({"parse_job": [PARSED]})
-    app = make_app(llm)
     body = {"job_id": str(alices), "user_id": str(world["alice"])}
-    assert (await post(app, "/v1/jobs/parse", body, service_headers())).json()["cached"] is False
+    first = await post(make_app(llm), "/v1/jobs/parse", body, service_headers())
+    assert first.json()["cached"] is False
     body = {"job_id": str(bobs), "user_id": str(world["bob"])}
-    second = await post(app, "/v1/jobs/parse", body, service_headers())
+    second = await post(make_app(llm), "/v1/jobs/parse", body, service_headers())
     assert second.status_code == 200, second.text
     data = second.json()
     assert data["cached"] is True and data["parsed"]["title"] == "Backend Engineer"
@@ -398,7 +398,8 @@ async def test_a_run_streams_progress_and_stores_the_fit_report(
     row = await run_row(db, run_id)
     assert row["status"] == "failed" and row["finished_at"] is not None
     assert row["billing"] == "trial" and row["llm_calls"] == 2
-    assert row["trial_reserved"] is False and await trials_left(db, world["alice"]) == 2
+    # The fit report came out before the failure on her own data: the trial is used.
+    assert row["trial_reserved"] is False and await trials_left(db, world["alice"]) == 1
     assert await app_requests(db) >= used_before + 2  # counted on Shortlist's key
     (report,) = await _execute(db, "SELECT * FROM fit_reports WHERE run_id = %s", uuid.UUID(run_id))
     assert report["score"] == 60 and report["recommendation"] == "apply"
@@ -515,8 +516,9 @@ async def test_one_active_run_per_user_and_stale_runs_expire(
     waited = await run_row(db, str(unanswered))
     assert waited["status"] == "cancelled" and waited["error_code"] == "unanswered"
     assert not expired["trial_reserved"] and not waited["trial_reserved"]
-    # 1 + 2 refunds, then the new run reserved one and its failure refunded it.
-    assert await trials_left(db, alice) == 3
+    # 1 + 2 refunds, then the new run used one: its fit report came out before it
+    # failed on Alice's missing resume lines (security audit, 2026-12-09).
+    assert await trials_left(db, alice) == 2
 
 
 async def test_an_unanswered_deal_breaker_after_the_fit_report_uses_the_trial(
