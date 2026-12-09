@@ -163,13 +163,19 @@ def test_the_gemini_key_screen_has_the_four_steps(signed_in: Client) -> None:
         "Your Gemini key",
         "Open Google AI Studio ↗",
         "https://aistudio.google.com/apikey",
-        "gemini-1-sign-in.webp",
-        "gemini-2-api-keys.webp",
+        "Sign in to Google AI Studio",
+        '<span class="ui-label">Default Gemini Project</span>',
+        '<span class="ui-label">Free tier</span>',
+        "Paste it here",
+        "We test it",
+        "If something goes wrong",
         "AI Studio says the free tier isn&#x27;t available for my project.",
-        "3. Paste it here",
-        "4. We test it",
+        'href="https://aistudio.google.com/docs/troubleshooting#free-tier-unavailable"',
+        'href="https://aistudio.google.com/docs/verification#verify-project"',
     ):
         assert text in page, text
+    # Both links go to the same page, so there's one button, not two.
+    assert "Signed up already?" not in page and "<img" not in page
     settings_page = signed_in.get("/settings").content.decode()
     assert "Gemini" in settings_page and "/keys/gemini" in settings_page
 
@@ -195,4 +201,5 @@ def test_a_key_google_refuses_is_not_saved(signed_in: Client, user: User) -> Non
     page = signed_in.post("/keys/gemini", {"key": KEY}).content.decode()
     assert "Google didn&#x27;t accept this key." in page
     assert gemini.REFUSED.startswith("Google didn't accept this key.")
+    assert 'id="fix-key-refused" open>' in page  # how to restrict an old key, unfolded
     assert not ApiCredential.objects.filter(user=user).exists()

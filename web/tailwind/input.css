@@ -551,8 +551,53 @@
   .fold-row[open] > summary::after {
     transform: rotate(225deg);
   }
-  .fold-row > ul {
+  .fold-row > ul,
+  .fold-row > .fold-body {
     @apply animate-fade px-2 pb-3;
+  }
+  /* The key guide (keys/key_page.html): four numbered steps joined by a quiet rail. */
+  .guide-step {
+    @apply relative grid grid-cols-[2rem_1fr] gap-x-4 pb-8 last:pb-0;
+  }
+  .guide-step::before {
+    content: "";
+    @apply absolute top-10 bottom-2 left-[calc(1rem-0.5px)] w-px bg-gradient-to-b from-violet-300/35 to-white/[0.06];
+  }
+  .guide-step:last-child::before {
+    display: none;
+  }
+  .guide-num {
+    @apply grid size-8 place-items-center rounded-full bg-violet-400/10 font-mono text-sm font-semibold text-violet-200 ring-1 ring-violet-300/25 ring-inset;
+  }
+  .guide-title {
+    @apply pt-1 font-medium text-white;
+  }
+  .guide-text {
+    @apply mt-1.5 text-sm leading-relaxed text-ink-300;
+  }
+  .guide-lines {
+    @apply mt-2 space-y-2 text-sm leading-relaxed text-ink-300;
+  }
+  .guide-lines > li {
+    @apply relative pl-4;
+  }
+  .guide-lines > li::before {
+    content: "";
+    @apply absolute top-[0.6em] left-0 size-1.5 rounded-full bg-violet-300/50;
+  }
+  /* A button or menu item on someone else's page, named in a step: a small key-cap. */
+  .ui-label {
+    @apply rounded-md border border-white/10 bg-white/[0.06] px-1.5 py-px text-[0.92em] font-medium whitespace-nowrap text-ink-100;
+  }
+  /* "Good to know": a title, then its line; side by side from sm up. */
+  .note-row {
+    @apply grid gap-1 border-t border-white/[0.06] py-3 first:border-t-0 first:pt-0 last:pb-0 sm:grid-cols-[9rem_1fr] sm:gap-4;
+  }
+  .note-row > dt {
+    @apply text-sm font-medium text-white;
+  }
+  .note-row > dd {
+    @apply text-sm leading-relaxed text-ink-400;
   }
   /* The resume drop zone (onboarding). The file input inside is sr-only, so it stays
      focusable; the zone shows its focus, a file held over it, and a chosen file. */

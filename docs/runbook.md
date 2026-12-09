@@ -640,9 +640,9 @@ select has_table_privilege('anon', 'public.llm_usage_daily', 'select') as usage;
 
 It must be `false`.
 
-### D. Real screenshots for the key screen
+### D. The key screens' steps (text, no screenshots)
 
-Done on 2026-12-09: both key screens show real screenshots (`web/static/img/keys/*.webp`). The sign-in pages were taken in a fresh browser profile; on the API Keys pages the name, email, avatar, other projects, project IDs and every character of the keys were replaced on the page before the capture. If AI Studio or Exa change their pages, take new ones the same way and keep the file names, or update `web/shortlist/keys/guides.py` (each shot lists its width and height, and a test checks them).
+Since 2026-12-09 the key screens are text only: the screenshots read as clutter, so they were removed (`web/static/img/keys/` is gone). Each step names the buttons on the provider's page in [brackets], which show as small key-caps. If AI Studio or Exa rename a button or move a page, update the words in `web/shortlist/keys/guides.py`. Each answer under **If something goes wrong** links to the provider's own docs page (Google AI Studio docs or Exa docs). Open those links once in a while: when a link stops pointing at the right section, change it in the same file.
 
 ### E. Send me
 

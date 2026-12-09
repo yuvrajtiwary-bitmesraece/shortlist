@@ -1,17 +1,16 @@
 """Keys (spec 3.12) without a database: the paste box's light checks, the key never
 shown back, and the guides' content."""
 
-from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
-from PIL import Image  # Pillow comes with fpdf2
 
 from shortlist.common import crypto
 from shortlist.keys import guides, services
 from shortlist.keys.models import ApiCredential
+from shortlist.keys.templatetags.key_guides import ui_labels
 from shortlist.keys.views import KeyForm
 
-STATIC = Path(__file__).resolve().parents[2] / "static"
 KEY = "exa-test-key-not-real-1234abcd"
 
 
@@ -60,17 +59,36 @@ def test_only_gemini_and_exa_keys_are_offered() -> None:
     assert set(ApiCredential.Provider.values) == {"gemini", "exa"}
 
 
+# Each provider's fixes link to its own docs, nowhere else.
+DOC_HOSTS = {"gemini": {"aistudio.google.com"}, "exa": {"exa.ai"}}
+
+
 @pytest.mark.parametrize("provider", ["gemini", "exa"])
 def test_each_guide_has_the_specs_four_steps_and_notes(provider: str) -> None:
     guide = guides.GUIDES[provider]
     assert guide.site_url.startswith("https://") and guide.key_page_url.startswith("https://")
-    for shot in guide.shots:
-        image = STATIC / shot.path
-        assert image.is_file(), shot.path
-        assert shot.alt and shot.caption
-        with Image.open(image) as picture:  # the page reserves this space while it loads
-            assert picture.size == (shot.width, shot.height), shot.path
-    notes = " ".join(guide.notes)
+    for step in (guide.sign_in, guide.find_key):
+        assert step.title and step.lines
+        for line in step.lines:
+            assert line.count("[") == line.count("]"), line
+    notes = " ".join(f"{title} {text}" for title, text in guide.notes)
     for point in ("Free", "card", "What goes where", "delete the key"):
         assert point in notes
-    assert len(guide.faq) >= 2
+    assert len(guide.fixes) >= 3
+    assert len({fix.anchor for fix in guide.fixes}) == len(guide.fixes)
+    for fix in guide.fixes:
+        assert fix.problem and fix.answer and fix.docs, fix.anchor
+        for _label, url in fix.docs:
+            parts = urlsplit(url)
+            assert parts.scheme == "https" and parts.hostname in DOC_HOSTS[provider], url
+    assert guide.more_help
+
+
+def test_a_label_on_the_providers_page_shows_as_a_key_cap() -> None:
+    html = ui_labels("Click [Create API key], not <b>this</b> & [x]")
+    assert html == (
+        'Click <span class="ui-label">Create API key</span>, not &lt;b&gt;this&lt;/b&gt; '
+        '&amp; <span class="ui-label">x</span>'
+    )
+    assert ui_labels("[<script>]") == '<span class="ui-label">&lt;script&gt;</span>'
+    assert ui_labels("no labels [here") == "no labels [here"

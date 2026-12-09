@@ -71,19 +71,26 @@ def test_the_exa_screen_has_the_four_steps(signed_in: Client) -> None:
     page = signed_in.get("/keys/exa").content.decode()
     for text in (
         "Open Exa ↗",
+        "Signed up already? Open API Keys ↗",
         "https://dashboard.exa.ai/api-keys",
-        "2. Find your key",
-        "exa-1-sign-in.webp",
-        "exa-2-api-keys.webp",
-        'width="1495" height="645"',
-        "3. Paste it here",
+        "Sign in to Exa",
+        'Click <span class="ui-label">Continue with Google</span>',
+        "Copy your key",
+        '<span class="ui-label">Create Key</span>',
+        "Paste it here",
         'type="password"',
-        "4. We test it",
+        "We test it",
         "It runs one small search, about $0.004 of your free Exa credit.",
         "Don&#x27;t add a payment method on Exa.",
-        "Stuck?",
+        "If something goes wrong",
+        'href="https://exa.ai/docs/admin/billing#starter-plan-credits"',
+        "mailto:support@exa.ai",
     ):
         assert text in page, text
+    # Text, not pictures (delta 2026-12-09), and no promise of a video.
+    assert "<img" not in page and "<figure" not in page
+    assert "video" not in page.lower()
+    assert " open>" not in page  # every answer starts folded
 
 
 def test_a_working_key_is_tested_encrypted_and_saved(signed_in: Client, user: User) -> None:
@@ -106,17 +113,22 @@ def test_a_working_key_is_tested_encrypted_and_saved(signed_in: Client, user: Us
 
 
 @pytest.mark.parametrize(
-    ("status", "says"),
-    [(401, "Exa didn&#x27;t accept this key."), (402, "its credit is used up for this month")],
+    ("status", "says", "fix"),
+    [
+        (401, "Exa didn&#x27;t accept this key.", "key-refused"),
+        (402, "its credit is used up for this month", "credit"),
+        (503, "Exa didn&#x27;t answer.", "busy"),
+    ],
 )
 def test_a_key_exa_refuses_is_not_saved(
-    signed_in: Client, user: User, status: int, says: str
+    signed_in: Client, user: User, status: int, says: str, fix: str
 ) -> None:
     with respx.mock:
         respx.post(EXA_SEARCH).respond(status, json={"error": "no"})
         response = signed_in.post("/keys/exa", {"key": KEY})
     page = response.content.decode()
     assert response.status_code == 200 and says in page and KEY not in page
+    assert f'id="fix-{fix}" open>' in page  # the answer for it opens by itself
     assert not ApiCredential.objects.filter(user=user).exists()
     assert not SecurityEvent.objects.filter(user=user).exists()
 

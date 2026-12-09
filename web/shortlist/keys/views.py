@@ -65,6 +65,7 @@ def key_page(request: HttpRequest, provider: str) -> HttpResponse:
     page = reverse("key_page", args=[provider])
     next_url = _next(request)
     form = KeyForm()
+    open_fix = ""
     if request.method == "POST" and request.POST.get("action") == "delete":
         if services.remove(user, provider):
             messages.success(
@@ -87,11 +88,13 @@ def key_page(request: HttpRequest, provider: str) -> HttpResponse:
                     messages.success(request, f"✓ Connected to {guide.name}.")
                     return redirect(next_url or page)
                 form.add_error("key", result.message)
+                open_fix = result.fix
     credential = services.get(user, provider)
     context: dict[str, Any] = {
         "guide": guide,
         "credential": credential,
         "form": form,
         "next": next_url,
+        "open_fix": open_fix,
     }
     return render(request, "keys/key_page.html", context)
