@@ -1,4 +1,4 @@
-"""Greenhouse, Lever, Ashby and ADP job links → their public JSON (spec 3.5).
+"""Greenhouse, Lever, Ashby, ADP and Workday job links → their public JSON (spec 3.5).
 
 The same endpoints EarlyBird reads (checked with real requests, 2026-12-06):
 - Greenhouse: GET boards-api.greenhouse.io/v1/boards/{board}/jobs/{id}; 404
@@ -16,6 +16,14 @@ The same endpoints EarlyBird reads (checked with real requests, 2026-12-06):
   answered 500 for the same job. ADP's terms (adp.com/legal, section 3) limit access to
   what a person could do by hand and forbid harvesting personal information; one read per
   link a user saves is within that (delta 2026-12-08).
+
+- Workday career sites ({tenant}.wd{N}.myworkdayjobs.com/{site}/job/{location}/{posting},
+  optionally after a locale like /en-US, or /{site}/details/{posting}) are drawn by
+  JavaScript too. The page reads GET /wday/cxs/{tenant}/{site}/job/{posting path} without
+  signing in; the posting's name alone works as the path, and an unknown one is a 404
+  (checked 2026-12-09). The company is the hiring entity's legal name (e.g. "… Pvt. Ltd.
+  (India)"), so it goes in the header for the parser, not into `company`. robots.txt
+  disallows only /refreshFacet/; one read per saved link, as with ADP (delta 2026-12-09).
 
 Greenhouse's EU boards have no public API host (boards-api.eu.greenhouse.io doesn't
 resolve), so those links are read as ordinary pages.
@@ -41,14 +49,34 @@ _LANG = re.compile(r"^[a-z]{2}_[A-Z]{2}$")
 ADP_HOST = "workforcenow.adp.com"
 ADP_PAGE = "/mdf/recruitment/recruitment.html"
 ADP_API = "/mascsr/default/careercenter/public/events/staffing/v1/job-requisitions"
+_WORKDAY_HOST = re.compile(r"^([a-z0-9][a-z0-9-]{0,62})\.(wd\d{1,3})\.myworkdayjobs\.com$")
+_WORKDAY_LOCALE = re.compile(r"^[a-z]{2}-[A-Z]{2}$")
+_WORKDAY_PART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._~%()-]{0,199}$")
 
 
 @dataclass(frozen=True)
 class AtsRef:
-    provider: Literal["greenhouse", "lever", "ashby", "adp"]
-    board: str  # ADP: the client's cid
-    job_id: str
-    region: str = ""  # "eu" for Lever's EU sites; ADP: the posting's language, e.g. en_US
+    provider: Literal["greenhouse", "lever", "ashby", "adp", "workday"]
+    board: str  # ADP: the client's cid; Workday: the tenant
+    job_id: str  # Workday: the posting's path after /job/, e.g. "India_Gurgaon/Title_R1-1"
+    region: str = ""  # "eu" for Lever's EU sites; ADP: the posting's language, e.g. en_US;
+    # Workday: the data centre in the host, e.g. wd1
+    site: str = ""  # Workday: the career site, e.g. External
+
+
+def _workday(tenant: str, region: str, path: list[str]) -> AtsRef | None:
+    """{site}/job/{…}/{posting}[/apply…] or {site}/details/{posting}, after an optional
+    locale."""
+    if path and _WORKDAY_LOCALE.match(path[0]):
+        path = path[1:]
+    if "apply" in path[3:]:
+        path = path[: path.index("apply", 3)]
+    if len(path) < 3 or path[1] not in ("job", "details"):
+        return None
+    if not all(_WORKDAY_PART.match(part) for part in path):
+        return None
+    posting = path[2:] if path[1] == "job" else path[-1:]
+    return AtsRef("workday", tenant, "/".join(posting), region, path[0])
 
 
 @dataclass(frozen=True)
@@ -85,6 +113,9 @@ def parse_ats_url(url: str) -> AtsRef | None:
         lang = query.get("lang", [""])[0]
         if _UUID.match(cid) and _NUMERIC.match(job):
             return AtsRef("adp", cid.lower(), job, lang if _LANG.match(lang) else "en_US")
+    workday = _WORKDAY_HOST.match(host)
+    if workday:
+        return _workday(workday.group(1), workday.group(2), path)
     return None
 
 
@@ -97,6 +128,9 @@ def api_url(ref: AtsRef) -> str:
     if ref.provider == "adp":
         query = urlencode({"cid": ref.board, "lang": ref.region or "en_US"})
         return f"https://{ADP_HOST}{ADP_API}/{ref.job_id}?{query}"
+    if ref.provider == "workday":
+        host = f"{ref.board}.{ref.region}.myworkdayjobs.com"
+        return f"https://{host}/wday/cxs/{ref.board}/{ref.site}/job/{ref.job_id}"
     return f"https://api.ashbyhq.com/posting-api/job-board/{ref.board}"
 
 
@@ -165,6 +199,30 @@ def from_adp(data: dict[str, Any], url: str) -> JobPost:
     return JobPost(title, "", location, url, _assemble(title, [location], body))
 
 
+def from_workday(data: dict[str, Any], url: str) -> JobPost:
+    info = data.get("jobPostingInfo") or {}
+    title = _text(info.get("title"))
+    if not title:
+        raise fetch.FetchError(GONE, 404)
+    places = [_text(info.get("location"))]
+    for place in info.get("additionalLocations") or []:
+        places.append(_text(place.get("descriptor") if isinstance(place, dict) else place))
+    location = "; ".join(p for p in places if p)
+    hiring = _text((data.get("hiringOrganization") or {}).get("name"))
+    req = _text(info.get("jobReqId"))
+    details = [
+        hiring,
+        location,
+        _text(info.get("timeType")),
+        _text(info.get("remoteType")),
+        f"Job ID: {req}" if req else "",
+        _text(info.get("jobPostingEndDateAsText")),
+    ]
+    body = html_to_text(_text(info.get("jobDescription")))
+    link = _text(info.get("externalUrl")) or url
+    return JobPost(title, "", location, link, _assemble(title, details, body))
+
+
 def read(ref: AtsRef, url: str) -> JobPost:
     try:
         got = fetch.fetch(api_url(ref), max_bytes=fetch.MAX_API_BYTES, accept="application/json")
@@ -184,4 +242,6 @@ def read(ref: AtsRef, url: str) -> JobPost:
         return from_lever(data, url)
     if ref.provider == "adp":
         return from_adp(data, url)
+    if ref.provider == "workday":
+        return from_workday(data, url)
     return from_ashby(data, ref.job_id, url)

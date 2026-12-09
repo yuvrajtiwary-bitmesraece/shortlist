@@ -26,7 +26,7 @@ class JobForm(forms.Form):
         max_length=2000,
         assume_scheme="https",
         widget=forms.URLInput(attrs={"class": INPUT, "placeholder": "https://"}),
-        help_text="Greenhouse, Lever, Ashby, ADP and most company career pages work. "
+        help_text="Greenhouse, Lever, Ashby, Workday, ADP and most company career pages work. "
         "For LinkedIn and Naukri, paste the text.",
     )
 
