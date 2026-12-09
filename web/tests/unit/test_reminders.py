@@ -248,7 +248,7 @@ def test_the_email() -> None:
     message = reminders.email_message(user, items, name="Asha")
     assert message.subject == "2 things are waiting on you"
     assert message.to == ["asha@example.com"]
-    assert message.from_email == "Shortlist <shortlist.app@gmail.com>"
+    assert message.from_email == "Shortlist Reminders <shortlist.app@gmail.com>"
     stop = message.extra_headers["List-Unsubscribe"]
     assert stop.startswith("<https://shortlist.example/reminders/stop/")
     assert message.extra_headers["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
