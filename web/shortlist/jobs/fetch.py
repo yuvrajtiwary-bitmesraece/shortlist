@@ -54,15 +54,21 @@ class Fetched:
     encoding: str | None
 
 
+# NAT64 (RFC 6052): 64:ff9b::a.b.c.d reaches IPv4 a.b.c.d through a NAT64 gateway.
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
 def is_public(address: str) -> bool:
     """Only globally routable unicast addresses. IPv6 forms that embed an IPv4 address
-    (mapped, 6to4, Teredo) are judged by the IPv4 address inside."""
+    (mapped, 6to4, Teredo, NAT64) are judged by the IPv4 address inside."""
     try:
         ip = ipaddress.ip_address(address.split("%", 1)[0])
     except ValueError:
         return False
     if isinstance(ip, ipaddress.IPv6Address):
         embedded = ip.ipv4_mapped or ip.sixtofour or (ip.teredo[1] if ip.teredo else None)
+        if embedded is None and ip in _NAT64:
+            embedded = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
         if embedded is not None:
             return is_public(str(embedded))
     return ip.is_global and not ip.is_multicast

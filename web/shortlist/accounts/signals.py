@@ -1,4 +1,7 @@
-"""Admin allowlist: staff status follows ADMIN_EMAILS on every sign-in."""
+"""Admin allowlist: staff status follows ADMIN_EMAILS on every sign-in, for an email
+the sign-in provider verified (Google says so in its `email_verified` claim, which allauth
+keeps on the EmailAddress row). Security audit, 2026-12-09: the allowlist trusted the
+address alone."""
 
 from typing import Any
 
@@ -14,10 +17,16 @@ def is_admin_email(email: str) -> bool:
     return email.strip().lower() in settings.ADMIN_EMAILS
 
 
+def email_verified(user: User) -> bool:
+    from allauth.account.models import EmailAddress
+
+    return EmailAddress.objects.filter(user=user, email__iexact=user.email, verified=True).exists()
+
+
 @receiver(user_logged_in)
 def sync_admin_flags(sender: Any, request: HttpRequest, user: User, **kwargs: Any) -> None:
     """Promote allowlisted emails to staff; demote anyone removed from the list."""
-    is_admin = is_admin_email(user.email)
+    is_admin = is_admin_email(user.email) and email_verified(user)
     if user.is_staff != is_admin or user.is_superuser != is_admin:
         user.is_staff = is_admin
         user.is_superuser = is_admin

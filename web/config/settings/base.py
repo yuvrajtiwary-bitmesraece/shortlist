@@ -65,6 +65,7 @@ MIDDLEWARE = [
     # Rows read once per request (shortlist/common/request_cache.py).
     "shortlist.common.request_cache.RequestCacheMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    "shortlist.ops.middleware.PermissionsPolicyMiddleware",
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",

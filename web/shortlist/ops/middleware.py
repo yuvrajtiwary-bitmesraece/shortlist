@@ -65,6 +65,25 @@ class ServerTimingMiddleware:
         return response
 
 
+# Browser features no page here uses, turned off for every page and anything framed
+# in it (security audit, 2026-12-09). Notifications and the clipboard aren't policy
+# features, so Web Push and "Copy" keep working.
+PERMISSIONS_POLICY = (
+    "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), "
+    "bluetooth=(), display-capture=(), browsing-topics=()"
+)
+
+
+class PermissionsPolicyMiddleware:
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponseBase]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponseBase:
+        response = self.get_response(request)
+        response.headers.setdefault("Permissions-Policy", PERMISSIONS_POLICY)
+        return response
+
+
 class HtmxLoginRedirectMiddleware:
     """A signed-out HTMX request gets a full-page trip to the sign-in page. Without this,
     login_required's 302 is followed by the browser and the whole sign-in page is drawn

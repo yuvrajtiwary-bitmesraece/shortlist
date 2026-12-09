@@ -24,6 +24,12 @@ class Limit:
 
 RESUME_UPLOADS = Limit("resume_upload", 10, timedelta(days=1))
 JOB_ADDS = Limit("job_add", 30, timedelta(minutes=1))  # "expensive endpoints": URL fetches
+# Pages fetched from links the user gives, per day: a cap on how much of the web one
+# account can make Shortlist's servers fetch (security audit, 2026-12-09).
+JOB_LINKS = Limit("job_link", 100, timedelta(days=1))
+# GitHub imports: unsigned GitHub calls share the server's 60 an hour, so one account
+# importing over and over would block everyone's imports.
+GITHUB_IMPORTS = Limit("github_import", 10, timedelta(days=1))
 JOB_PARSES = Limit("job_parse", 10, timedelta(days=1))  # parses on the app key (spec 3.5)
 APPLICATION_ANSWERS = Limit("answers", 10, timedelta(days=1))  # app key, ≤ 5 questions each
 KEY_VALIDATIONS = Limit("key_validation", 10, timedelta(hours=1))  # spec 7

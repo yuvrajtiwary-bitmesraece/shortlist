@@ -563,15 +563,17 @@ def test_a_second_look_within_7_days_costs_nothing(
     job = domain_job(user)
     for_hr(client, job)
     mail = CompanyMail.objects.get(domain=DOMAIN)
-    assert mail.company_key == "northwind" and mail.mx is True
+    assert mail.mx is True
     assert {s["email"] for s in mail.seen} == {s.email for s in SEEN}
-    # Someone else with a job at the same company: their own inbox, no new lookup.
+    # My job named the domain, so it isn't handed to anyone's job by company name.
+    assert mail.company_key == ""
+    # Someone else with a job at the same domain: their own inbox, no new lookup.
     client.force_login(other)
-    theirs = job_for(other)
+    theirs = domain_job(other)
     page = client.get(f"/jobs/{theirs.id}/emails").content.decode()
     assert "Find HR emails at Northwind Labs" in page  # nothing of mine shows
     for_hr(client, theirs)
-    assert len(lookup.calls) == 1  # found by company name, from the cache
+    assert len(lookup.calls) == 1  # the same domain, from the cache
     assert [c.email for c in services.hr(other, theirs)] == [f"careers@{DOMAIN}"]
     # After 7 days, a press looks again.
     CompanyMail.objects.update(checked_at=timezone.now() - timedelta(days=8))
@@ -596,6 +598,41 @@ def test_exa_finds_the_domain_and_its_cost_counts(
     spent = ReferrerSearch.objects.get(user=user, job=job)
     assert spent.provider == "exa" and spent.steps["kind"] == "emails"
     assert spent.cost_usd_micros == 24_000
+
+
+def test_a_users_post_never_decides_another_users_domain(
+    client: Client, user: User, other: User, lookup: FakeLookup
+) -> None:
+    """Security audit, 2026-12-09: a post naming "hr@acmecareers.com" for Acme pointed
+    every other Acme job whose post named no domain at the poster's domain."""
+    client.force_login(user)
+    for_hr(client, domain_job(user))  # my post says the domain
+    client.force_login(other)
+    theirs = job_for(other)  # theirs doesn't
+    page = for_hr(client, theirs)
+    assert escape(services.NO_DOMAIN.format(company="Northwind Labs")) in page
+    theirs.refresh_from_db()
+    assert theirs.company_domain == "" and len(lookup.calls) == 1
+
+
+def test_a_domain_exas_company_search_named_is_reused_by_company_name(
+    client: Client, user: User, other: User, lookup: FakeLookup, settings: Any
+) -> None:
+    settings.EXA_API_KEY = "exa-test-key-not-real"
+    client.force_login(user)
+    company = {"results": [{"url": f"https://www.{DOMAIN}/", "title": "Northwind Labs"}],
+               "costDollars": {"total": 0.007}}  # fmt: skip
+    with respx.mock:
+        respx.post(EXA).respond(json=company)
+        for_hr(client, job_for(user))
+    assert CompanyMail.objects.get(domain=DOMAIN).company_key == "northwind"
+    client.force_login(other)
+    theirs = job_for(other)
+    with respx.mock(assert_all_called=False) as mock:
+        exa_calls = mock.post(EXA).respond(json={})
+        for_hr(client, theirs)
+    assert not exa_calls.called and len(lookup.calls) == 1  # by name, from the cache
+    assert [c.email for c in services.hr(other, theirs)] == [f"careers@{DOMAIN}"]
 
 
 def test_over_the_exa_budget_exa_isnt_used(
@@ -878,6 +915,27 @@ def test_what_went_through_helps_the_next_person_asking(
         f"Emails that Shortlist users sent to firstname.lastname@{DOMAIN} went through (1 of 1)"
         in page
     )
+
+
+def test_one_user_counts_once_for_a_form_however_many_guesses_they_mark(
+    signed_in: Client, user: User, lookup: FakeLookup
+) -> None:
+    """Security audit, 2026-12-09: two bounces marked by one user ruled a company's
+    form out for everyone."""
+    job, meera, rohan = looked(signed_in, user, lookup)
+    guess_for(signed_in, job, meera)
+    guess_for(signed_in, job, rohan)
+    first = EmailContact.objects.get(user=user, job=job, candidate=meera)
+    second = EmailContact.objects.get(user=user, job=job, candidate=rohan)
+    assert first.form == second.form
+    tell(signed_in, job, first, "bounced")
+    tell(signed_in, job, second, "bounced")
+    row = MailForm.objects.get(domain=DOMAIN, form=first.form)
+    assert row.bounced == 1 and not services.ruled_out(row)
+    tell(signed_in, job, first, "")  # the other bounce still stands
+    assert MailForm.objects.get(domain=DOMAIN, form=first.form).bounced == 1
+    tell(signed_in, job, second, "")
+    assert MailForm.objects.get(domain=DOMAIN, form=first.form).bounced == 0
 
 
 def test_a_bounced_guess_offers_the_next_form(

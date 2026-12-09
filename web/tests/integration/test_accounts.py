@@ -3,6 +3,7 @@
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+from allauth.account.models import EmailAddress
 from django.test import Client
 
 from shortlist.accounts.models import User
@@ -19,10 +20,19 @@ def test_user_ids_are_uuid7_and_emails_lowercase() -> None:
 
 def test_allowlisted_email_becomes_staff_on_sign_in(client: Client) -> None:
     user = User.objects.create_user("admin@example.com")  # in ADMIN_EMAILS (test settings)
+    EmailAddress.objects.create(user=user, email=user.email, verified=True, primary=True)
     client.force_login(user)  # fires user_logged_in, like a Google sign-in does
     user.refresh_from_db()
     assert user.is_staff and user.is_superuser
     assert client.get("/admin/").status_code == 200
+
+
+def test_an_allowlisted_email_the_provider_didnt_verify_isnt_staff(client: Client) -> None:
+    user = User.objects.create_user("admin@example.com")
+    EmailAddress.objects.create(user=user, email=user.email, verified=False, primary=True)
+    client.force_login(user)
+    user.refresh_from_db()
+    assert not user.is_staff and not user.is_superuser
 
 
 def test_removed_email_loses_staff_on_next_sign_in(client: Client) -> None:

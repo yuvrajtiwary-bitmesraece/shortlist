@@ -25,7 +25,9 @@ def in_name(company: str) -> str:
 
 def looked_up(company: str) -> str:
     """The domain an earlier look-up found for this company, by any of its names. One
-    found by another name ("CodeRabbit" for "CodeRabbit AI") must be named like it."""
+    found by another name ("CodeRabbit" for "CodeRabbit AI") must be named like it.
+    Only rows Exa's company search named carry a company (emails/services._look), so
+    no user's post decides another user's domain."""
     key = "".join(company_key(company))
     others = ["".join(a) for a in company_aliases(company)]
     if not key and not others:
