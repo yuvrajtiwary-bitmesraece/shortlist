@@ -299,6 +299,11 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]
+# `{% static %}` URLs carry the commit, so vercel.json can let browsers keep them a year.
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "shortlist.common.static.VersionedStaticFilesStorage"},
+}
 
 # --- Logging: JSON lines with the request id (shortlist/ops/observability.py) ---
 LOGGING = {

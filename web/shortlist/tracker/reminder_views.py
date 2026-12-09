@@ -5,6 +5,7 @@ shows notifications (served from the site's root so it can show them for any pag
 import json
 from typing import Any, cast
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import render
@@ -164,8 +165,14 @@ def stop(request: HttpRequest, token: str) -> HttpResponse:
 # --- The service worker ---
 
 
+SERVICE_WORKER = settings.BASE_DIR / "static" / "sw.js"
+
+
 @require_GET
 def service_worker(request: HttpRequest) -> HttpResponse:
-    response = render(request, "tracker/sw.js", content_type="text/javascript; charset=utf-8")
+    """Local and Docker only: on Vercel, vercel.json rewrites /sw.js to the static file,
+    so the CDN answers and no function runs."""
+    script = SERVICE_WORKER.read_text(encoding="utf-8")
+    response = HttpResponse(script, content_type="text/javascript; charset=utf-8")
     response["Cache-Control"] = "no-cache"
     return response

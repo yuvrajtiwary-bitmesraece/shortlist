@@ -1,0 +1,7 @@
+# Served at /robots.txt by a rewrite in vercel.json (from the CDN, no function runs).
+User-agent: *
+Disallow: /admin/
+Disallow: /internal/
+Disallow: /accounts/
+Disallow: /keys/
+Disallow: /r/

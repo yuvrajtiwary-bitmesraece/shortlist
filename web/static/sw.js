@@ -1,5 +1,6 @@
-{% load static %}/* Shortlist's service worker: shows reminder notifications (tracker/webpush.py) and
-   opens the page they point to. It caches nothing. */
+/* Shortlist's service worker: shows reminder notifications (tracker/webpush.py) and
+   opens the page they point to. It caches nothing. Served at /sw.js (scope "/"): on
+   Vercel by a rewrite to this file on the CDN (vercel.json), elsewhere by Django. */
 "use strict";
 
 self.addEventListener("install", () => self.skipWaiting());
@@ -16,7 +17,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title || "Shortlist", {
       body: data.body || "",
-      icon: "{% static 'img/brand/icon-192.png' %}",
+      icon: "/static/img/brand/icon-192.png",
       tag: data.tag || "shortlist-reminder",
       data: { url: path },
     }),

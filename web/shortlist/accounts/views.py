@@ -6,6 +6,8 @@ from django.views.decorators.http import require_http_methods
 
 from . import demo
 
+DEMO_SESSION_S = 60 * 60
+
 
 @require_http_methods(["GET", "POST"])
 def demo_start(request: HttpRequest) -> HttpResponse:
@@ -17,4 +19,6 @@ def demo_start(request: HttpRequest) -> HttpResponse:
         return render(request, "account/demo.html")
     user = demo.ensure(timezone.now())
     login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+    # A look around, not an account: the session row goes in an hour, not 30 days.
+    request.session.set_expiry(DEMO_SESSION_S)
     return redirect("jobs")

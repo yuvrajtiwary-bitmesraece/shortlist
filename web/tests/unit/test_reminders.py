@@ -13,6 +13,7 @@ import jwt
 import pytest
 import respx
 from cryptography.hazmat.primitives.asymmetric import ec
+from django.conf import settings
 from django.template.loader import render_to_string
 from django.test import override_settings
 
@@ -267,9 +268,11 @@ def test_titles_are_escaped_in_the_html_email() -> None:
 
 
 def test_the_service_worker_shows_and_opens_notifications() -> None:
-    script = render_to_string("tracker/sw.js")
+    script = (settings.BASE_DIR / "static" / "sw.js").read_text(encoding="utf-8")
     assert "showNotification" in script and "notificationclick" in script
-    assert "img/brand/icon-192" in script
+    # A plain static file (the CDN serves it), so no template tags and a real icon path.
+    assert "{%" not in script and '"/static/img/brand/icon-192.png"' in script
+    assert (settings.BASE_DIR / "static" / "img" / "brand" / "icon-192.png").is_file()
 
 
 # --- The Settings card ---

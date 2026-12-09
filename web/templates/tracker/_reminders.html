@@ -4,7 +4,7 @@ static/js/push.js; the email row is swapped in place by HTMX.
 {% endcomment %}
 {% with r=reminders %}
 <section id="reminders-card" class="card mt-6" aria-labelledby="reminders-heading"
-         data-push-key="{{ r.push_key }}" data-csrf="{{ csrf_token }}"
+         data-push-key="{{ r.push_key }}" data-csrf="{{ csrf_token }}" data-account="{{ request.user.pk }}"
          data-subscribe-url="{% url 'push_subscribe' %}" data-remove-url="{% url 'push_remove' %}" data-test-url="{% url 'push_test' %}">
   <h2 id="reminders-heading" class="text-lg font-semibold">Reminders</h2>
   <p class="mt-1 text-sm text-ink-400">When something new is waiting on you (a resume to review, a job to apply to, a follow-up that's due), Shortlist tells you once that day, around 11 AM IST. Nothing waiting, nothing sent.</p>
