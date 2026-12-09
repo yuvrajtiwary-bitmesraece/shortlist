@@ -28,7 +28,7 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from shortlist.accounts.models import User
-from shortlist.common import locks, ratelimit
+from shortlist.common import locks, ratelimit, request_cache
 from shortlist.emails import domains
 from shortlist.jobs.models import Job
 from shortlist.keys import own
@@ -277,10 +277,29 @@ def exa_spent(now: datetime) -> tuple[int, int]:
     $0.000001, in one query."""
     day = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     month = day.replace(day=1)
-    totals = ReferrerSearch.objects.filter(provider=EXA, created_at__gte=month).aggregate(
-        month=Sum("cost_usd_micros"), today=Sum("cost_usd_micros", filter=Q(created_at__gte=day))
-    )
-    return int(totals["month"] or 0), int(totals["today"] or 0)
+
+    def read() -> tuple[int, int]:
+        totals = ReferrerSearch.objects.filter(provider=EXA, created_at__gte=month).aggregate(
+            month=Sum("cost_usd_micros"),
+            today=Sum("cost_usd_micros", filter=Q(created_at__gte=day)),
+        )
+        return int(totals["month"] or 0), int(totals["today"] or 0)
+
+    # Once per request (the people card's cost line and its email search both ask);
+    # every new search row forgets it, and so does a new day.
+    seen_day, spent = request_cache.get_or_make(_SPENT, lambda: (day, read()))
+    if seen_day != day:
+        request_cache.forget(_SPENT)
+        spent = request_cache.get_or_make(_SPENT, lambda: (day, read()))[1]
+    return spent
+
+
+_SPENT = ("exa_spent",)
+
+
+def forget_exa_spent() -> None:
+    """After a search row is written: the budget is read again."""
+    request_cache.forget(_SPENT)
 
 
 def exa_spent_out(now: datetime) -> str:
@@ -480,6 +499,7 @@ def _find_exa(user: User, job: Job, *, search: ExaSearch) -> Result:
             provider=exa_ledger(paid),
             cost_usd_micros=round(cost * 1_000_000),
         )
+        forget_exa_spent()
         mine = _my_companies(user)
         rows = []
         for pick in picks:

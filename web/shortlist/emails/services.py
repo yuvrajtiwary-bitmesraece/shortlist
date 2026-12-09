@@ -40,7 +40,7 @@ from django.db.models.functions import Greatest
 from django.utils import timezone
 
 from shortlist.accounts.models import User
-from shortlist.common import locks, ratelimit
+from shortlist.common import locks, ratelimit, request_cache
 from shortlist.jobs.models import Job
 from shortlist.keys import own
 from shortlist.referrers import exa
@@ -176,10 +176,18 @@ def hr(user: User, job: Job) -> list[EmailContact]:
 
 
 def mail_for(job: Job) -> CompanyMail | None:
-    """What we know about the job's company's email, if anyone looked."""
-    if not job.company_domain:
+    """What we know about the job's company's email, if anyone looked. Read once per
+    request (the people and HR cards both ask); the two writers below forget it."""
+    domain = job.company_domain
+    if not domain:
         return None
-    return CompanyMail.objects.filter(domain=job.company_domain).first()
+    return request_cache.get_or_make(
+        _mail_key(domain), lambda: CompanyMail.objects.filter(domain=domain).first()
+    )
+
+
+def _mail_key(domain: str) -> tuple[str, str]:
+    return ("company_mail", domain)
 
 
 def fresh(mail: CompanyMail | None, now: datetime | None = None) -> bool:
@@ -375,6 +383,7 @@ def _record(
         provider=referrers.exa_ledger(paid),
         cost_usd_micros=round(cost * 1_000_000),
     )
+    referrers.forget_exa_spent()
 
 
 def _domain(job: Job, company: str, exa_key: str) -> tuple[str, float, str, bool]:
@@ -425,6 +434,7 @@ def _look(
             "checked_at": now,
         },
     )
+    request_cache.forget(_mail_key(domain))
     return mail, cost + found.cost_usd, trouble
 
 
@@ -619,6 +629,7 @@ def _merge(mail: CompanyMail, seen: Sequence[finder.Seen]) -> None:
     mail.seen = [asdict(s) for s in finder.dedupe([*seen_in(mail), *seen])][:300]
     mail.counts = {**mail.counts, "person": int(mail.counts.get("person", 0)) + len(seen)}
     mail.save(update_fields=["seen", "counts"])
+    request_cache.forget(_mail_key(mail.domain))
 
 
 def find_person(user: User, job: Job, candidate_id: UUID, now: datetime | None = None) -> Result:

@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 
 from django.db import connection
 
+from . import request_cache
+
 if TYPE_CHECKING:
     from shortlist.accounts.models import User
 
@@ -66,9 +68,11 @@ def hit(user: "User", limit: Limit, now: datetime | None = None) -> bool:
     """Count one attempt. False when this attempt goes over the limit."""
     if user.is_staff:
         return True
+    start = window_start(limit, now)
     with connection.cursor() as cursor:
-        cursor.execute(_UPSERT, [user.pk, limit.bucket, window_start(limit, now)])
+        cursor.execute(_UPSERT, [user.pk, limit.bucket, start])
         (count,) = cursor.fetchone()
+    request_cache.forget(_cached(user, limit, start))
     return int(count) <= limit.max_hits
 
 
@@ -78,13 +82,23 @@ SELECT count FROM rate_counters WHERE user_id = %s AND bucket = %s AND window_st
 
 
 def left(user: "User", limit: Limit, now: datetime | None = None) -> int | None:
-    """Attempts left in the current window; None for admins (no limit)."""
+    """Attempts left in the current window; None for admins (no limit). Read once per
+    request (the HR and people cards both show it); hit and refund forget it."""
     if user.is_staff:
         return None
-    with connection.cursor() as cursor:
-        cursor.execute(_USED, [user.pk, limit.bucket, window_start(limit, now)])
-        row = cursor.fetchone()
-    return max(0, limit.max_hits - (int(row[0]) if row else 0))
+    start = window_start(limit, now)
+
+    def read() -> int:
+        with connection.cursor() as cursor:
+            cursor.execute(_USED, [user.pk, limit.bucket, start])
+            row = cursor.fetchone()
+        return max(0, limit.max_hits - (int(row[0]) if row else 0))
+
+    return request_cache.get_or_make(_cached(user, limit, start), read)
+
+
+def _cached(user: "User", limit: Limit, start: datetime) -> tuple[str, object, str, datetime]:
+    return ("ratelimit", user.pk, limit.bucket, start)
 
 
 _REFUND = """
@@ -98,5 +112,7 @@ def refund(user: "User", limit: Limit, now: datetime | None = None) -> None:
     Pass the same `now` as the hit so both land in the same window."""
     if user.is_staff:
         return  # never counted
+    start = window_start(limit, now)
+    request_cache.forget(_cached(user, limit, start))
     with connection.cursor() as cursor:
-        cursor.execute(_REFUND, [user.pk, limit.bucket, window_start(limit, now)])
+        cursor.execute(_REFUND, [user.pk, limit.bucket, start])
