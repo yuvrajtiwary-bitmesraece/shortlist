@@ -7,10 +7,17 @@ generates nothing, and doesn't use the free daily request limit. The key goes in
 Checked against the live API in December 2026 (tests/fixtures/gemini): a key Google
 doesn't recognise gets **400** with reason `API_KEY_INVALID`, not 401; a request
 without access gets 403 `PERMISSION_DENIED`. Both mean "not a key we can use".
+
+Two 403s get their own message, because pasting the key again can't fix them (Google's
+AI Studio docs, troubleshooting#free-tier-unavailable and verification, 2026-12-09): a
+project Google keeps off its free tier ("The Gemini API free tier is not available for
+this project...") and one waiting for a phone check (reason
+`FREE_TIER_VERIFICATION_REQUIRED`).
 """
 
 import logging
 from dataclasses import dataclass
+from typing import Any
 
 import httpx
 
@@ -22,6 +29,8 @@ BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 TIMEOUT = httpx.Timeout(8.0, connect=4.0)
 
 INVALID = "invalid"
+NO_FREE_TIER = "no_free_tier"
+VERIFY = "verify"
 BUSY = "busy"
 UNAVAILABLE = "unavailable"
 
@@ -30,6 +39,11 @@ REFUSED = (
     "copy button and paste all of it."
 )
 MESSAGES = {
+    NO_FREE_TIER: "Google doesn't give this key's project its free tier, so the key can't be "
+    "used without billing. Don't set up billing: see “AI Studio says the free tier isn't "
+    "available” under Stuck? below.",
+    VERIFY: "Google wants this project verified with a phone before its free tier works. "
+    "Open the project in AI Studio, follow its verify steps, then test the key again.",
     BUSY: "Google is busy right now. Try again in a minute.",
     UNAVAILABLE: "We couldn't reach Google just now. Try again in a minute.",
 }
@@ -44,15 +58,30 @@ class GeminiError(Exception):
         return REFUSED if self.kind == INVALID else MESSAGES[self.kind]
 
 
-def _reason(response: httpx.Response) -> str:
+def _error(response: httpx.Response) -> dict[str, Any]:
     try:
-        details = response.json().get("error", {}).get("details", [])
+        body = response.json()
     except ValueError:
-        return ""
+        return {}
+    error = body.get("error") if isinstance(body, dict) else None
+    return error if isinstance(error, dict) else {}
+
+
+def _reason(response: httpx.Response) -> str:
+    details = _error(response).get("details", [])
     for item in details if isinstance(details, list) else []:
         if isinstance(item, dict) and item.get("reason"):
             return str(item["reason"])
     return ""
+
+
+def _refusal(response: httpx.Response) -> str:
+    """Which kind of 403 this is."""
+    if _reason(response) == "FREE_TIER_VERIFICATION_REQUIRED":
+        return VERIFY
+    if "free tier" in str(_error(response).get("message", "")).lower():
+        return NO_FREE_TIER
+    return INVALID
 
 
 def check_key(key: str) -> None:
@@ -70,7 +99,9 @@ def check_key(key: str) -> None:
         raise GeminiError(UNAVAILABLE) from exc
     if response.status_code == 200:
         return
-    if response.status_code in (401, 403) or (
+    if response.status_code == 403:
+        raise GeminiError(_refusal(response))
+    if response.status_code == 401 or (
         response.status_code == 400 and _reason(response) == "API_KEY_INVALID"
     ):
         raise GeminiError(INVALID)

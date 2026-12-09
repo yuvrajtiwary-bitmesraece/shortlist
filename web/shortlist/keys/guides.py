@@ -12,6 +12,16 @@ dashboard.exa.ai/api-keys, every team gets $10 of credit a month (it resets on t
 and doesn't pile up) plus a one-time $10 for finishing onboarding, no payment method is
 needed, and a team whose credit is used up gets "402 Payment Required": nothing is
 billed unless someone adds a card and buys credits.
+
+The screenshots were taken on 2026-12-09: the sign-in pages in a fresh browser profile,
+the API Keys pages in a signed-in account with the name, email, avatar, other projects,
+project IDs and every character of the keys replaced on the page before the capture.
+The purple rings mark what to click.
+
+Free tier unavailable (Google's AI Studio docs, troubleshooting#free-tier-unavailable and
+verification, read 2026-12-09): Google decides eligibility per Google Cloud project and
+doesn't say why; a new key in the same project doesn't help; projects made outside AI
+Studio, and extra projects, need a phone check before the free tier works.
 """
 
 from dataclasses import dataclass
@@ -19,9 +29,11 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Shot:
-    path: str  # under static/; placeholders until Yuvraj records real screenshots
+    path: str  # under static/
     alt: str
     caption: str
+    width: int  # the image's own size, so the page doesn't jump while it loads
+    height: int
 
 
 @dataclass(frozen=True)
@@ -49,15 +61,21 @@ GEMINI = Guide(
     key_page_url="https://aistudio.google.com/apikey",
     shots=(
         Shot(
-            "img/keys/gemini-1-ai-studio.svg",
-            "Google AI Studio's API Keys page after signing in with Google",
+            "img/keys/gemini-1-sign-in.webp",
+            "Google's sign-in page, continuing to Google AI Studio",
             "Sign in with your Google account and accept AI Studio's terms. It makes a "
             "project and a key for you.",
+            474,
+            548,
         ),
         Shot(
-            "img/keys/gemini-2-api-keys.svg",
-            "The API Keys page in Google AI Studio, with the key's copy button",
-            "On the API Keys page, copy your key. No key yet? Click Create API key.",
+            "img/keys/gemini-2-api-keys.webp",
+            "Google AI Studio's API Keys page, with the Create API key button and the "
+            "key's copy button circled",
+            "On the API Keys page, copy your key with its copy button. No key yet? Click "
+            "Create API key. Its Billing Tier should say Free tier.",
+            1120,
+            305,
         ),
     ),
     notes=(
@@ -86,6 +104,16 @@ GEMINI = Guide(
             "Pacific time (12:30 or 1:30 pm IST). Don't turn on billing to get past it.",
         ),
         (
+            "AI Studio says the free tier isn't available for my project.",
+            "Google decides which projects get the Gemini API's free tier, and doesn't say "
+            "why one doesn't. Shortlist can't change that, and a new key in the same project "
+            "won't help. Instead, open Projects in AI Studio, click Create a new project and "
+            "make a key there. If AI Studio asks you to verify the project with your phone, "
+            'do that: projects made in Google Cloud console (named like "My Project 12345") '
+            "always need it. If the new project says Free tier unavailable too, only Google "
+            "can change it. Don't set up billing for Shortlist.",
+        ),
+        (
             "AI Studio isn't available for my account.",
             "A school or work Google account may have it turned off. Try a personal Google "
             "account.",
@@ -104,14 +132,19 @@ EXA = Guide(
     key_page_url="https://dashboard.exa.ai/api-keys",
     shots=(
         Shot(
-            "img/keys/exa-1-sign-in.svg",
-            "Exa's dashboard sign-in page, with Continue with Google",
+            "img/keys/exa-1-sign-in.webp",
+            "Exa's sign-in page, with Continue with Google circled",
             "Sign in with your Google account. New accounts get free credit straight away.",
+            440,
+            416,
         ),
         Shot(
-            "img/keys/exa-2-api-keys.svg",
-            "The API Keys page in Exa's dashboard, with a key's copy button",
-            "Open API Keys and copy your key. No key yet? Create one.",
+            "img/keys/exa-2-api-keys.webp",
+            "The API Keys page in Exa's dashboard, with API Keys in the menu and the "
+            "secret key circled",
+            "Open API Keys and click your key to copy it. No key yet? Click Create Key.",
+            1495,
+            645,
         ),
     ),
     notes=(

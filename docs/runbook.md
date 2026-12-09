@@ -642,7 +642,7 @@ It must be `false`.
 
 ### D. Real screenshots for the key screen
 
-Take two screenshots: AI Studio's **API Keys** page after signing in, and the **Create API key** result with its copy button. **Blur or crop out the key itself.** Send them to me and I'll put them in place of `web/static/img/keys/gemini-1-ai-studio.svg` and `gemini-2-api-keys.svg`.
+Done on 2026-12-09: both key screens show real screenshots (`web/static/img/keys/*.webp`). The sign-in pages were taken in a fresh browser profile; on the API Keys pages the name, email, avatar, other projects, project IDs and every character of the keys were replaced on the page before the capture. If AI Studio or Exa change their pages, take new ones the same way and keep the file names, or update `web/shortlist/keys/guides.py` (each shot lists its width and height, and a test checks them).
 
 ### E. Send me
 

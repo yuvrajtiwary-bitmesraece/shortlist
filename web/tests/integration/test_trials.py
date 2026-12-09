@@ -163,7 +163,9 @@ def test_the_gemini_key_screen_has_the_four_steps(signed_in: Client) -> None:
         "Your Gemini key",
         "Open Google AI Studio ↗",
         "https://aistudio.google.com/apikey",
-        "gemini-1-ai-studio.svg",
+        "gemini-1-sign-in.webp",
+        "gemini-2-api-keys.webp",
+        "AI Studio says the free tier isn&#x27;t available for my project.",
         "3. Paste it here",
         "4. We test it",
     ):

@@ -33,10 +33,12 @@
     </li>
     <li>
       <h3 class="font-medium">2. Find your key</h3>
-      <div class="mt-2 grid gap-4 sm:grid-cols-2">
+      <div class="mt-2 grid gap-6">
         {% for shot in guide.shots %}
           <figure>
-            <img src="{% static shot.path %}" alt="{{ shot.alt }}" class="w-full rounded-lg border border-ink-800" width="640" height="400" loading="lazy">
+            <a href="{% static shot.path %}" target="_blank" rel="noopener" class="inline-block" title="Open full size">
+              <img src="{% static shot.path %}" alt="{{ shot.alt }}" class="h-auto max-w-full rounded-lg border border-ink-800" width="{{ shot.width }}" height="{{ shot.height }}" loading="lazy">
+            </a>
             <figcaption class="mt-1 text-sm text-ink-400">{{ shot.caption }}</figcaption>
           </figure>
         {% endfor %}
