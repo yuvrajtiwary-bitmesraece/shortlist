@@ -16,11 +16,22 @@ EXA_USED_UP = (
 )
 EXA_UNREACHABLE = "Exa didn't answer. Try again in a minute."
 
+# Which answer under "If something goes wrong" (guides.Fix.anchor) a refusal opens.
+GEMINI_FIXES = {
+    gemini.INVALID: "key-refused",
+    gemini.NO_FREE_TIER: "free-tier",
+    gemini.VERIFY: "verify",
+    gemini.BUSY: "busy",
+    gemini.UNAVAILABLE: "busy",
+}
+EXA_FIXES = {exa.INVALID: "key-refused", exa.OUT_OF_CREDITS: "credit"}
+
 
 @dataclass(frozen=True)
 class Check:
     ok: bool
     message: str = ""
+    fix: str = ""
 
 
 def check(provider: str, key: str) -> Check:
@@ -28,13 +39,15 @@ def check(provider: str, key: str) -> Check:
         try:
             gemini.check_key(key)
         except gemini.GeminiError as exc:
-            return Check(False, exc.message)
+            return Check(False, exc.message, GEMINI_FIXES.get(exc.kind, ""))
         return Check(True)
     if provider == ApiCredential.Provider.EXA:
         try:
             exa.search(key, "software company", category=None, search_type="lite", num_results=1)
         except exa.ExaError as exc:
             message = {exa.INVALID: EXA_REFUSED, exa.OUT_OF_CREDITS: EXA_USED_UP}
-            return Check(False, message.get(exc.kind, EXA_UNREACHABLE))
+            return Check(
+                False, message.get(exc.kind, EXA_UNREACHABLE), EXA_FIXES.get(exc.kind, "busy")
+            )
         return Check(True)
     raise ValueError(f"no key test for {provider}")

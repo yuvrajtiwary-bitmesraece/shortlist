@@ -1,10 +1,11 @@
 {% extends "base.html" %}
-{% load static %}
+{% load key_guides %}
 {% block head_title %}Your {{ guide.name }} key · Shortlist{% endblock head_title %}
 {% block content %}
-<a href="{% if next %}{{ next }}{% else %}{% url 'settings' %}{% endif %}" class="link text-sm">← Back</a>
-<h1 class="mt-2 text-2xl font-semibold">Your {{ guide.name }} key</h1>
-<p class="mt-1 text-ink-400">{{ guide.used_for }}</p>
+<p><a href="{% if next %}{{ next }}{% else %}{% url 'settings' %}{% endif %}" class="link text-sm">← Back</a></p>
+<p class="eyebrow mt-6 flex">Your own key</p>
+<h1 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Your {{ guide.name }} key</h1>
+<p class="mt-2 max-w-2xl leading-relaxed text-ink-400">{{ guide.used_for }}</p>
 
 {% if credential %}
   <section class="card mt-6" aria-labelledby="key-status-heading">
@@ -21,63 +22,85 @@
   </section>
 {% endif %}
 
-<section class="card mt-6" aria-labelledby="steps-heading">
-  <h2 id="steps-heading" class="text-lg font-semibold">{% if credential %}Replace your key{% else %}Add your key in 4 steps{% endif %}</h2>
-  <ol class="mt-4 space-y-6">
-    <li>
-      <h3 class="font-medium">1. Open {{ guide.site_label }}</h3>
-      <div class="mt-2 flex flex-wrap gap-2">
-        <a href="{{ guide.site_url }}" class="btn btn-primary" target="_blank" rel="noopener noreferrer">Open {{ guide.site_label }} ↗&#xFE0E;</a>
-        <a href="{{ guide.key_page_url }}" class="btn btn-secondary" target="_blank" rel="noopener noreferrer">I have an account: open my keys ↗&#xFE0E;</a>
-      </div>
-    </li>
-    <li>
-      <h3 class="font-medium">2. Find your key</h3>
-      <div class="mt-2 grid gap-6">
-        {% for shot in guide.shots %}
-          <figure>
-            <a href="{% static shot.path %}" target="_blank" rel="noopener" class="inline-block" title="Open full size">
-              <img src="{% static shot.path %}" alt="{{ shot.alt }}" class="h-auto max-w-full rounded-lg border border-ink-800" width="{{ shot.width }}" height="{{ shot.height }}" loading="lazy">
-            </a>
-            <figcaption class="mt-1 text-sm text-ink-400">{{ shot.caption }}</figcaption>
-          </figure>
-        {% endfor %}
-      </div>
-    </li>
-    <li>
-      <h3 class="font-medium">3. Paste it here</h3>
-      <form method="post" class="mt-2" novalidate>
-        {% csrf_token %}
-        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
-        <label for="{{ form.key.id_for_label }}" class="text-sm font-medium">{{ form.key.label }}</label>
-        {{ form.key }}
-        {% if form.key.errors %}<ul class="errorlist" role="alert">{% for e in form.key.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
-        <h3 class="mt-6 font-medium">4. We test it</h3>
-        <p class="mt-1 text-sm text-ink-400">We check the key with {{ guide.site_label }} straight away. {{ guide.test_note }} If it works, you'll see “✓ Connected”.</p>
-        <button type="submit" class="btn btn-primary mt-3">Test and save</button>
-      </form>
-    </li>
-  </ol>
+<section class="card card-feature mt-6" aria-labelledby="steps-heading">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h2 id="steps-heading" class="text-lg font-semibold">{% if credential %}Replace your key{% else %}Add your key{% endif %}</h2>
+    <span class="pill pill-iris">Free · about 2 minutes</span>
+  </div>
+  <form method="post" class="mt-6" novalidate>
+    {% csrf_token %}
+    {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+    <ol class="guide">
+      <li class="guide-step">
+        <span class="guide-num" aria-hidden="true">1</span>
+        <div class="min-w-0">
+          <h3 class="guide-title">{{ guide.sign_in.title }}</h3>
+          <ul class="guide-lines">
+            {% for line in guide.sign_in.lines %}<li>{{ line|ui_labels }}</li>{% endfor %}
+          </ul>
+          <div class="mt-4 flex flex-wrap gap-2">
+            <a href="{{ guide.site_url }}" class="btn btn-primary" target="_blank" rel="noopener noreferrer">Open {{ guide.site_label }} ↗&#xFE0E;</a>
+            {% if guide.key_page_url != guide.site_url %}<a href="{{ guide.key_page_url }}" class="btn btn-secondary" target="_blank" rel="noopener noreferrer">Signed up already? Open API Keys ↗&#xFE0E;</a>{% endif %}
+          </div>
+        </div>
+      </li>
+      <li class="guide-step">
+        <span class="guide-num" aria-hidden="true">2</span>
+        <div class="min-w-0">
+          <h3 class="guide-title">{{ guide.find_key.title }}</h3>
+          <ul class="guide-lines">
+            {% for line in guide.find_key.lines %}<li>{{ line|ui_labels }}</li>{% endfor %}
+          </ul>
+        </div>
+      </li>
+      <li class="guide-step">
+        <span class="guide-num" aria-hidden="true">3</span>
+        <div class="min-w-0">
+          <h3 class="guide-title"><label for="{{ form.key.id_for_label }}">Paste it here</label></h3>
+          <p class="guide-text">It stays hidden as you paste, and we only ever show its last 4 characters.</p>
+          <div class="mt-3">{{ form.key }}</div>
+          {% if form.key.errors %}<ul class="errorlist" role="alert">{% for e in form.key.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+        </div>
+      </li>
+      <li class="guide-step">
+        <span class="guide-num" aria-hidden="true">4</span>
+        <div class="min-w-0">
+          <h3 class="guide-title">We test it</h3>
+          <p class="guide-text">We check the key with {{ guide.site_label }} straight away. {{ guide.test_note }} If it works, you'll see “✓ Connected”.</p>
+          <button type="submit" class="btn btn-primary mt-4">Test and save</button>
+        </div>
+      </li>
+    </ol>
+  </form>
 </section>
 
 <section class="card mt-6" aria-labelledby="notes-heading">
   <h2 id="notes-heading" class="text-lg font-semibold">Good to know</h2>
-  <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-300">
-    {% for note in guide.notes %}<li>{{ note }}</li>{% endfor %}
-  </ul>
+  <dl class="notes mt-4">
+    {% for title, text in guide.notes %}
+      <div class="note-row"><dt>{{ title }}</dt><dd>{{ text }}</dd></div>
+    {% endfor %}
+  </dl>
 </section>
 
-<section class="card mt-6" aria-labelledby="faq-heading">
-  <h2 id="faq-heading" class="text-lg font-semibold">Stuck?</h2>
-  <div class="mt-2 space-y-2">
-    {% for question, answer in guide.faq %}
-      <details class="rounded-lg border border-ink-800 p-3">
-        <summary class="cursor-pointer text-sm font-medium">{{ question }}</summary>
-        <p class="mt-2 text-sm text-ink-300">{{ answer }}</p>
+<section class="card mt-6" aria-labelledby="fixes-heading">
+  <h2 id="fixes-heading" class="text-lg font-semibold">If something goes wrong</h2>
+  <p class="mt-1 text-sm text-ink-400">The usual snags, what to do, and {{ guide.site_label }}'s own page on each.</p>
+  <div class="mt-3">
+    {% for fix in guide.fixes %}
+      <details class="fold-row" id="fix-{{ fix.anchor }}"{% if fix.anchor == open_fix %} open{% endif %}>
+        <summary><span class="flex-1 text-sm font-medium text-ink-100">{{ fix.problem }}</span></summary>
+        <div class="fold-body">
+          <p class="text-sm leading-relaxed text-ink-300">{{ fix.answer|ui_labels }}</p>
+          <p class="mt-3 flex flex-wrap gap-2 text-sm">
+            {% for label, url in fix.docs %}<a href="{{ url }}" class="token-link" target="_blank" rel="noopener noreferrer">{{ label }}</a>{% endfor %}
+          </p>
+        </div>
       </details>
     {% endfor %}
   </div>
-  {# Placeholder: Yuvraj records a short walkthrough video later (spec 3.12). #}
-  <p class="mt-4 text-sm text-ink-400">A short video walkthrough is coming soon.</p>
+  <p class="mt-4 flex flex-wrap items-center gap-2 text-sm text-ink-400">Still stuck?
+    {% for label, url in guide.more_help %}<a href="{{ url }}" class="token-link" target="_blank" rel="noopener noreferrer">{{ label }}</a>{% endfor %}
+  </p>
 </section>
 {% endblock content %}

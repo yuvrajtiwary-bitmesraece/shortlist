@@ -35,15 +35,16 @@ BUSY = "busy"
 UNAVAILABLE = "unavailable"
 
 REFUSED = (
-    "Google didn't accept this key. In AI Studio, open Get API key, copy the key with its "
+    "Google didn't accept this key. In AI Studio, open API Keys, copy the key with its "
     "copy button and paste all of it."
 )
 MESSAGES = {
     NO_FREE_TIER: "Google doesn't give this key's project its free tier, so the key can't be "
     "used without billing. Don't set up billing: see “AI Studio says the free tier isn't "
-    "available” under Stuck? below.",
+    "available” under If something goes wrong, below.",
     VERIFY: "Google wants this project verified with a phone before its free tier works. "
-    "Open the project in AI Studio, follow its verify steps, then test the key again.",
+    "See “AI Studio asks me to verify my project” under If something goes wrong, below, "
+    "then test the key again.",
     BUSY: "Google is busy right now. Try again in a minute.",
     UNAVAILABLE: "We couldn't reach Google just now. Try again in a minute.",
 }

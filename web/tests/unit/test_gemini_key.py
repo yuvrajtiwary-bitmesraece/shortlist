@@ -9,7 +9,7 @@ import httpx
 import pytest
 import respx
 
-from shortlist.keys import gemini, validators
+from shortlist.keys import gemini, guides, validators
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "gemini"
 MODELS = "https://generativelanguage.googleapis.com/v1beta/models"
@@ -43,7 +43,9 @@ def test_a_working_key_passes_and_goes_in_a_header() -> None:
 )
 def test_what_google_says_becomes_a_plain_message(reply: httpx.Response, message: str) -> None:
     respx.get(MODELS).mock(return_value=reply)
-    assert validators.check("gemini", KEY) == validators.Check(False, message)
+    check = validators.check("gemini", KEY)
+    assert (check.ok, check.message) == (False, message)
+    assert check.fix == ("key-refused" if message == gemini.REFUSED else "busy")
 
 
 # Not captured from a live key (we have no such project). The first message is Google's
@@ -82,8 +84,12 @@ def test_a_project_without_the_free_tier_says_so(body: dict[str, Any], kind: str
     """Pasting the key again can't fix these, so they don't say "paste all of it"."""
     respx.get(MODELS).respond(403, json=body)
     check = validators.check("gemini", KEY)
-    assert check == validators.Check(False, gemini.MESSAGES[kind])
+    assert check == validators.Check(False, gemini.MESSAGES[kind], validators.GEMINI_FIXES[kind])
     assert "billing" not in check.message or "Don't set up billing" in check.message
+    # The message names the answer that opens below it, word for word.
+    fix = next(fix for fix in guides.GEMINI.fixes if fix.anchor == check.fix)
+    named = check.message.split("“")[1].split("”")[0]
+    assert fix.problem.startswith(named)
 
 
 @respx.mock
