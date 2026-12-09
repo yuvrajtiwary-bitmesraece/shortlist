@@ -123,6 +123,39 @@ def test_only_push_services_are_called(endpoint: str, ok: bool) -> None:
     assert webpush.allowed_endpoint(endpoint) is ok
 
 
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        FCM,
+        "https://updates.push.services.mozilla.com/wpush/v2/gAAAAABl-x_Y=",
+        "https://wns2-par02p.notify.windows.com/w/?token=BQYAAAB%2bA%2fx%3d%3d",
+        "https://fcm.googleapis.com/fcm/send/a%20b",
+    ],
+)
+def test_the_address_is_rebuilt_unchanged(endpoint: str) -> None:
+    assert str(webpush.target(endpoint)) == endpoint
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "https://evil.example.notify.windows.com/x",  # one label only before the ending
+        "https://-bad.notify.windows.com/x",
+        "https://notify.windows.com/x",
+        "https://user:pw@fcm.googleapis.com/x",
+        "https://fcm.googleapis.com:99999/x",
+        "https://[::1]/x",
+    ],
+)
+def test_odd_hosts_are_refused(endpoint: str) -> None:
+    assert webpush.target(endpoint) is None
+
+
+def test_the_host_sent_to_is_shortlists_own() -> None:
+    url = webpush.target("https://FCM.googleapis.com:443/fcm/send/abc")
+    assert url is not None and url.host == "fcm.googleapis.com" and url.port is None
+
+
 # --- Sending ---
 
 
@@ -221,7 +254,7 @@ def test_the_email() -> None:
     assert message.extra_headers["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
     assert "Hi Asha," in message.body and "https://shortlist.example/jobs/x" in message.body
     assert stop.strip("<>") in message.body
-    html = message.alternatives[0][0]
+    html = str(message.alternatives[0][0])
     assert "Apply to Globex (apply:1)" in html and stop.strip("<>") in html
 
 
@@ -229,7 +262,7 @@ def test_the_email() -> None:
 def test_titles_are_escaped_in_the_html_email() -> None:
     user = NS(pk=UUID(int=7), email="asha@example.com", first_name="")
     evil = Todo("apply", "Apply to <b>Evil</b>", "x", "/jobs/x", NOW, "apply:9")
-    html = reminders.email_message(user, [evil], name="").alternatives[0][0]
+    html = str(reminders.email_message(user, [evil], name="").alternatives[0][0])
     assert "<b>Evil</b>" not in html and "&lt;b&gt;Evil&lt;/b&gt;" in html
 
 
