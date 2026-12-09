@@ -45,3 +45,23 @@ class User(AbstractUser):
     def save(self, *args: Any, **kwargs: Any) -> None:
         self.email = self.email.strip().lower()
         super().save(*args, **kwargs)
+
+
+class FreeUse(models.Model):
+    """What a deleted account had used of Shortlist's free tier (delta 2026-12-09), so
+    deleting everything and signing up again doesn't start it over: accounts/free_uses.py.
+    Keyed by a keyed hash of the email, never the email itself. Used and deleted when that
+    email signs up again."""
+
+    email_hash = models.CharField(max_length=64, primary_key=True)
+    trial_runs_left = models.SmallIntegerField()
+    # Today's rate-limit counts: [[bucket, window start (ISO 8601), count], ...]
+    counters = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "free_uses"
+
+    def __str__(self) -> str:
+        return f"{self.email_hash[:8]}… {self.trial_runs_left} free runs left"

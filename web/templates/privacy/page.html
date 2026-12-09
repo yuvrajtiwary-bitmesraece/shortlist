@@ -47,6 +47,7 @@
         <tr><th scope="row">Your API keys (Gemini, Exa)</th><td>Calling those services for you</td><td>Only the service the key belongs to</td><td>Until you delete the key or everything</td></tr>
         <tr><th scope="row">A record of key changes, exports and deletion requests</th><td>Keeping track of sensitive actions (you get it in your export)</td><td>Nobody</td><td>Until you delete everything</td></tr>
         <tr><th scope="row">AI usage counts and rate-limit counters</th><td>Keeping the free tiers free</td><td>Nobody</td><td>Counts 90 days; rate-limit windows 2 days</td></tr>
+        <tr><th scope="row">After you delete everything: a fingerprint of your email, with the free runs you had left and that day's limits</th><td>So deleting your account and signing up again doesn't reset the free tier</td><td>Nobody. The fingerprint is a keyed hash: it can't be turned back into your email</td><td>Until that email signs up again, when it's used and deleted. If it only held that day's limits, 2 days</td></tr>
         <tr><th scope="row">Traces of AI runs</th><td>Finding out why a run went wrong</td><td>Langfuse, with your name, emails, phone numbers and links masked, and a scrambled id instead of yours</td><td>30 days</td></tr>
         <tr><th scope="row">Error reports</th><td>Fixing what breaks</td><td>Sentry: what failed and where; never who you are, your cookies or what you typed</td><td>30 days</td></tr>
       </tbody>
@@ -81,7 +82,7 @@
       </form>
       <div class="rounded-xl border border-red-500/30 bg-red-500/5 p-4">
         <p class="font-medium text-red-200">Delete everything</p>
-        <p class="mt-1 text-sm text-ink-400">Your account, every row about you, your PDFs and the AI's working notes, within a minute. It can't be undone.</p>
+        <p class="mt-1 text-sm text-ink-400">Your account, every row about you, your PDFs and the AI's working notes, within a minute. It can't be undone, and your free runs don't start over if you sign up again.</p>
         <a href="{% url 'privacy_delete' %}" class="btn btn-danger mt-3">Delete everything…</a>
       </div>
     </div>
