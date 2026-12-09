@@ -1,0 +1,7 @@
+{# The job page's title lines. Sent again out of band by the details partial when the job was just read, so a pasted job's real title and company show without a reload. #}
+<div id="job-head"{% if oob %} hx-swap-oob="true"{% endif %}>
+  {% if job.display_company or job.location_raw %}
+    <p class="eyebrow">{{ job.display_company|default:"" }}{% if job.display_company and job.location_raw %} · {% endif %}{{ job.location_raw|default:"" }}</p>
+  {% endif %}
+  <h1 class="mt-2 text-3xl font-semibold sm:text-4xl">{{ job.display_title }}</h1>
+</div>

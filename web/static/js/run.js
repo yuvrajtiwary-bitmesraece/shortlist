@@ -453,7 +453,22 @@
     if (window.htmx && root.dataset.messagesUrl && document.getElementById("messages")) {
       window.htmx.ajax("GET", root.dataset.messagesUrl, { target: "#messages", swap: "innerHTML" });
     }
+    refreshCards();
   }
+
+  // The people, HR email and tracker cards use the job's company and the approved
+  // resume: after a run, or the job's first read (HX-Trigger job-changed), they're
+  // drawn again so nothing on the page is from before. data-cards: "url #target|…".
+  function refreshCards() {
+    if (!window.htmx) return;
+    for (const pair of (root.dataset.cards || "").split("|")) {
+      const [url, target] = pair.split(" ");
+      if (url && target && document.querySelector(target)) {
+        window.htmx.ajax("GET", url, { target, swap: "innerHTML" });
+      }
+    }
+  }
+  document.body.addEventListener("job-changed", refreshCards);
 
   function showQuestion(payload) {
     if (payload.kind === "review") {

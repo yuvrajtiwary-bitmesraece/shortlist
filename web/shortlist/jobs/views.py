@@ -200,24 +200,33 @@ def delete(request: HttpRequest, job_id: UUID) -> HttpResponse:
 @login_required
 @require_GET
 def details(request: HttpRequest, job_id: UUID) -> HttpResponse:
-    """HTMX partial: the parsed job and this user's deal-breakers."""
+    """HTMX partial: the parsed job and this user's deal-breakers. When this read the
+    job for the first time, the page's title lines come along (out of band) and the
+    cards that use the company are told to refresh (HX-Trigger job-changed)."""
     user_job = _user_job(request, job_id)
+    job = user_job.job
+    unread = job.parsed is None
     try:
-        found = services.load_details(_user(request), user_job.job)
+        found = services.load_details(_user(request), job)
     except services.JobInputError as exc:
-        return render(
-            request, "jobs/_details_error.html", {"job": user_job.job, "error": exc.message}
-        )
-    return render(
+        return render(request, "jobs/_details_error.html", {"job": job, "error": exc.message})
+    if unread:
+        # The AI service saved the parse and filled in the empty title, company and place.
+        job.refresh_from_db(fields=["title", "company", "location_raw", "parsed"])
+    response = render(
         request,
         "jobs/_details.html",
         {
-            "job": user_job.job,
+            "job": job,
             "parsed": found.parsed,
             "knockouts": found.knockouts,
             "level": LEVELS.get(found.parsed.get("seniority", ""), ""),
+            "just_read": unread,
         },
     )
+    if unread:
+        response["HX-Trigger"] = "job-changed"
+    return response
 
 
 def _uuids(values: list[Any]) -> list[UUID]:

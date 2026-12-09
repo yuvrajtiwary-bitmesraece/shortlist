@@ -11,10 +11,7 @@
 </a>
 
 <header class="mt-5">
-  {% if job.display_company or job.location_raw %}
-    <p class="eyebrow">{{ job.display_company|default:"" }}{% if job.display_company and job.location_raw %} · {% endif %}{{ job.location_raw|default:"" }}</p>
-  {% endif %}
-  <h1 class="mt-2 text-3xl font-semibold sm:text-4xl">{{ job.display_title }}</h1>
+  {% include "jobs/_job_head.html" %}
   <div class="mt-4 flex flex-wrap items-center gap-2">
     {% if user_job.origin == "earlybird" %}<span class="pill pill-eb">From EarlyBird{% if user_job.eb_score is not None %} · match {{ user_job.eb_score }}{% endif %}</span>{% endif %}
     {% if job.closed_at %}<span class="pill pill-warn">Closed on {{ job.closed_at|date:"j M" }}</span>{% endif %}
@@ -37,6 +34,7 @@
          data-review-url="{% url 'run_review' '00000000-0000-0000-0000-000000000000' %}"
          data-resume-url="{% url 'job_resume' job.id %}"
          data-messages-url="{% url 'job_messages' job.id %}"
+         data-cards="{% url 'job_referrers' job.id %} #referrers|{% url 'emails_card' job.id %} #emails|{% url 'job_tracker' job.id %} #tracker"
          data-ready-url="{% url 'job_ready' job.id %}"
          data-key-url="{{ gemini_key_url }}"
          {% if run %}data-run-id="{{ run.id }}" data-run-status="{{ run.status }}"{% endif %}
