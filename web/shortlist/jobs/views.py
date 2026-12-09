@@ -8,6 +8,7 @@ from typing import Any, cast
 from uuid import UUID
 
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import models
 from django.db.models import OuterRef, Subquery
@@ -15,8 +16,9 @@ from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import format_html
 from django.utils.http import urlencode
-from django.views.decorators.http import require_GET, require_http_methods
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from django_htmx.http import HttpResponseClientRedirect
 
 from shortlist.accounts.models import User
@@ -24,6 +26,7 @@ from shortlist.emails.views import hr_context
 from shortlist.integrations.earlybird import linking
 from shortlist.outreach import brief
 from shortlist.outreach.views import messages_context
+from shortlist.privacy import services as privacy
 from shortlist.profiles.models import EvidenceItem
 from shortlist.profiles.services import get_profile, owner_contact
 from shortlist.referrers.views import card_context as referrers_card_context
@@ -81,6 +84,10 @@ def inbox(request: HttpRequest) -> HttpResponse:
     items = (
         UserJob.objects.filter(user=user)
         .select_related("job")
+        # The list shows a title and company, never the post (up to 12 KB) or what the
+        # parser read from it: those load only for a row that has no title or company
+        # column yet, once for all of them (delta 2026-12-09).
+        .defer("job__description", "job__parsed")
         # Django 6.1: anything not selected above loads for every row in one query.
         .fetch_mode(models.FETCH_PEERS)
         .annotate(fit_score=Subquery(latest_score), run_status=Subquery(latest_status))
@@ -160,6 +167,32 @@ def detail(request: HttpRequest, job_id: UUID) -> HttpResponse:
     # The messages a run writes need a brief: fill in the default if it's still empty.
     brief.ensure(user, get_profile(user))
     return render(request, "jobs/detail.html", context)
+
+
+@login_required
+@require_POST
+def delete(request: HttpRequest, job_id: UUID) -> HttpResponse:
+    """Delete a job the user doesn't want, with everything Shortlist made for it (delta
+    2026-12-09). From the list, the row goes; from the job's page, back to the list."""
+    user_job = _user_job(request, job_id)
+    title = user_job.job.display_title
+    htmx = getattr(request, "htmx", False)
+    try:
+        privacy.delete_job(_user(request), user_job, timezone.now())
+    except (privacy.JobBusy, privacy.JobDeleteFailed) as exc:
+        if not htmx:
+            messages.error(request, exc.message)
+            return redirect("job_detail", job_id=job_id)
+        response = HttpResponse(format_html('<p class="toast-error">{}</p>', exc.message))
+        response["HX-Retarget"] = "#demo-notice"  # the page's notice line, under the header
+        response["HX-Reswap"] = "innerHTML"
+        return response
+    if htmx and request.POST.get("from") == "list":
+        return HttpResponse("")
+    messages.success(request, f"Deleted “{title}”.")
+    if htmx:
+        return HttpResponseClientRedirect(reverse("jobs"))
+    return redirect("jobs")
 
 
 @login_required

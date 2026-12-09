@@ -12,6 +12,14 @@ Delete everything, in this order:
    AI usage rows (counted under their user id) and the user, whose rows go with them
    (Django's on_delete=CASCADE on every user and job foreign key, pasted jobs included).
 The view then signs them out. The log keeps only the user id and that it happened.
+
+Delete one job (delta 2026-12-09): the user's own work for it goes, the same way and in
+the same order (its PDFs first, then its runs' checkpoints and rows in one transaction).
+A pasted job is the user's own, so the job goes with all of it. An EarlyBird job is
+shared, so only the user's rows for it go (the nightly clean-up removes EarlyBird jobs
+nobody has). What Shortlist's Exa key spent on it stays counted: searches are kept,
+without the job. A free run held by a run that was waiting for an answer goes back. A
+job still being prepared isn't deleted until that's done.
 """
 
 import logging
@@ -19,7 +27,7 @@ from datetime import datetime
 from typing import Any
 
 from django.db import connection, transaction
-from django.db.models import Model, QuerySet
+from django.db.models import F, Model, Q, QuerySet
 
 from shortlist.accounts.models import User
 from shortlist.emails.models import EmailContact
@@ -28,9 +36,10 @@ from shortlist.jobs.models import UserJob
 from shortlist.keys.models import ApiCredential, SecurityEvent
 from shortlist.outreach.models import OutreachDraft
 from shortlist.profiles.models import EvidenceItem, Profile, ProfileEntry
-from shortlist.referrers.models import ReferrerCandidate
+from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 from shortlist.resumes import storage
 from shortlist.resumes.models import ResumeVersion
+from shortlist.runs import stale
 from shortlist.runs.models import LlmUsageDaily, Run
 from shortlist.tasks.maintenance import CHECKPOINT_TABLES
 from shortlist.tracker.models import (
@@ -44,6 +53,24 @@ from shortlist.tracker.models import (
 logger = logging.getLogger(__name__)
 
 FORMAT_VERSION = 1
+
+
+class JobBusy(Exception):
+    """A run for the job is still going: deleting it would pull the job from under it."""
+
+    message = (
+        "Shortlist is still preparing this job, so it wasn't deleted. Delete it once that's "
+        "done: it takes a minute or two."
+    )
+
+
+class JobDeleteFailed(Exception):
+    """Storage didn't delete the job's PDFs; nothing was deleted."""
+
+    message = (
+        "We couldn't delete this job's resume PDFs just now, so nothing was deleted. "
+        "Please try again in a minute."
+    )
 
 
 class DeleteFailed(Exception):
@@ -200,3 +227,54 @@ def delete_everything(user: User) -> None:
         LlmUsageDaily.objects.filter(key_owner=str(user_id)).delete()
         user.delete()
     logger.info("deleted everything user_id=%s", user_id)
+
+
+def delete_job(user: User, user_job: UserJob, now: datetime) -> None:
+    """Remove a job from the user's list, with everything Shortlist made for it. Raises
+    JobBusy (a run is going) or JobDeleteFailed (Storage refused): nothing deleted."""
+    job = user_job.job
+    runs = Run.objects.filter(user=user, job=job)
+    going = runs.filter(status__in=Run.ACTIVE).only("status", "started_at", "created_at")
+    if any(not stale.is_stale(run, now) for run in going):
+        raise JobBusy
+    paths = list(
+        ResumeVersion.objects.filter(user=user, job=job)
+        .exclude(pdf_path="")
+        .values_list("pdf_path", flat=True)
+    )
+    if paths:
+        try:
+            storage.delete_objects(paths)
+        except (storage.StorageError, storage.StorageNotConfigured) as exc:
+            logger.warning("delete job stopped at storage user_id=%s", user.pk)
+            raise JobDeleteFailed from exc
+    with transaction.atomic():
+        run_ids = [str(i) for i in runs.values_list("id", flat=True)]
+        held = runs.filter(trial_reserved=True).count()
+        applications = Application.objects.filter(user=user, job=job).values_list("id", flat=True)
+        page = f"/jobs/{job.id}"
+        Notification.objects.filter(user=user).filter(
+            Q(url=page)
+            | Q(url__startswith=f"{page}/")
+            | Q(url__startswith=f"{page}#")
+            | Q(url__in=[f"/applications/{a}" for a in applications])
+        ).delete()
+        _delete_checkpoints(run_ids)
+        # The month's Exa ledger: kept, without the job.
+        ReferrerSearch.objects.filter(user=user, job=job).update(job=None)
+        if job.owner_id == user.pk:
+            job.delete()  # everything for it goes with it (on_delete=CASCADE)
+        else:
+            for model in (
+                Application,
+                EmailContact,
+                OutreachDraft,
+                ReferrerCandidate,
+                ResumeVersion,
+                Run,
+            ):
+                model.objects.filter(user=user, job=job).delete()
+            user_job.delete()
+        if held:
+            Profile.objects.filter(user=user).update(trial_runs_left=F("trial_runs_left") + held)
+    logger.info("deleted job user_id=%s job_id=%s", user.pk, job.pk)

@@ -142,6 +142,7 @@ def applications(request: HttpRequest) -> HttpResponse:
     rows = list(
         Application.objects.filter(user=_user(request))
         .select_related("job")
+        .defer("job__description", "job__parsed")  # the list shows titles, not posts
         .fetch_mode(models.FETCH_PEERS)  # Django 6.1: no per-row lazy loads
         .order_by("-applied_at")[:200]
     )

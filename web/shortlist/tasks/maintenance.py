@@ -12,6 +12,8 @@ What goes, and when:
   about a company's email (company_mail) after 30; what users' emails showed about a
   domain's forms of address (mail_forms, counts only) a year after the last change;
 - read notifications after 60 days;
+- the embeddings of archived evidence (never searched again; the text stays for what
+  cites it): delta 2026-12-09;
 - rate-limit windows after 2 days; finished task rows after 30, unfinished ones after 2
   (a killed function never finishes them); QStash day counts,
   AI usage counts (llm_usage_daily) and Exa error counts after 90;
@@ -38,6 +40,7 @@ from shortlist.integrations.earlybird.models import DeadLetter, LinkCode
 from shortlist.jobs.models import Job, UserJob
 from shortlist.ops.models import ProviderErrorDay
 from shortlist.outreach.models import OutreachDraft
+from shortlist.profiles.models import EvidenceItem
 from shortlist.referrers.models import ReferrerCandidate
 from shortlist.runs import stale
 from shortlist.runs.models import LlmUsageDaily, RunEvent
@@ -145,6 +148,9 @@ def maintenance() -> dict[str, int]:
         "company_mail": CompanyMail.objects.filter(checked_at__lt=now - 30 * days).delete()[0],
         "mail_forms": MailForm.objects.filter(updated_at__lt=now - 365 * days).delete()[0],
         "notifications": Notification.objects.filter(read_at__lt=now - 60 * days).delete()[0],
+        "archived_embeddings": EvidenceItem.objects.filter(
+            archived_at__isnull=False, embedding__isnull=False
+        ).update(embedding=None, embedding_model=""),
         "rate_counters": RateCounter.objects.filter(window_start__lt=now - 2 * days).delete()[0],
         "task_results": TaskRecord.objects.filter(finished_at__lt=now - 30 * days).delete()[0],
         "stuck_tasks": _stuck_tasks(now),

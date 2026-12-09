@@ -22,6 +22,7 @@ from shortlist.accounts.models import User
 from shortlist.common.models import RateCounter
 from shortlist.emails.models import CompanyMail, EmailContact, MailForm
 from shortlist.outreach.models import OutreachDraft
+from shortlist.profiles.models import EvidenceItem
 from shortlist.profiles.services import get_profile
 from shortlist.referrers.models import ReferrerCandidate
 from shortlist.runs.models import LlmUsageDaily, Run, RunEvent
@@ -414,6 +415,23 @@ def test_the_nightly_clean_up_closes_runs_nobody_will_finish(user: User) -> None
         assert get_profile(owner).trial_runs_left == trials[owner.pk] + back
     assert not TaskRecord.objects.filter(pk=stuck_task.pk).exists()
     assert maintenance.call()["stale_runs"] == 0
+
+
+def test_archived_evidence_loses_its_vector_overnight(user: User) -> None:
+    """Archived evidence is kept for what cites it but never searched (delta 2026-12-09)."""
+    vector = [0.1] * 768
+    old = EvidenceItem.objects.create(
+        user=user, source="note", source_ref="Note", text="old", archived_at=timezone.now()
+    )
+    live = EvidenceItem.objects.create(user=user, source="note", source_ref="Note", text="live")
+    EvidenceItem.objects.filter(pk__in=[old.pk, live.pk]).update(
+        embedding=vector, embedding_model="m1"
+    )
+    assert maintenance.call()["archived_embeddings"] == 1
+    old.refresh_from_db()
+    live.refresh_from_db()
+    assert old.embedding is None and old.embedding_model == "" and old.text == "old"
+    assert live.embedding is not None and live.embedding_model == "m1"
 
 
 def test_checkpoints_of_old_finished_runs_go_however_many_there_are(user: User) -> None:
