@@ -46,6 +46,46 @@ def test_what_google_says_becomes_a_plain_message(reply: httpx.Response, message
     assert validators.check("gemini", KEY) == validators.Check(False, message)
 
 
+# Not captured from a live key (we have no such project). The first message is Google's
+# wording as users quote it on Google's AI developer forum (December 2026); for the
+# second, only the reason comes from Google's docs and the message is a stand-in.
+NO_FREE_TIER = {
+    "error": {
+        "code": 403,
+        "message": "The Gemini API free tier is not available for this project. To use the "
+        "Gemini API, please set up billing to upgrade to the paid tier.",
+        "status": "PERMISSION_DENIED",
+    }
+}
+VERIFY = {
+    "error": {
+        "code": 403,
+        "message": "Verify this project to use the Gemini API free tier.",
+        "status": "PERMISSION_DENIED",
+        "details": [
+            {
+                "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                "reason": "FREE_TIER_VERIFICATION_REQUIRED",
+                "domain": "googleapis.com",
+            }
+        ],
+    }
+}
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("body", "kind"),
+    [(NO_FREE_TIER, gemini.NO_FREE_TIER), (VERIFY, gemini.VERIFY)],
+)
+def test_a_project_without_the_free_tier_says_so(body: dict[str, Any], kind: str) -> None:
+    """Pasting the key again can't fix these, so they don't say "paste all of it"."""
+    respx.get(MODELS).respond(403, json=body)
+    check = validators.check("gemini", KEY)
+    assert check == validators.Check(False, gemini.MESSAGES[kind])
+    assert "billing" not in check.message or "Don't set up billing" in check.message
+
+
 @respx.mock
 def test_no_answer_from_google() -> None:
     respx.get(MODELS).mock(side_effect=httpx.ConnectTimeout("slow"))

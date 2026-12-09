@@ -4,6 +4,7 @@ shown back, and the guides' content."""
 from pathlib import Path
 
 import pytest
+from PIL import Image  # Pillow comes with fpdf2
 
 from shortlist.common import crypto
 from shortlist.keys import guides, services
@@ -67,6 +68,8 @@ def test_each_guide_has_the_specs_four_steps_and_notes(provider: str) -> None:
         image = STATIC / shot.path
         assert image.is_file(), shot.path
         assert shot.alt and shot.caption
+        with Image.open(image) as picture:  # the page reserves this space while it loads
+            assert picture.size == (shot.width, shot.height), shot.path
     notes = " ".join(guide.notes)
     for point in ("Free", "card", "What goes where", "delete the key"):
         assert point in notes
