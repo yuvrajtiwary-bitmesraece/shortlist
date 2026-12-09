@@ -66,6 +66,7 @@ MIDDLEWARE = [
     "shortlist.common.request_cache.RequestCacheMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "shortlist.ops.middleware.PermissionsPolicyMiddleware",
+    "shortlist.ops.middleware.SpeculationRulesMiddleware",
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",

@@ -13,11 +13,14 @@ import respx
 from cryptography.fernet import Fernet
 from django.apps import apps
 from django.core.management import call_command
-from django.test import Client
+from django.db import connection
+from django.http import HttpRequest, HttpResponse
+from django.test import Client, RequestFactory
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from shortlist.accounts.models import User
-from shortlist.common import crypto, ratelimit
+from shortlist.common import crypto, ratelimit, request_cache
 from shortlist.keys import services
 from shortlist.keys.models import ApiCredential, SecurityEvent
 from shortlist.keys.views import TOO_MANY_CHECKS
@@ -225,3 +228,34 @@ def test_rotation_re_encrypts_keys_and_phone_numbers(user: User, settings: Any) 
     assert crypto.decrypt(credential.ciphertext) == KEY
     profile.refresh_from_db()
     assert profile.phone == "+91 98765 43210"
+
+
+def test_in_a_request_the_key_and_counts_are_read_once_and_never_stale(
+    rf: RequestFactory, user: User
+) -> None:
+    """The job page reads the key row and today's counts once (common/request_cache).
+    Saving, marking or removing a key and counting a use show at once all the same."""
+    seen: dict[str, Any] = {}
+
+    def view(request: HttpRequest) -> HttpResponse:
+        now = timezone.now()
+        with CaptureQueriesContext(connection) as reads:
+            assert services.get(user, "exa") is None and services.get(user, "exa") is None
+            assert ratelimit.left(user, ratelimit.EMAIL_SEARCHES, now) == 10
+            assert ratelimit.left(user, ratelimit.EMAIL_SEARCHES, now) == 10
+        seen["reads"] = len(reads.captured_queries)
+        credential = services.save(user, "exa", "k" * 32, now=now)
+        saved = services.get(user, "exa")
+        assert saved is not None and saved.pk == credential.pk
+        services.mark(credential, ApiCredential.Status.INVALID)
+        marked = services.get(user, "exa")
+        assert marked is not None and marked.status == ApiCredential.Status.INVALID
+        assert services.remove(user, "exa") and services.get(user, "exa") is None
+        assert ratelimit.hit(user, ratelimit.EMAIL_SEARCHES, now)
+        assert ratelimit.left(user, ratelimit.EMAIL_SEARCHES, now) == 9
+        ratelimit.refund(user, ratelimit.EMAIL_SEARCHES, now)
+        assert ratelimit.left(user, ratelimit.EMAIL_SEARCHES, now) == 10
+        return HttpResponse("ok")
+
+    assert request_cache.RequestCacheMiddleware(view)(rf.get("/")).status_code == 200
+    assert seen["reads"] == 2  # one for the key, one for the count

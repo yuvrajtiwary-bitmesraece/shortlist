@@ -84,6 +84,26 @@ class PermissionsPolicyMiddleware:
         return response
 
 
+# Where a page's speculation rules are (ops/views.py SPECULATION_RULES). A header, not
+# a <script type="speculationrules">, because the CSP allows no inline scripts.
+SPECULATION_RULES_HEADER = '"/speculation-rules.json"'
+
+
+class SpeculationRulesMiddleware:
+    """Names the speculation rules on full HTML pages; HTMX parts and files don't need
+    them."""
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponseBase]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponseBase:
+        response = self.get_response(request)
+        page = response.get("Content-Type", "").startswith("text/html")
+        if page and "HX-Request" not in request.headers:
+            response.headers.setdefault("Speculation-Rules", SPECULATION_RULES_HEADER)
+        return response
+
+
 class HtmxLoginRedirectMiddleware:
     """A signed-out HTMX request gets a full-page trip to the sign-in page. Without this,
     login_required's 302 is followed by the browser and the whole sign-in page is drawn

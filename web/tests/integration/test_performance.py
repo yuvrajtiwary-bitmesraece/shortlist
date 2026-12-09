@@ -90,3 +90,21 @@ def test_inbox_and_applications_use_their_indexes(sample: User) -> None:
         _report(f"{title} with sequential scans off", indexed)
         # The list's own index (no sort needed) or at least another index on user_id.
         assert index in indexed or "Index" in indexed, f"{title}: no index path\n{indexed}"
+
+
+JOB_PAGE_QUERIES = 21  # was 24: the key row read four times, today's searches twice
+
+
+def test_the_job_page_reads_little(client: Client, sample: User) -> None:
+    """A job page with a fit report, an application and messages: each row is read once
+    (common/request_cache). The list is in the message when it fails."""
+    user_job = UserJob.objects.filter(user=sample).order_by("created_at").first()
+    assert user_job is not None
+    path = f"/jobs/{user_job.job_id}"
+    client.get(path)  # warm
+    with CaptureQueriesContext(connection) as captured:
+        assert client.get(path).status_code == 200
+    listing = "\n".join(
+        f"{n}: {q['sql'][:220]}" for n, q in enumerate(captured.captured_queries, 1)
+    )
+    assert len(captured.captured_queries) <= JOB_PAGE_QUERIES, listing

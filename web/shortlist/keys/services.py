@@ -10,7 +10,7 @@ from typing import Any
 
 from django.db import transaction
 
-from shortlist.common import crypto
+from shortlist.common import crypto, request_cache
 
 from .models import ApiCredential, SecurityEvent
 
@@ -45,8 +45,18 @@ def clean_key(raw: str) -> str:
     return key
 
 
+def _cached(user: Any, provider: str) -> tuple[str, Any, str]:
+    return ("key", user.pk, provider)
+
+
 def get(user: Any, provider: str) -> ApiCredential | None:
-    return ApiCredential.objects.filter(user=user, provider=provider).first()
+    """The user's key row for `provider`, read once per request: the job page's trial
+    line and its people and HR cards each asked for it. Everything below that changes
+    the row forgets it."""
+    return request_cache.get_or_make(
+        _cached(user, provider),
+        lambda: ApiCredential.objects.filter(user=user, provider=provider).first(),
+    )
 
 
 def reveal(credential: ApiCredential) -> str:
@@ -71,6 +81,7 @@ def save(user: Any, provider: str, key: str, *, now: datetime) -> ApiCredential:
             },
         )
         SecurityEvent.objects.create(user=user, type=SecurityEvent.Type.KEY_ADDED)
+    request_cache.forget(_cached(user, provider))
     return credential
 
 
@@ -79,12 +90,14 @@ def remove(user: Any, provider: str) -> bool:
         deleted, _ = ApiCredential.objects.filter(user=user, provider=provider).delete()
         if deleted:
             SecurityEvent.objects.create(user=user, type=SecurityEvent.Type.KEY_REMOVED)
+    request_cache.forget(_cached(user, provider))
     return bool(deleted)
 
 
 def mark(credential: ApiCredential, status: str) -> None:
     ApiCredential.objects.filter(pk=credential.pk).update(status=status)
     credential.status = status
+    request_cache.forget(("key", credential.user_id, credential.provider))
 
 
 def record_use(credential: ApiCredential, *, credits_left: int | None, now: datetime) -> None:
@@ -98,3 +111,4 @@ def record_use(credential: ApiCredential, *, credits_left: int | None, now: date
     ApiCredential.objects.filter(pk=credential.pk).update(**fields)
     for name, value in fields.items():
         setattr(credential, name, value)
+    request_cache.forget(("key", credential.user_id, credential.provider))

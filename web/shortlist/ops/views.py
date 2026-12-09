@@ -12,6 +12,48 @@ from . import status
 
 logger = logging.getLogger(__name__)
 
+# Speculation rules (Chrome, Edge): a page's HTML is fetched the moment a link is
+# pressed, so it's usually there by the time the click ends. Prefetch only, never
+# prerender: that would run a job page's scripts, and with them its calls to the AI
+# service. "conservative" waits for the press, so nothing is fetched for a link the
+# user only passed over. Only pages whose GET changes nothing are listed: never
+# /notifications (opening it marks them read), /demo, /eb/, sign-in pages, or a job's
+# and an application's parts (/jobs/<id>/...).
+SPECULATION_RULES = {
+    "prefetch": [
+        {
+            "where": {
+                "and": [
+                    {
+                        "href_matches": [
+                            "/",
+                            "/jobs/*",
+                            "/applications",
+                            "/applications/*",
+                            "/stats",
+                            "/onboarding/",
+                            "/settings",
+                            "/status",
+                            "/privacy",
+                        ]
+                    },
+                    {"not": {"href_matches": ["/jobs/*/*", "/applications/*/*"]}},
+                ]
+            },
+            "eagerness": "conservative",
+        }
+    ]
+}
+
+
+@require_GET
+def speculation_rules(request: HttpRequest) -> JsonResponse:
+    """The rules every page names in its Speculation-Rules header (ops/middleware.py).
+    The same for everyone, so browsers and Vercel's edge keep it for a day."""
+    response = JsonResponse(SPECULATION_RULES, content_type="application/speculationrules+json")
+    response["Cache-Control"] = "public, max-age=86400, s-maxage=86400"
+    return response
+
 
 @require_GET
 def healthz(request: HttpRequest) -> JsonResponse:

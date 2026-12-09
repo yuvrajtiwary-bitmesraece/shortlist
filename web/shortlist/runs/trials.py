@@ -17,6 +17,7 @@ from django.db.models import Q, Sum
 
 from shortlist.accounts.models import User
 from shortlist.common import pacific
+from shortlist.keys import services as key_services
 from shortlist.keys.models import ApiCredential
 from shortlist.profiles.services import get_profile
 
@@ -84,7 +85,7 @@ def app_budget(now: datetime) -> Budget:
 
 
 def access(user: User, now: datetime) -> Access:
-    key = ApiCredential.objects.filter(user=user, provider=ApiCredential.Provider.GEMINI).first()
+    key = key_services.get(user, ApiCredential.Provider.GEMINI)
     trials = max(0, get_profile(user).trial_runs_left)
     if key is not None and key.status == ApiCredential.Status.OK:
         return Access(OWN_KEY, True, trials, "Runs use your own Gemini key.", needs_key=False)

@@ -17,12 +17,15 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 import respx
-from django.test import Client
+from django.db import connection
+from django.http import HttpRequest, HttpResponse
+from django.test import Client, RequestFactory
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from django.utils.html import escape
 
 from shortlist.accounts.models import User
-from shortlist.common import ratelimit
+from shortlist.common import ratelimit, request_cache
 from shortlist.emails import finder, services
 from shortlist.emails.finder import Seen
 from shortlist.emails.models import CompanyMail, EmailContact, MailForm
@@ -32,6 +35,7 @@ from shortlist.keys import services as keys
 from shortlist.outreach.models import OutreachDraft
 from shortlist.profiles.models import Profile
 from shortlist.profiles.services import get_profile
+from shortlist.referrers import services as referrers
 from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 from shortlist.tracker import followups
 from shortlist.tracker.models import Application
@@ -1043,3 +1047,32 @@ def test_the_card_says_who_runs_the_mail(signed_in: Client, user: User, lookup: 
     assert f"{DOMAIN}'s mail runs on Google Workspace" in page
     page = guess_for(signed_in, job, meera)
     assert "runs on Google Workspace, which sends back a bounce" in page
+
+
+def test_in_a_request_the_domain_and_budget_are_read_once_and_never_stale(
+    rf: RequestFactory, user: User
+) -> None:
+    """The people and HR cards share one read of the company's mail row and of the Exa
+    budget (common/request_cache); what a look-up writes shows at once."""
+    job = domain_job(user)
+    mail = CompanyMail.objects.create(domain=DOMAIN, mx=True, checked_at=timezone.now())
+    seen: dict[str, Any] = {}
+
+    def view(request: HttpRequest) -> HttpResponse:
+        now = timezone.now()
+        with CaptureQueriesContext(connection) as reads:
+            assert services.mail_for(job) == services.mail_for(job) == mail
+            assert referrers.exa_spent(now) == referrers.exa_spent(now) == (0, 0)
+        seen["reads"] = len(reads.captured_queries)
+        services._merge(mail, [Seen(email=f"asha.rao@{DOMAIN}", where=f"https://{DOMAIN}/team")])
+        merged = services.mail_for(job)
+        assert merged is not None and merged.counts.get("person") == 1
+        ReferrerSearch.objects.create(
+            user=user, job=job, company_domain=DOMAIN, provider=referrers.EXA, cost_usd_micros=5_000
+        )
+        referrers.forget_exa_spent()
+        assert referrers.exa_spent(now) == (5_000, 5_000)
+        return HttpResponse("ok")
+
+    assert request_cache.RequestCacheMiddleware(view)(rf.get("/")).status_code == 200
+    assert seen["reads"] == 2
