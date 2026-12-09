@@ -41,12 +41,12 @@ logger = logging.getLogger(__name__)
 
 HEARTBEAT_S = 10.0  # Vercel: keep idle streams alive with periodic data
 STALE_RUN_S = 600  # longer than any function may run (300 s on Vercel Hobby)
-UNANSWERED_S = 86_400  # a deal-breaker question left a day gives its trial back
+UNANSWERED_S = 86_400  # a deal-breaker question left a day closes the run (its trial is used)
 
 DONE = "Fit check done."
 STOPPED = "Stopped here, as you chose. Your fit report stays on this page."
 STALE = "This run stopped unexpectedly. Please start it again."
-UNANSWERED = "This run waited a day for your answer, so it stopped. Your free run is back."
+UNANSWERED = "This run waited a day for your answer, so it stopped. Its fit report stays."
 ACTIVE = "You already have a run going. Wait for it to finish, then try again."
 TIMED_OUT = "This took too long and stopped. Try again: it picks up where it left off."
 GENERIC = "Something went wrong on our side. Please try again."
