@@ -172,9 +172,16 @@ def test_a_row_reads_back_as_a_django_result() -> None:
 
 
 def test_the_schedules() -> None:
-    # Spec 3.13: the three schedules (the consumer's only while EarlyBird is on).
-    assert set(SCHEDULES) == {"consume_earlybird", "daily_followups", "maintenance"}
+    # Spec 3.13 (the consumer's only while EarlyBird is on), and the reminders after the
+    # follow-up pass (delta 2026-12-09).
+    assert set(SCHEDULES) == {
+        "consume_earlybird",
+        "daily_followups",
+        "daily_reminders",
+        "maintenance",
+    }
     assert SCHEDULES["daily_followups"].cron == "CRON_TZ=Asia/Kolkata 15 10 * * *"
+    assert SCHEDULES["daily_reminders"].cron == "CRON_TZ=Asia/Kolkata 0 11 * * *"
     assert SCHEDULES["maintenance"].cron == "CRON_TZ=Asia/Kolkata 45 3 * * *"
     assert SCHEDULES["daily_followups"].schedule_id == "shortlist-daily-followups"
     for s in SCHEDULES.values():
@@ -220,7 +227,7 @@ def test_setup_schedules_creates_each_with_its_fixed_id() -> None:
         )
         mock.get("https://qstash.upstash.io/v2/schedules").mock(side_effect=listed)
         call_command("setup_schedules", stdout=out)
-    assert create.call_count == 2
+    assert create.call_count == 3
     sent = {c.request.headers["Upstash-Schedule-Id"]: c.request for c in create.calls}
     first = sent["shortlist-daily-followups"]
     assert first.headers["Upstash-Cron"] == "CRON_TZ=Asia/Kolkata 15 10 * * *"
@@ -299,6 +306,7 @@ def test_with_earlybird_on_the_consumer_schedule_is_created_without_retries() ->
     assert set(sent) == {
         "shortlist-consume-earlybird",
         "shortlist-daily-followups",
+        "shortlist-daily-reminders",
         "shortlist-maintenance",
     }
     consumer = sent["shortlist-consume-earlybird"]

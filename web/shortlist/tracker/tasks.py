@@ -1,4 +1,5 @@
-"""The tracker's background task (spec 3.11, 3.13): the 10:15 IST schedule runs it."""
+"""The tracker's background tasks (spec 3.11, 3.13): the 10:15 IST follow-up pass, and
+the 11:00 IST reminders (delta 2026-12-09)."""
 
 import time
 from datetime import datetime
@@ -7,7 +8,7 @@ from typing import Any
 from django.tasks import task
 from django.utils import timezone
 
-from . import followups
+from . import followups, reminders
 
 TIME_BUDGET_S = 200  # of Vercel's 300: the rest goes to a fresh task
 
@@ -21,3 +22,13 @@ def daily_followups(now: str = "") -> dict[str, Any]:
     if result.more and result.done:
         daily_followups.enqueue(now=moment.isoformat())
     return followups.summary(result)
+
+
+@task
+def daily_reminders(now: str = "") -> dict[str, Any]:
+    """Notifications and emails for users with something new waiting (reminders.py)."""
+    moment = datetime.fromisoformat(now) if now else timezone.now()
+    result = reminders.run_daily(moment, deadline=time.monotonic() + TIME_BUDGET_S)
+    if result.more and result.reminded:
+        daily_reminders.enqueue(now=moment.isoformat())
+    return reminders.summary(result)

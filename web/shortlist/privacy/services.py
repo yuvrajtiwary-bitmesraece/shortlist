@@ -33,7 +33,13 @@ from shortlist.resumes import storage
 from shortlist.resumes.models import ResumeVersion
 from shortlist.runs.models import LlmUsageDaily, Run
 from shortlist.tasks.maintenance import CHECKPOINT_TABLES
-from shortlist.tracker.models import Application, ApplicationEvent, Notification
+from shortlist.tracker.models import (
+    Application,
+    ApplicationEvent,
+    Notification,
+    PushSubscription,
+    Reminders,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +127,18 @@ def export_data(user: User, now: datetime) -> dict[str, Any]:
         "notifications": _rows(
             Notification.objects.filter(user=user).order_by("created_at"), exclude=("user",)
         ),
+        "reminders": {
+            "settings": _rows(Reminders.objects.filter(user=user), exclude=("user",)),
+            # The device and dates only: the address and keys only work for Shortlist.
+            "devices": [
+                {
+                    "device": sub.device,
+                    "created_at": sub.created_at,
+                    "last_sent_at": sub.last_sent_at,
+                }
+                for sub in PushSubscription.objects.filter(user=user).order_by("created_at")
+            ],
+        },
         "keys": [
             {
                 "provider": key.provider,

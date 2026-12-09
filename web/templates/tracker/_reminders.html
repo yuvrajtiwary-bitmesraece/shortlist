@@ -1,0 +1,36 @@
+{% comment %}
+Settings → Reminders (tracker/reminders.py). Notifications are per device and driven by
+static/js/push.js; the email row is swapped in place by HTMX.
+{% endcomment %}
+{% with r=reminders %}
+<section id="reminders-card" class="card mt-6" aria-labelledby="reminders-heading"
+         data-push-key="{{ r.push_key }}" data-csrf="{{ csrf_token }}"
+         data-subscribe-url="{% url 'push_subscribe' %}" data-remove-url="{% url 'push_remove' %}" data-test-url="{% url 'push_test' %}">
+  <h2 id="reminders-heading" class="text-lg font-semibold">Reminders</h2>
+  <p class="mt-1 text-sm text-ink-400">When something new is waiting on you (a resume to review, a job to apply to, a follow-up that's due), Shortlist tells you once that day, around 11 AM IST. Nothing waiting, nothing sent.</p>
+
+  <div class="mt-4 divide-y divide-white/[0.06]">
+    <div class="py-3" data-push-row>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <span class="min-w-0">
+          <span class="block text-sm font-medium text-white">Notifications on this device</span>
+          <span class="mt-0.5 flex items-center gap-1.5 text-xs text-ink-400" data-push-status>
+            <span class="dot text-ink-600" aria-hidden="true"></span><span data-push-text>{% if r.push_key %}Checking this browser…{% else %}Not set up on this site yet{% endif %}</span>
+          </span>
+        </span>
+        {% if r.push_key %}
+        <span class="flex flex-wrap gap-2">
+          <button type="button" class="btn btn-primary py-1.5" data-push-on hidden>Turn on</button>
+          <button type="button" class="btn btn-secondary py-1.5" data-push-test hidden>Send a test</button>
+          <button type="button" class="btn btn-secondary py-1.5" data-push-off hidden>Turn off</button>
+        </span>
+        {% endif %}
+      </div>
+      <p class="mt-3 text-sm text-ink-400" data-push-hint hidden>On iPhone or iPad: tap <span class="font-medium text-ink-200">Share</span>, then <span class="font-medium text-ink-200">Add to Home Screen</span>. Open Shortlist from your Home Screen, come back here and turn this on.</p>
+      <p class="mt-3" role="status" aria-live="polite" data-push-note hidden></p>
+      {% if r.devices %}<p class="mt-2 text-xs text-ink-500">On for {{ r.devices }} device{{ r.devices|pluralize }} in all.</p>{% endif %}
+    </div>
+    {% include "tracker/_reminders_email.html" %}
+  </div>
+</section>
+{% endwith %}

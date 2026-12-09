@@ -145,3 +145,45 @@ class Notification(models.Model):
 
     def __str__(self) -> str:
         return f"{self.kind} {self.id}"
+
+
+class PushSubscription(models.Model):
+    """A browser that turned on notifications (Settings → Reminders). The endpoint is an
+    address at that browser's push service; the keys encrypt messages for it alone."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="push_subscriptions"
+    )
+    endpoint = models.URLField(max_length=1000, unique=True)
+    p256dh = models.CharField(max_length=200)
+    auth = models.CharField(max_length=100)
+    device = models.CharField(max_length=80, blank=True)  # "Chrome on Android"
+    failures = models.PositiveSmallIntegerField(default=0)  # in a row
+    last_sent_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "push_subscriptions"
+
+    def __str__(self) -> str:
+        return f"{self.device or 'browser'} {self.id}"
+
+
+class Reminders(models.Model):
+    """A user's reminder choice and what their last reminder covered, so the same things
+    aren't sent every day (tracker/reminders.py)."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, primary_key=True, on_delete=models.CASCADE, related_name="+"
+    )
+    email = models.BooleanField(default=True)
+    last_sent_at = models.DateTimeField(null=True, blank=True)
+    last_keys = ArrayField(models.CharField(max_length=80), default=list, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "reminders"
+
+    def __str__(self) -> str:
+        return f"reminders {self.user_id}"

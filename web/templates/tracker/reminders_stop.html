@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block head_title %}Reminder emails · Shortlist{% endblock head_title %}
+{% block content %}
+<section class="mx-auto max-w-lg">
+  <p class="eyebrow">Reminder emails</p>
+  {% if invalid %}
+    <h1 class="mt-2 text-2xl font-semibold">That link doesn't work</h1>
+    <p class="mt-3 text-ink-300">It may have been cut short. You can turn reminder emails off in Settings after signing in.</p>
+    <a href="{% url 'settings' %}" class="btn btn-secondary mt-6">Open Settings</a>
+  {% elif stopped %}
+    <h1 class="mt-2 text-2xl font-semibold">Stopped</h1>
+    <p class="mt-3 text-ink-300">No more reminder emails to <span class="break-all text-white">{{ email }}</span>. You can turn them back on in Settings any time.</p>
+    <a href="{% url 'settings' %}" class="btn btn-secondary mt-6">Open Settings</a>
+  {% else %}
+    <h1 class="mt-2 text-2xl font-semibold">Stop reminder emails?</h1>
+    <p class="mt-3 text-ink-300">Shortlist emails <span class="break-all text-white">{{ email }}</span> when something new is waiting on you, at most once a day.</p>
+    <form method="post" class="mt-6">
+      <button type="submit" class="btn btn-primary">Stop these emails</button>
+    </form>
+  {% endif %}
+</section>
+{% endblock content %}

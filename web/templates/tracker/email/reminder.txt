@@ -1,0 +1,20 @@
+{% autoescape off %}Hi {{ name|default:"there" }},
+{% if test %}
+This is a test of Shortlist's reminder emails. You'll get one like it when something new is waiting on you.
+{% endif %}{% if items %}
+{{ headline }} in Shortlist:
+{% for item in items %}
+- {{ item.title }}
+  {{ item.detail }}
+  {{ item.url }}
+{% endfor %}{% if more %}
+And {{ more }} more: {{ home }}
+{% endif %}{% else %}
+Nothing is waiting on you right now.
+{% endif %}
+Open Shortlist: {{ home }}
+
+You get this when something new is waiting on you, at most once a day.
+Stop these emails: {{ stop }}
+Change it in Settings: {{ settings }}
+{% endautoescape %}

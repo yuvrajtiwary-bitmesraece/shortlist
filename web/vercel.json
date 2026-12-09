@@ -3,6 +3,7 @@
   "regions": ["bom1"],
   "crons": [
     { "path": "/internal/cron/maintenance", "schedule": "0 22 * * *" },
-    { "path": "/internal/cron/daily_followups", "schedule": "0 4 * * *" }
+    { "path": "/internal/cron/daily_followups", "schedule": "0 4 * * *" },
+    { "path": "/internal/cron/daily_reminders", "schedule": "0 5 * * *" }
   ]
 }

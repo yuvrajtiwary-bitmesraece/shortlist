@@ -14,6 +14,7 @@ from shortlist.referrers import views as referrers
 from shortlist.resumes import views as resumes
 from shortlist.runs.views import ai_token, run_events
 from shortlist.tasks import views as internal
+from shortlist.tracker import reminder_views as reminders
 from shortlist.tracker import views as tracker
 
 # The admin has no password form: it sends people to Google sign-in, and only
@@ -98,6 +99,12 @@ urlpatterns = [
     ),
     path("eb/<uuid:posting_id>", earlybird.open_posting, name="earlybird_posting"),
     path("settings", outreach.settings_page, name="settings"),
+    path("reminders/email", reminders.email_row, name="reminders_email"),
+    path("reminders/push", reminders.push_subscribe, name="push_subscribe"),
+    path("reminders/push/remove", reminders.push_remove, name="push_remove"),
+    path("reminders/push/test", reminders.push_test, name="push_test"),
+    path("reminders/stop/<str:token>", reminders.stop, name="reminders_stop"),
+    path("sw.js", reminders.service_worker, name="service_worker"),
     path("settings/earlybird", earlybird.card, name="earlybird_card"),
     path("privacy", privacy.privacy_page, name="privacy"),
     path("privacy/export", privacy.export, name="privacy_export"),

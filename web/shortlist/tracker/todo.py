@@ -31,6 +31,7 @@ class Todo:
     detail: str
     url: str
     since: datetime  # when it started waiting: oldest first
+    key: str = ""  # the same thing keeps the same key, so reminders can tell what's new
 
 
 def _company(job: Job) -> str:
@@ -66,6 +67,7 @@ def _reviews(user: Any, now: datetime) -> list[Todo]:
                     f"{run.job.display_title} · waiting since {_ago(run.created_at, now)}",
                     reverse("job_detail", args=[run.job_id]),
                     run.created_at,
+                    f"review:{run.id}",
                 )
             )
     return out
@@ -99,6 +101,7 @@ def _unsent(user: Any, now: datetime) -> list[Todo]:
                 "Send it, then tap “I applied”.",
                 reverse("job_detail", args=[version.job_id]),
                 ready,
+                f"apply:{version.job_id}",
             )
         )
     return out
@@ -130,6 +133,7 @@ def _due(user: Any, now: datetime) -> list[Todo]:
                     f"Applied {_ago(application.applied_at, now)}. One tap to say.",
                     reverse("application_check", args=[application.id]),
                     since,
+                    f"check:{application.id}",
                 )
             )
         elif application.next_action in (
@@ -143,6 +147,7 @@ def _due(user: Any, now: datetime) -> list[Todo]:
                     f"Day {day} since you applied: a short, polite nudge.",
                     detail_url,
                     since,
+                    f"{application.next_action}:{application.id}",
                 )
             )
         else:
@@ -153,13 +158,20 @@ def _due(user: Any, now: datetime) -> list[Todo]:
                     f"No reply in {day} days: mark it and move on.",
                     detail_url,
                     since,
+                    f"close:{application.id}",
                 )
             )
     return out
 
 
-def for_user(user: Any, now: datetime) -> tuple[list[Todo], int]:
-    """The oldest waiting items first (at most MAX_SHOWN), and how many there are."""
+def waiting(user: Any, now: datetime) -> list[Todo]:
+    """Everything waiting on the user, oldest first."""
     items = [*_reviews(user, now), *_unsent(user, now), *_due(user, now)]
     items.sort(key=lambda t: t.since)
+    return items
+
+
+def for_user(user: Any, now: datetime) -> tuple[list[Todo], int]:
+    """The oldest waiting items first (at most MAX_SHOWN), and how many there are."""
+    items = waiting(user, now)
     return items[:MAX_SHOWN], len(items)
