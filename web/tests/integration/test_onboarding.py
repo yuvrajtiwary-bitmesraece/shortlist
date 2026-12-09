@@ -441,6 +441,8 @@ def test_reconfirming_archives_old_resume_evidence_keeps_github_and_reuses_vecto
 
     first.refresh_from_db()
     assert first.archived_at is not None  # still there, so old citations resolve
+    # Its vector went once copied: archived evidence is never searched (delta 2026-12-09).
+    assert first.embedding is None and first.embedding_model == ""
     active = EvidenceItem.objects.filter(user=user, archived_at__isnull=True)
     assert active.filter(text=B1).get().embedding_model == "m1"  # vector copied, not re-bought
     assert active.filter(text=B2 + " (ask [EMAIL])").get().embedding_model == ""

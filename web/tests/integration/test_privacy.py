@@ -4,6 +4,7 @@ is mocked with respx. Needs Postgres (CI)."""
 
 import json
 import secrets
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -12,16 +13,25 @@ import respx
 from django.db import connection
 from django.test import Client
 from django.utils import timezone
+from django.utils.html import escape
 
 from shortlist.accounts.models import User
+from shortlist.emails.models import EmailContact
 from shortlist.jobs.models import Job, UserJob
 from shortlist.keys import services as keys
 from shortlist.keys.models import ApiCredential, SecurityEvent
+from shortlist.outreach.models import OutreachDraft
+from shortlist.privacy.services import JobBusy, JobDeleteFailed
 from shortlist.profiles.models import EvidenceItem, Profile
 from shortlist.profiles.services import get_profile
+from shortlist.referrers import services as referrers
+from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 from shortlist.resumes.models import ResumeVersion
 from shortlist.runs.models import LlmUsageDaily, Run
+from shortlist.tracker.models import Application, Notification
 
+from .test_jobs import add
+from .test_referrers import found
 from .test_resumes import _resume
 
 pytestmark = pytest.mark.django_db
@@ -213,3 +223,136 @@ def test_without_files_storage_isnt_needed(signed_in: Client, user: User) -> Non
     response = signed_in.post("/privacy/delete", {"confirm": "delete"})
     assert response.status_code == 302
     assert not User.objects.filter(pk=user.pk).exists()
+
+
+# --- Deleting one job (delta 2026-12-09) ---
+
+
+def _work_for(user: User, job: Job) -> None:
+    """What Shortlist makes for a job: people found (and what Exa charged for it), an
+    email, a draft, the application and notifications about it."""
+    found(user, job)
+    EmailContact.objects.create(
+        user=user, job=job, email="careers@northwind.example", source=EmailContact.Source.INBOX
+    )
+    OutreachDraft.objects.create(
+        user=user, job=job, kind=OutreachDraft.Kind.CONNECTION_NOTE, body="Hi"
+    )
+    application = Application.objects.create(user=user, job=job, applied_at=timezone.now())
+    for url in (f"/jobs/{job.id}", f"/jobs/{job.id}#tracker", f"/applications/{application.id}"):
+        Notification.objects.create(user=user, kind="followup", text="Follow up", url=url)
+    ReferrerSearch.objects.filter(user=user, job=job).update(cost_usd_micros=35_000)
+
+
+@respx.mock
+def test_deleting_a_job_removes_everything_made_for_it(
+    signed_in: Client, user: User, other: User, storage: Any
+) -> None:
+    version = everything(user)
+    job = version.job
+    _work_for(user, job)
+    Notification.objects.create(user=user, kind="other", text="Hi", url="/jobs/")
+    theirs = everything(other)
+    _checkpoint_table()
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO checkpoints VALUES (%s), (%s)", [str(version.run_id), str(theirs.run_id)]
+        )
+    pdf = respx.delete(f"{BUCKET}/{version.pdf_path}").respond(204)
+    spent = referrers.exa_spent_micros(timezone.now())
+
+    response = signed_in.post(
+        f"/jobs/{job.id}/delete", {"from": "list"}, headers={"HX-Request": "true"}
+    )
+
+    assert response.status_code == 200 and response.content == b""  # the row goes
+    assert pdf.called and len(respx.calls) == 1
+    assert not Job.objects.filter(pk=job.pk).exists()  # a pasted job is theirs alone
+    for model in (UserJob, Run, ResumeVersion, ReferrerCandidate, EmailContact, OutreachDraft,
+                  Application):  # fmt: skip
+        assert not model.objects.filter(user=user).exists(), model.__name__
+    assert list(Notification.objects.filter(user=user).values_list("url", flat=True)) == ["/jobs/"]
+    assert _checkpoints() == [str(theirs.run_id)]
+    # What Shortlist's Exa key spent stays counted: the search is kept, without the job.
+    assert referrers.exa_spent_micros(timezone.now()) == spent == 35_000
+    assert ReferrerSearch.objects.get(user=user).job is None
+    # The other user is untouched.
+    assert Run.objects.filter(user=other).count() == 1
+    assert UserJob.objects.filter(user=other).exists()
+
+
+def test_from_the_job_page_it_goes_back_to_the_list(signed_in: Client, user: User) -> None:
+    user_job = add(user)
+    response = signed_in.post(f"/jobs/{user_job.job_id}/delete", headers={"HX-Request": "true"})
+    assert response["HX-Redirect"] == "/jobs/"
+    page = signed_in.get("/jobs/").content.decode()
+    assert escape(f"Deleted “{user_job.job.display_title}”.") in page
+    assert not Job.objects.filter(pk=user_job.job_id).exists()
+
+
+def test_a_shared_earlybird_job_stays_for_everyone_else(
+    signed_in: Client, user: User, other: User
+) -> None:
+    job = Job.objects.create(
+        source=Job.Source.EARLYBIRD,
+        description="Backend Engineer at Northwind Labs",
+        description_sha256="0" * 64,
+        company="Northwind Labs",
+    )
+    for who in (user, other):
+        UserJob.objects.create(user=who, job=job, origin=UserJob.Origin.EARLYBIRD)
+        _work_for(who, job)
+    signed_in.post(f"/jobs/{job.id}/delete", {"from": "list"}, headers={"HX-Request": "true"})
+    assert Job.objects.filter(pk=job.pk).exists()
+    assert not UserJob.objects.filter(user=user).exists()
+    for model in (ReferrerCandidate, EmailContact, OutreachDraft, Application, Notification):
+        assert not model.objects.filter(user=user).exists(), model.__name__
+        assert model.objects.filter(user=other, **({} if model is Notification else {"job": job}))
+    assert ReferrerSearch.objects.get(user=user).job is None
+    assert ReferrerSearch.objects.get(user=other).job == job
+
+
+def test_a_job_being_prepared_isnt_deleted_until_its_done(signed_in: Client, user: User) -> None:
+    user_job = add(user)
+    run = Run.objects.create(
+        user=user, job=user_job.job, billing=Run.Billing.OWNER, status=Run.Status.RUNNING,
+        thread_id="t", started_at=timezone.now(),
+    )  # fmt: skip
+    response = signed_in.post(f"/jobs/{user_job.job_id}/delete", headers={"HX-Request": "true"})
+    assert response["HX-Retarget"] == "#demo-notice"
+    assert escape(JobBusy.message) in response.content.decode()
+    assert Job.objects.filter(pk=user_job.job_id).exists()
+    # A run that stopped moving 10 minutes ago doesn't hold it up; a free run that was
+    # waiting for an answer goes back.
+    Run.objects.filter(pk=run.pk).update(started_at=timezone.now() - timedelta(minutes=11))
+    Run.objects.create(
+        user=user, job=user_job.job, billing=Run.Billing.TRIAL, status=Run.Status.AWAITING_INPUT,
+        thread_id="t2", trial_reserved=True,
+    )  # fmt: skip
+    left = get_profile(user).trial_runs_left
+    signed_in.post(f"/jobs/{user_job.job_id}/delete", headers={"HX-Request": "true"})
+    assert not Job.objects.filter(pk=user_job.job_id).exists()
+    assert get_profile(user).trial_runs_left == left + 1
+
+
+@respx.mock
+def test_if_storage_refuses_the_job_stays(signed_in: Client, user: User, storage: Any) -> None:
+    version = everything(user)
+    respx.delete(f"{BUCKET}/{version.pdf_path}").respond(403)
+    response = signed_in.post(f"/jobs/{version.job_id}/delete", headers={"HX-Request": "true"})
+    assert escape(JobDeleteFailed.message) in response.content.decode()
+    assert ResumeVersion.objects.filter(pk=version.pk).exists()
+
+
+def test_nobody_can_delete_someone_elses_job(signed_in: Client, other: User) -> None:
+    theirs = add(other)
+    assert signed_in.post(f"/jobs/{theirs.job_id}/delete").status_code == 404
+    assert signed_in.get(f"/jobs/{theirs.job_id}/delete").status_code == 405
+    assert Job.objects.filter(pk=theirs.job_id).exists()
+
+
+def test_the_list_and_the_page_offer_delete(signed_in: Client, user: User) -> None:
+    user_job = add(user)
+    url = f"/jobs/{user_job.job_id}/delete"
+    assert f'hx-post="{url}"' in signed_in.get("/jobs/").content.decode()
+    assert f'hx-post="{url}"' in signed_in.get(f"/jobs/{user_job.job_id}").content.decode()

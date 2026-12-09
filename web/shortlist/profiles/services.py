@@ -8,6 +8,7 @@ import hashlib
 import logging
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from django.conf import settings
@@ -56,6 +57,14 @@ class GitHubImport:
     created: int
     kept: int
     archived: int
+
+
+def archive_fields(now: datetime) -> dict[str, Any]:
+    """What archiving evidence sets. Archived evidence is kept for the resumes and fit
+    reports that cite it, but never searched again, so its embedding goes (about 3 KB a
+    row, and its place in the vector index): delta 2026-12-09. A new resume archives
+    first and drops the vectors after its unchanged lines have copied them."""
+    return {"archived_at": now, "embedding": None, "embedding_model": ""}
 
 
 def get_profile(user: User) -> Profile:
@@ -312,6 +321,7 @@ def save_confirmed(
         return _cap(contact_mod.mask_known(text, contact))
 
     ProfileEntry.objects.filter(user=user, archived_at__isnull=True).update(archived_at=now)
+    # Archived now, but their vectors go only after unchanged lines have copied them.
     EvidenceItem.objects.filter(
         user=user, source__in=EvidenceItem.RESUME_SOURCES, archived_at__isnull=True
     ).update(archived_at=now)
@@ -437,6 +447,9 @@ def save_confirmed(
         embedding=Subquery(previous.values("embedding")[:1]),
         embedding_model=Coalesce(Subquery(previous.values("embedding_model")[:1]), Value("")),
     )
+    EvidenceItem.objects.filter(
+        user=user, archived_at__isnull=False, embedding__isnull=False
+    ).update(embedding=None, embedding_model="")
 
     upload.confirmed_at = now
     upload.url_map = contact.urls  # may have gained links typed on the confirm screen
@@ -478,7 +491,7 @@ def import_github(user: User, username: str) -> GitHubImport:
                 )
             )
         to_archive += [e.id for key, e in active.items() if key not in seen]
-        EvidenceItem.objects.filter(id__in=to_archive).update(archived_at=now)
+        EvidenceItem.objects.filter(id__in=to_archive).update(**archive_fields(now))
         EvidenceItem.objects.bulk_create(to_create)
 
         profile = get_profile(user)

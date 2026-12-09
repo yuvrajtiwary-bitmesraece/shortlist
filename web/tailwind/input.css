@@ -644,6 +644,14 @@
   .row-link {
     @apply block rounded-2xl border border-white/[0.07] bg-ink-900/60 p-4 transition-colors hover:border-white/[0.14] hover:bg-ink-900;
   }
+  /* Delete, beside a job in the list: a quiet tile that turns red when it's wanted, and
+     the row fades out once it's gone (delta 2026-12-09). */
+  .row-delete {
+    @apply flex w-12 shrink-0 cursor-pointer items-center justify-center rounded-2xl border border-white/[0.07] bg-ink-900/60 text-ink-500 transition-colors hover:border-rose-400/40 hover:bg-rose-500/10 hover:text-rose-200 focus-visible:outline-rose-400 disabled:cursor-wait disabled:opacity-50;
+  }
+  .job-row.htmx-swapping {
+    @apply opacity-0 transition-opacity duration-200;
+  }
   /* "Waiting on you" (tracker/_todo.html): one row per thing to do, its icon by kind. */
   .todo-row {
     @apply flex items-center gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-white/[0.04];

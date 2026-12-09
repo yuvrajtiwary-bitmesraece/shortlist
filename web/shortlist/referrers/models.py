@@ -23,7 +23,12 @@ class ReferrerSearch(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="referrer_searches"
     )
-    job = models.ForeignKey(Job, on_delete=models.CASCADE, related_name="referrer_searches")
+    # Kept when the user deletes the job (delta 2026-12-09): the row is also the ledger of
+    # what Shortlist's Exa key spent this month (services.exa_spent_micros), so deleting a
+    # job mustn't hand its searches' cost back to the budget.
+    job = models.ForeignKey(
+        Job, null=True, blank=True, on_delete=models.SET_NULL, related_name="referrer_searches"
+    )
     company_domain = models.CharField(max_length=200)
     # {"kind": "find", "steps": [{"step", "size", "returned", "kept"} or {"step", "error"}],
     # "stopped": "" | "error"}

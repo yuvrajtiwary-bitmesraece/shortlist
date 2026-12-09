@@ -86,7 +86,7 @@
 <details class="card card-fold mt-6" {% if not has_report %}open{% endif %}>
   <summary><h2 id="details-heading" class="text-base font-semibold">What the job asks for</h2></summary>
   <section id="details" class="mt-4" aria-labelledby="details-heading"
-           hx-get="{% url 'job_details' job.id %}" hx-trigger="load" hx-swap="innerHTML">
+           hx-get="{% url 'job_details' job.id %}" hx-trigger="{% if has_report %}toggle once from:closest details{% else %}load{% endif %}" hx-swap="innerHTML">
     <div class="space-y-2.5" role="status" aria-label="Reading the job">
       <div class="skeleton h-4 w-2/3"></div>
       <div class="skeleton h-4 w-1/2"></div>
@@ -99,4 +99,10 @@
   <summary><h2 class="text-base font-semibold">The job post</h2></summary>
   <div class="mt-4 text-sm leading-relaxed whitespace-pre-line text-ink-300">{{ job.description }}</div>
 </details>
+
+<section class="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-6" aria-label="Delete this job">
+  <p class="max-w-md text-sm text-ink-400">Not interested any more? Deleting takes this job off your list, with everything Shortlist made for it.</p>
+  <button type="button" class="btn btn-danger" hx-post="{% url 'job_delete' job.id %}" hx-disabled-elt="this"
+          hx-confirm="Delete “{{ job.display_title }}”? Its fit check, tailored resumes, people, emails and tracking go with it. This can't be undone.">Delete this job</button>
+</section>
 {% endblock content %}

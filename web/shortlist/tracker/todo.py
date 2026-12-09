@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from django.db import models
 from django.urls import reverse
 
 from shortlist.jobs.models import Job, UserJob
@@ -22,6 +23,10 @@ from .plan import day_number
 
 MAX_SHOWN = 6
 LOOKED_AT = 50  # rows read per kind; nobody has that many waiting
+# Each to-do shows a job's title and company, never its post (up to 12 KB) or what the
+# parser read from it, and a resume's dates, never its content: up to 150 rows were
+# read whole on every jobs page (delta 2026-12-09). What a row lacks loads once for all.
+JOB_TEXT = ("job__description", "job__parsed")
 
 
 @dataclass(frozen=True)
@@ -51,6 +56,8 @@ def _reviews(user: Any, now: datetime) -> list[Todo]:
     runs = (
         Run.objects.filter(user=user, kind=Run.Kind.APPLICATION)
         .select_related("job")
+        .defer(*JOB_TEXT)
+        .fetch_mode(models.FETCH_PEERS)
         .order_by("-created_at")[:LOOKED_AT]
     )
     seen: set[Any] = set()
@@ -84,6 +91,8 @@ def _unsent(user: Any, now: datetime) -> list[Todo]:
         .exclude(job_id__in=tracked)
         .filter(job__closed_at__isnull=True)
         .select_related("job")
+        .defer("content", "verification", "critic", *JOB_TEXT)
+        .fetch_mode(models.FETCH_PEERS)
         .order_by("-approved_at")[:LOOKED_AT]
     )
     seen: set[Any] = set()
@@ -117,6 +126,8 @@ def _due(user: Any, now: datetime) -> list[Todo]:
             next_action_at__lte=now,
         )
         .select_related("job")
+        .defer("notes", *JOB_TEXT)
+        .fetch_mode(models.FETCH_PEERS)
         .order_by("next_action_at")[:LOOKED_AT]
     )
     out = []
