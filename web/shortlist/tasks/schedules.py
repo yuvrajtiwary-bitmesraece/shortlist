@@ -54,6 +54,12 @@ SCHEDULES: dict[str, Schedule] = {
             "10:15 IST: the day-5 checks, day-7 and day-14 follow-ups, day-21 closes",
         ),
         Schedule(
+            "daily_reminders",
+            f"{TZ} 0 11 * * *",
+            "shortlist.tracker.tasks.daily_reminders",
+            "11:00 IST: notifications and emails when something new is waiting on a user",
+        ),
+        Schedule(
             "maintenance",
             f"{TZ} 45 3 * * *",
             "shortlist.tasks.maintenance.maintenance",

@@ -1,0 +1,29 @@
+{# Settings → Reminders → the email row (tracker/reminder_views.py email_row). #}
+{% with r=reminders %}
+<div id="reminders-email" class="py-3">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <span class="min-w-0">
+      <span class="block text-sm font-medium text-white">Email</span>
+      {% if not r.email_available %}
+        <span class="mt-0.5 flex items-center gap-1.5 text-xs text-ink-400"><span class="dot text-ink-600" aria-hidden="true"></span>Not set up on this site yet</span>
+      {% elif r.email_on %}
+        <span class="mt-0.5 flex items-center gap-1.5 text-xs text-emerald-300"><span class="dot" aria-hidden="true"></span>On · to <span class="break-all">{{ r.email }}</span></span>
+      {% else %}
+        <span class="mt-0.5 flex items-center gap-1.5 text-xs text-ink-400"><span class="dot text-ink-600" aria-hidden="true"></span>Off</span>
+      {% endif %}
+    </span>
+    {% if r.email_available %}
+    <form class="flex flex-wrap gap-2" hx-post="{% url 'reminders_email' %}" hx-target="#reminders-email" hx-swap="outerHTML">
+      {% if r.email_on %}
+        <button type="submit" name="action" value="test" class="btn btn-secondary py-1.5">Send a test</button>
+        <button type="submit" name="action" value="off" class="btn btn-secondary py-1.5">Turn off</button>
+      {% else %}
+        <button type="submit" name="action" value="on" class="btn btn-primary py-1.5">Turn on</button>
+      {% endif %}
+    </form>
+    {% endif %}
+  </div>
+  {% if note %}<p class="toast mt-3" role="status">{{ note }}</p>{% endif %}
+  {% if error %}<p class="alert-error mt-3" role="alert">{{ error }}</p>{% endif %}
+</div>
+{% endwith %}

@@ -1230,9 +1230,39 @@ The live site doesn't use QStash, so the tracker's daily run (the day-5 "Any rep
 ### B. Check it
 
 1. Tell me when the redeploy is done. I'll call the endpoint without the secret: it should answer 401 (before step A it answers 503, "CRON_SECRET isn't set").
-2. In the project, open **Observability** → **Schedules** → the **Cron Jobs** tab. Two jobs are listed: `/internal/cron/maintenance` (22:00 UTC) and `/internal/cron/daily_followups` (04:00 UTC). On the free plan each runs at some minute within its hour: 03:30–04:29 and 09:30–10:29 IST.
+2. In the project, open **Observability** → **Schedules** → the **Cron Jobs** tab. Three jobs are listed: `/internal/cron/maintenance` (22:00 UTC), `/internal/cron/daily_followups` (04:00 UTC) and `/internal/cron/daily_reminders` (05:00 UTC, from section 19). On the free plan each runs at some minute within its hour: 03:30–04:29, 09:30–10:29 and 10:30–11:29 IST.
 3. The day after, click **View Logs** next to each: a call with status 200. A 401 means the value in Vercel changed after the last deploy: redeploy.
 
 ### C. Turning it off
 
 The same **Cron Jobs** tab has **Disable Cron Jobs**. It stays off until you enable it again there. If you ever set up QStash's schedules (section 9 B), turn these off: one daily run is enough.
+
+---
+
+## 19. Reminder notifications and emails
+
+Settings → **Reminders** lets each user get a notification on their devices and an email when something new is waiting on them, around 11 AM IST. Both are free. Notifications need one key in Vercel; emails need a Gmail account made for Shortlist. Until each is set, its row says "Not set up on this site yet".
+
+### A. The notification key (one paste)
+
+1. I put a new private key on your clipboard (it's never shown).
+2. In Vercel → the **shortlist** project → **Settings** → **Environment Variables** → **Add Environment Variable**: Key `VAPID_PRIVATE_KEY`, Type **Secret**, Environment **Production** only. Paste the value, **Save**.
+3. Don't change it later: every browser that turned notifications on would need to turn them on again.
+
+### B. A Gmail account for Shortlist (you do this; I can't make accounts)
+
+1. Make a new Google account (for example `shortlist.reminders@gmail.com`). Using a separate one keeps your own Gmail out of it.
+2. Turn on **2-Step Verification** for it (Google Account → **Security**). App passwords only exist with it on.
+3. Open <https://myaccount.google.com/apppasswords>, type the name `Shortlist`, click **Create**. Google shows a 16-letter password once: copy it.
+4. In Vercel, add two variables (Production only):
+   - `REMINDER_EMAIL_ADDRESS` = the new Gmail address (Type **Config** is fine).
+   - `REMINDER_EMAIL_APP_PASSWORD` = the 16-letter password (Type **Secret**; spaces don't matter).
+5. Changing that Google account's password cancels the app password: make a new one and replace the value.
+
+### C. Redeploy and check
+
+1. **Deployments** → the top **Production** one → **⋯** → **Redeploy** (Vercel may email a code to confirm it's you).
+2. Sign in to Shortlist → **Settings** → **Reminders**:
+   - **Email** → **Send a test**: it arrives from "Shortlist" within a minute. The first one may land in Spam: mark it **Not spam**.
+   - **Notifications on this device** → **Turn on**, allow, then **Send a test**. On an iPhone, first add Shortlist to the Home Screen (Share → **Add to Home Screen**) and open it from there.
+3. Gmail lets a personal account send about 500 emails a day; the daily pass stops at `REMINDER_EMAILS_PER_DAY` (400). If Gmail refuses the app password, Vercel's logs say "Gmail refused the app password".

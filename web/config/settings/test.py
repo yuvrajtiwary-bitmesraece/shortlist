@@ -37,3 +37,9 @@ SOCIALACCOUNT_PROVIDERS = {
 }
 
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]  # speed only
+
+# Reminder emails stay in memory (django.core.mail.outbox); none leave the machine.
+REMINDER_EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+REMINDER_EMAIL_ADDRESS = ""
+REMINDER_EMAIL_APP_PASSWORD = ""
+VAPID_PRIVATE_KEY = ""

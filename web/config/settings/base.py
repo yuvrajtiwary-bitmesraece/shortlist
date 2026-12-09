@@ -241,6 +241,20 @@ QSTASH_DAILY_BUDGET = env.int("QSTASH_DAILY_BUDGET", default=250)
 # /internal/cron/<name>: the daily schedules for a site without QStash. Unset: refused.
 CRON_SECRET = env.str("CRON_SECRET", default="")
 
+# --- Reminders (tracker/reminders.py): browser notifications and email ---
+# Web Push's own key pair (VAPID, RFC 8292): the private key as base64url (32 bytes).
+# No account anywhere; unset, notifications are off.
+VAPID_PRIVATE_KEY = env.str("VAPID_PRIVATE_KEY", default="")
+# A Gmail account made for Shortlist and its app password (Google Account → Security →
+# App passwords). Unset, reminder emails are off. Gmail lets a personal account send
+# about 500 a day; the daily pass stops below that.
+REMINDER_EMAIL_ADDRESS = env.str("REMINDER_EMAIL_ADDRESS", default="")
+REMINDER_EMAIL_APP_PASSWORD = env.str("REMINDER_EMAIL_APP_PASSWORD", default="")
+REMINDER_EMAIL_BACKEND = env.str(
+    "REMINDER_EMAIL_BACKEND", default="django.core.mail.backends.smtp.EmailBackend"
+)
+REMINDER_EMAILS_PER_DAY = env.int("REMINDER_EMAILS_PER_DAY", default=400)
+
 # --- EarlyBird (spec 3.14, 5): everything stays hidden and idle unless enabled ---
 EARLYBIRD_ENABLED = env.bool("EARLYBIRD_ENABLED", default=False)
 EARLYBIRD_BASE_URL = env.str("EARLYBIRD_BASE_URL", default="").rstrip("/")

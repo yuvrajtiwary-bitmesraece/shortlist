@@ -23,7 +23,7 @@ from .schedules import SCHEDULES
 logger = logging.getLogger(__name__)
 
 NON_RETRYABLE = 489
-DAILY = ("daily_followups", "maintenance")  # the ones Vercel Cron runs (once a day)
+DAILY = ("daily_followups", "daily_reminders", "maintenance")  # Vercel Cron runs these daily
 
 
 def _reply(outcome: runner.Outcome) -> HttpResponse:

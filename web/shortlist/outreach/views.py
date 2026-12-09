@@ -30,6 +30,7 @@ from shortlist.resumes.views import latest_approved
 from shortlist.runs import ai_client
 from shortlist.tracker import services as tracker
 from shortlist.tracker.models import Application, ApplicationEvent
+from shortlist.tracker.reminder_views import card_context as reminders_card_context
 
 from . import brief, gmail, templates
 from .forms import AnswersForm, MessageSettingsForm
@@ -107,6 +108,7 @@ def settings_page(request: HttpRequest) -> HttpResponse:
         "placeholders": templates.COMMON,
         "email_only": templates.ALLOWED["cold_email_body"][len(templates.COMMON) :],
         **earlybird_card_context(user),
+        **reminders_card_context(user),
     }
     return render(request, "outreach/settings.html", context)
 
