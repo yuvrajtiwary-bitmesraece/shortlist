@@ -35,6 +35,7 @@ SAMPLE_PARAMS = {
         "per_list": 20,
     },
     "JOB_FOR_USER": {"job_id": uuid.uuid4(), "user_id": uuid.uuid4()},
+    "PARSED_TWIN": {"job_id": uuid.uuid4()},
     "SAVE_PARSED_JOB": {
         "job_id": uuid.uuid4(),
         "parsed": Jsonb({"title": "x"}),
@@ -81,6 +82,7 @@ SAMPLE_PARAMS = {
     "RUN_FOR_USER": {"run_id": uuid.uuid4(), "user_id": uuid.uuid4()},
     "CLAIM_QUEUED_RUN": {"run_id": uuid.uuid4()},
     "RUN_STATUS": {"run_id": uuid.uuid4()},
+    "FIT_REPORTED": {"run_id": uuid.uuid4()},
     "RESTART_RUN": {
         "run_id": uuid.uuid4(),
         "user_id": uuid.uuid4(),

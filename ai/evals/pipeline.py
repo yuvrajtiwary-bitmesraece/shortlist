@@ -101,7 +101,8 @@ async def run_case(
     content: dict[str, Any] = {}
     verification: dict[str, Any] = {}
     found: dict[str, Any] = {}
-    for iteration in range(1, MAX_DRAFTS + 1):
+    before: int | None = None
+    for iteration in range(1, MAX_DRAFTS + 1):  # the graph's after_critic, step by step
         out.drafts = iteration
         drafted = await draft.draft(llm, job, out.fit_rows, material, feedback)
         content = draft.resolve(drafted.value, material)
@@ -109,8 +110,10 @@ async def run_case(
             content = draft.original_content(material)
         verification, _ = await claims.verify(llm, content, material)
         found = critique(content, proven, bullet_ids)
-        if not (claims.has_problems(verification) or not found["passed"]):
+        fixable = draft.redraft_count(content, verification, found)
+        if not fixable or (before is not None and fixable >= before):
             break
+        before = fixable
         feedback = draft.feedback_lines(content, verification, found, material)
 
     settled = review.settle(content, verification, found)

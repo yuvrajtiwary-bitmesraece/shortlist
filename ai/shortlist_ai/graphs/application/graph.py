@@ -47,6 +47,8 @@ from .fit import Requirement, fit_check, requirements_from, resolve, score
 
 EVIDENCE_PER_REQUIREMENT = 3
 MAX_DRAFTS = 3  # the first draft and at most 2 redrafts (spec 3.6 node 9)
+# A redraft runs only while drafts get better: one that fixed nothing is the model's
+# answer to that feedback, and asking again costs a draft and a check for the same.
 READY = "Your tailored resume and messages are ready."
 
 
@@ -69,6 +71,8 @@ class RunState(TypedDict, total=False):
     critic: dict[str, Any]
     iteration: int  # drafts so far
     feedback: list[str]  # what the next redraft must fix
+    fixable: int  # problems in the current draft another draft could fix
+    fixable_before: int | None  # the same, for the draft before it
     resume_version_id: str
     review: dict[str, Any]  # the user's last review answer (ReviewInput)
     review_warnings: dict[str, list[str]]  # unproven edits awaiting confirmation
@@ -302,13 +306,21 @@ def build(deps: Deps) -> StateGraph[RunState]:
                 f"The resume covers {covered} of {found['proven_musts']} proven must-haves.",
             )
         feedback = draft.feedback_lines(state["content"], state["verification"], found, material)
-        return {"critic": found, "feedback": feedback}
+        fixable = draft.redraft_count(state["content"], state["verification"], found)
+        return {
+            "critic": found,
+            "feedback": feedback,
+            "fixable": fixable,
+            "fixable_before": state.get("fixable"),
+        }
 
     def after_critic(state: RunState) -> Literal["draft_resume", "prepare_review"]:
-        needs_work = claims.has_problems(state["verification"]) or not state["critic"]["passed"]
-        if needs_work and int(state.get("iteration") or 0) < MAX_DRAFTS:
+        fixable = int(state.get("fixable") or 0)
+        before = state.get("fixable_before")
+        better = before is None or fixable < before
+        if fixable and better and int(state.get("iteration") or 0) < MAX_DRAFTS:
             return "draft_resume"
-        return "prepare_review"
+        return "prepare_review"  # review.settle repairs what's left
 
     async def prepare_review(state: RunState) -> RunState:
         content = review.settle(state["content"], state["verification"], state["critic"])

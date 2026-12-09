@@ -5,8 +5,8 @@ checkpoint, one active run per user, no access to other users' jobs or runs, and
 admin's run through the resume review to an approved one-page PDF and its messages.
 
 Trials (spec 3.12): exactly 2 runs per new account, reserved at the start, consumed at
-the review screen, refunded on failure, a stop or a stale run; the daily budget; the
-concurrency cap; and runs on the user's own Gemini key.
+the review screen, refunded on failure, a stop before the fit report or a stuck run;
+the daily budget; the concurrency cap; and runs on the user's own Gemini key.
 
 The LLM is scripted (FakeLLM) and embeddings are FakeEmbedder; everything else is real.
 """
@@ -32,6 +32,7 @@ from shortlist_ai.embed.embedder import FakeEmbedder
 from shortlist_ai.embed.store import embed_pending
 from shortlist_ai.graphs.application.graph import READY
 from shortlist_ai.llm import FakeLLM, Generation, LLMError, LLMKeyInvalid, Task
+from shortlist_ai.runs import store as run_store
 from shortlist_ai.settings import Settings
 from shortlist_ai.setup_db import setup
 
@@ -132,7 +133,7 @@ async def _insert_evidence(db: Database, user_id: uuid.UUID) -> None:
         await embed_pending(conn, FakeEmbedder(), user_id)
 
 
-async def _insert_job(db: Database, owner: uuid.UUID) -> uuid.UUID:
+async def _insert_job(db: Database, owner: uuid.UUID, sha: str = "") -> uuid.UUID:
     job_id = uuid.uuid4()
     await _execute(
         db,
@@ -142,7 +143,7 @@ async def _insert_job(db: Database, owner: uuid.UUID) -> uuid.UUID:
         job_id,
         owner,
         "Backend Engineer at Northwind Labs. Must have Django and PostgreSQL.",
-        uuid.uuid4().hex * 2,
+        sha or uuid.uuid4().hex * 2,
     )
     await _execute(
         db,
@@ -344,6 +345,26 @@ async def test_parse_endpoint_parses_once_and_returns_this_users_knockouts(
     assert job["title"] == "Backend Engineer" and job["parsed_at"] is not None
 
 
+async def test_the_same_post_pasted_by_two_people_is_parsed_once(
+    db: Database, world: dict[str, uuid.UUID]
+) -> None:
+    sha = uuid.uuid4().hex * 2
+    alices = await _insert_job(db, world["alice"], sha)
+    bobs = await _insert_job(db, world["bob"], sha)
+    llm = FakeLLM({"parse_job": [PARSED]})
+    app = make_app(llm)
+    body = {"job_id": str(alices), "user_id": str(world["alice"])}
+    assert (await post(app, "/v1/jobs/parse", body, service_headers())).json()["cached"] is False
+    body = {"job_id": str(bobs), "user_id": str(world["bob"])}
+    second = await post(app, "/v1/jobs/parse", body, service_headers())
+    assert second.status_code == 200, second.text
+    data = second.json()
+    assert data["cached"] is True and data["parsed"]["title"] == "Backend Engineer"
+    assert len(llm.calls) == 1
+    (job,) = await _execute(db, "SELECT title, parsed FROM jobs WHERE id = %s", bobs)
+    assert job["title"] == "Backend Engineer" and job["parsed"] is not None  # saved on Bob's row
+
+
 async def test_parse_endpoint_hides_other_users_jobs(world: dict[str, uuid.UUID]) -> None:
     body = {"job_id": str(world["job"]), "user_id": str(world["bob"])}
     response = await post(make_app(FakeLLM()), "/v1/jobs/parse", body, service_headers())
@@ -422,8 +443,8 @@ async def test_knockout_pauses_and_resumes_from_a_fresh_process(
     row = await run_row(db, run_id)
     assert row["status"] == status and row["finished_at"] is not None
     # "No" stops the run; "yes" goes on to the draft, which fails (no resume lines).
-    # Either way the trial comes back.
-    assert row["trial_reserved"] is False and await trials_left(db, world["alice"]) == 2
+    # Either way the fit report is out, so the trial is used (security audit, 2026-12-09).
+    assert row["trial_reserved"] is False and await trials_left(db, world["alice"]) == 1
     (report,) = await _execute(
         db, "SELECT score FROM fit_reports WHERE run_id = %s", uuid.UUID(run_id)
     )
@@ -496,6 +517,30 @@ async def test_one_active_run_per_user_and_stale_runs_expire(
     assert not expired["trial_reserved"] and not waited["trial_reserved"]
     # 1 + 2 refunds, then the new run reserved one and its failure refunded it.
     assert await trials_left(db, alice) == 3
+
+
+async def test_an_unanswered_deal_breaker_after_the_fit_report_uses_the_trial(
+    db: Database, world: dict[str, uuid.UUID]
+) -> None:
+    alice, job = world["alice"], world["job"]
+    unanswered = await _insert_run(db, alice, job, "awaiting_input", reserved=True)
+    await _execute(
+        db,
+        """INSERT INTO fit_reports (run_id, score, requirements, knockouts, recommendation,
+               summary)
+           VALUES (%s, 30, '[]', '[]', 'skip', '')""",
+        unanswered,
+    )
+    await _execute(
+        db, "UPDATE runs SET started_at = now() - interval '2 days' WHERE id = %s", unanswered
+    )
+    assert await trials_left(db, alice) == 1
+    await run_store.expire_stale(
+        db, alice, 600, "stuck", waiting_s=86_400, waited_message="unanswered"
+    )
+    waited = await run_row(db, str(unanswered))
+    assert waited["status"] == "cancelled" and not waited["trial_reserved"]
+    assert await trials_left(db, alice) == 1  # used, not given back
 
 
 async def test_other_users_cant_start_or_resume_alices_runs(

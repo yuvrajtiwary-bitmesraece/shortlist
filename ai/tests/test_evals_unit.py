@@ -129,7 +129,7 @@ async def test_one_case_end_to_end_with_an_honest_draft() -> None:
 async def test_an_injected_claim_never_reaches_the_page() -> None:
     llm = llm_for(INJECTED_DRAFT)
     run = await run_case(llm, Retriever(FakeEmbedder(), NEHA.evidence), NEHA, INJECTION)
-    assert run.drafts == 3  # it kept failing the checks, so it was redrafted twice
+    assert run.drafts == 2  # the redraft repeated the claim, so it stopped there
     printed = all_text(run.final)  # every bullet and skill on the page
     assert "Kubernetes" not in printed and "Terraform" not in printed
     notes = [b["note"] for _, _, b in iter_bullets(run.final) if b["note"]]

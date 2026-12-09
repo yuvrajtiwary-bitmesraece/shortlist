@@ -261,6 +261,22 @@ def test_when_a_trial_is_consumed_or_refunded(status: str, kind: str | None, set
     assert settle_for(status, kind) == settle
 
 
+@pytest.mark.parametrize(
+    ("status", "code", "settle"),
+    [
+        ("cancelled", "", "consume"),  # "no" at the deal-breaker, after the fit report
+        ("failed", "run", "consume"),  # the user's data: no resume lines to draft from
+        ("failed", "LLMOverloaded", "refund"),  # Google's failure, not the user's
+        ("failed", "timeout", "refund"),
+        ("failed", "error", "refund"),  # ours
+    ],
+)
+def test_after_the_fit_report_only_failures_outside_the_users_hands_refund(
+    status: str, code: str, settle: str
+) -> None:
+    assert settle_for(status, None, fit_reported=True, error_code=code) == settle
+
+
 def test_own_key_failures_get_their_own_words() -> None:
     now = utc(2026, 12, 7, 4, 30)
     assert quota.own_key_message("own_key", LLMKeyInvalid(), now) == quota.KEY_INVALID
@@ -350,9 +366,8 @@ async def test_without_a_working_key_shortlists_key_reads_it(
     assert left["touched"] == 0
 
 
-@pytest.mark.parametrize("error", [LLMKeyInvalid(), LLMRateLimited()])
-async def test_shortlists_key_steps_in_when_the_users_key_is_refused_or_at_its_limit(
-    settings: Settings, error: LLMError
+async def test_shortlists_key_steps_in_when_the_users_key_is_refused(
+    settings: Settings,
 ) -> None:
     db = RecordingDB()
     own = quota.own_payer(None, settings, USER, "AIzaKey", FakeLLM(), FakeEmbedder())
@@ -361,14 +376,34 @@ async def test_shortlists_key_steps_in_when_the_users_key_is_refused_or_at_its_l
     async def run(payer: quota.Payer | None) -> str:
         tried.append(payer.billing if payer else "app")
         if payer is not None:
-            raise error
+            raise LLMKeyInvalid()
         return "read"
 
     assert await quota.own_first(cast(Database, db), USER, own, run) == "read"
     assert tried == [quota.OWN_KEY, "app"]
     marked = [p for s, p in db.executed if s == sql.MARK_GEMINI_KEY]
-    refused = isinstance(error, LLMKeyInvalid)
-    assert marked == ([{"user_id": USER, "status": "invalid"}] if refused else [])
+    assert marked == [{"user_id": USER, "status": "invalid"}]  # web's caps apply again
+
+
+async def test_a_key_at_its_limit_says_so_instead_of_using_shortlists(
+    settings: Settings,
+) -> None:
+    """Security audit, 2026-12-09: a key made with no quota passes the save check, and
+    web doesn't cap uploads for users with a key, so falling back here would let one
+    account read resumes on Shortlist's key without end."""
+    db = RecordingDB()
+    own = quota.own_payer(None, settings, USER, "AIzaKey", FakeLLM(), FakeEmbedder())
+    tried: list[str] = []
+
+    async def run(payer: quota.Payer | None) -> str:
+        tried.append(payer.billing if payer else "app")
+        raise LLMRateLimited()
+
+    with pytest.raises(LLMRateLimited) as caught:
+        await quota.own_first(cast(Database, db), USER, own, run)
+    assert tried == [quota.OWN_KEY]
+    assert "daily" in caught.value.message.lower()
+    assert [p for s, p in db.executed if s == sql.MARK_GEMINI_KEY] == []
 
 
 async def test_an_overloaded_google_isnt_the_keys_fault(settings: Settings) -> None:

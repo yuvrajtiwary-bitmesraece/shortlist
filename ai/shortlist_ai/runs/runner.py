@@ -273,11 +273,21 @@ async def run_in_background(
     return await store.run_status(db, run_id) or "missing"
 
 
-def settle_for(status: str, interrupt_kind: str | None) -> store.Settle:
+def settle_for(
+    status: str, interrupt_kind: str | None, *, fit_reported: bool = False, error_code: str = ""
+) -> store.Settle:
     """Spec 3.12: consume at the review screen (the expensive work is done) or when the
     run completes; refund when it fails or the user stops; keep it while it waits at
-    the deal-breaker question."""
+    the deal-breaker question.
+
+    Except: once the fit report is out, stopping at the deal-breaker, or a failure
+    from the user's own data (error "run": no resume lines, say), uses the trial. The
+    report took the model calls a trial pays for, and refunding it let one account
+    get fit checks on Shortlist's key without end (security audit, 2026-12-09).
+    Google failing, or ours, still gives it back."""
     if status == "completed" or (status == "awaiting_input" and interrupt_kind == "review"):
+        return "consume"
+    if fit_reported and (status == "cancelled" or error_code == "run"):
         return "consume"
     if status in ("failed", "cancelled"):
         return "refund"
@@ -364,12 +374,15 @@ async def _execute(
         try:
             if status == "failed":
                 await record("error", "", error_message, {"code": error_code})
+            reported = status in ("failed", "cancelled") and await store.fit_reported(db, run_id)
             await store.finish_segment(
                 db,
                 run_id,
                 status,
                 usage,
-                settle=settle_for(status, interrupt_kind),
+                settle=settle_for(
+                    status, interrupt_kind, fit_reported=reported, error_code=error_code
+                ),
                 error_code=error_code,
                 error_message=error_message,
             )

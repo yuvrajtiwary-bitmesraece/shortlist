@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ...llm import Generation, LLMClient
 from ...profile.extract import prompt
-from ...resumes.content import renumber, same_wording
+from ...resumes.content import iter_bullets, renumber, same_wording
 
 MAX_OUTPUT_TOKENS = 6144
 MAX_SKILLS = 60
@@ -234,6 +234,23 @@ def original_content(material: dict[str, Any]) -> dict[str, Any]:
         for e in material["entries"]
     ]
     return resolve(Draft(entries=entries, skills=material["skills"]), material)
+
+
+def redraft_count(
+    content: dict[str, Any], verification: dict[str, Any], critic: dict[str, Any]
+) -> int:
+    """Problems only another draft can fix: reworded lines the evidence doesn't back
+    (the review would put the original back), style problems, and proven must-haves
+    left out that have a line to show them. Unsupported skills and lists over budget
+    don't count: review.settle drops those without another model call."""
+    found = verification.get("bullets") or {}
+    reworded = sum(
+        1
+        for _, _, bullet in iter_bullets(content)
+        if bullet["change"] != "none" and (found.get(bullet["id"]) or {}).get("problems")
+    )
+    missing = sum(1 for m in critic.get("missing") or [] if m["evidence_ids"])
+    return reworded + len(critic.get("style") or []) + missing
 
 
 def feedback_lines(

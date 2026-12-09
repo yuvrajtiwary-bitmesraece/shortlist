@@ -20,6 +20,7 @@ from uuid import uuid4
 
 import structlog
 
+from .llm import KEY_TEXT
 from .settings import Settings
 from .tracing import EMAIL, LINK, PHONE
 
@@ -111,6 +112,9 @@ class RequestIdMiddleware:
 
 
 def mask_error_text(text: str) -> str:
+    """Contact details, links, and anything shaped like a Gemini key: Google names a
+    suspended key in its error message, and the error can travel as a cause."""
+    text = KEY_TEXT.sub("[key]", text)
     return PHONE.sub("[phone]", LINK.sub("[link]", EMAIL.sub("[email]", text)))
 
 

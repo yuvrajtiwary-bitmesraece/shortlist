@@ -160,6 +160,13 @@ async def run_status(db: Database, run_id: UUID) -> str | None:
     return str(row["status"]) if row else None
 
 
+async def fit_reported(db: Database, run_id: UUID) -> bool:
+    async with db.connection() as conn:
+        cursor = await conn.execute(sql.FIT_REPORTED, {"run_id": run_id})
+        row = await cursor.fetchone()
+    return bool(row and row["reported"])
+
+
 class _Moved(Exception):
     """The run left `from_status` first: roll the restart back."""
 

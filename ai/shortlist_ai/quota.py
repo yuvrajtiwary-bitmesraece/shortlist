@@ -286,8 +286,11 @@ async def saved_payer(
 
 def covered(exc: LLMError) -> bool:
     """An own-key failure Shortlist's key steps in for, on those calls: Google refused
-    the key, or it hit its own daily limit. (Overload isn't the key's fault.)"""
-    return isinstance(exc, (LLMKeyInvalid, LLMRateLimited))
+    the key. The key is then marked, so web's caps apply to the user again. A key at
+    its limit isn't covered: web doesn't count these calls for users with a key, so a
+    key made with no quota would otherwise read resumes on Shortlist's key without end.
+    (Overload isn't the key's fault either.)"""
+    return isinstance(exc, LLMKeyInvalid)
 
 
 async def own_first[T](
@@ -297,14 +300,17 @@ async def own_first[T](
     run: Callable[[Payer | None], Awaitable[T]],
 ) -> T:
     """`run` on the user's own key, then on Shortlist's (`run(None)`) if Google refused
-    the key (it's marked, so web asks for it again) or it hit its daily limit."""
+    the key (it's marked, so web asks for it again). Other failures are raised with the
+    own-key message, if there is one ("your key's daily limit resets at …")."""
     if own is not None and db is not None and user_id is not None:
         try:
             return await run(own)
         except LLMError as exc:
+            message = await on_failure(db, user_id, own.billing, exc)
             if not covered(exc):
+                if message:
+                    exc.message = message
                 raise
-            await on_failure(db, user_id, own.billing, exc)
             logger.info("own key failed (%s): Shortlist's key steps in", type(exc).__name__)
     return await run(None)
 
