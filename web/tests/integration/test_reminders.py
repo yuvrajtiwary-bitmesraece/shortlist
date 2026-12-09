@@ -66,6 +66,11 @@ def test_settings_shows_the_card(signed_in: Client) -> None:
     assert 'id="reminders-card"' in page and "js/push.js" in page
 
 
+def test_looking_at_settings_saves_nothing(signed_in: Client, user: User) -> None:
+    signed_in.get("/settings")
+    assert not Reminders.objects.filter(user=user).exists()  # email is on until you say
+
+
 def test_a_browser_subscribes_and_unsubscribes(signed_in: Client, user: User) -> None:
     response = subscribe(signed_in, subscription(device="Chrome on Android"))
     assert response.status_code == 200 and response.json() == {"devices": 1}

@@ -17,6 +17,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -36,14 +37,16 @@ TTL_S = 24 * 3600  # a phone that's off for a day still gets it
 TIMEOUT_S = 10
 MAX_PAYLOAD = 3000  # the services take about 4 KB once encrypted
 
-# The push services browsers use today. Anything else is refused at subscribe time.
-PUSH_HOSTS = (
-    "fcm.googleapis.com",  # Chrome, Android, Opera, Samsung Internet
-    "updates.push.services.mozilla.com",  # Firefox
-    "web.push.apple.com",  # Safari
-    ".push.apple.com",
-    ".notify.windows.com",  # Edge
-)
+# The push services browsers use today: Chrome, Android, Opera and Samsung Internet;
+# Firefox; Safari. Edge's (and some of Apple's) have many hosts, one DNS label in front of
+# a fixed ending. Anything else is refused when a browser subscribes and again on sending.
+PUSH_HOSTS = {
+    "fcm.googleapis.com": "fcm.googleapis.com",
+    "updates.push.services.mozilla.com": "updates.push.services.mozilla.com",
+    "web.push.apple.com": "web.push.apple.com",
+}
+HOST_ENDINGS = (".push.apple.com", ".notify.windows.com")
+_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 SENT = "sent"
 GONE = "gone"  # the browser dropped the subscription: delete it
@@ -58,14 +61,33 @@ def b64encode(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
-def allowed_endpoint(endpoint: str) -> bool:
-    parts = urlsplit(endpoint)
+def target(endpoint: str) -> httpx.URL | None:
+    """Where a subscription's messages go, rebuilt from the list above: the host is one of
+    Shortlist's own strings (or one DNS label before one of its endings), and only the
+    path and query come from the browser. None for any other address."""
+    try:
+        parts = urlsplit(endpoint)
+        port = parts.port
+    except ValueError:
+        return None
     host = (parts.hostname or "").lower()
-    if parts.scheme != "https" or not host or parts.port not in (None, 443):
-        return False
-    return any(
-        host == h.lstrip(".") or (h.startswith(".") and host.endswith(h)) for h in PUSH_HOSTS
-    )
+    if parts.scheme != "https" or port not in (None, 443) or parts.username or parts.password:
+        return None
+    pinned = PUSH_HOSTS.get(host)
+    if pinned is None:
+        for ending in HOST_ENDINGS:
+            label = host.removesuffix(ending)
+            if label != host and _LABEL.fullmatch(label):
+                pinned = label + ending
+                break
+    if pinned is None:
+        return None
+    url = httpx.URL(scheme="https", host=pinned, path=parts.path or "/")
+    return url.copy_with(query=parts.query.encode()) if parts.query else url
+
+
+def allowed_endpoint(endpoint: str) -> bool:
+    return target(endpoint) is not None
 
 
 # --- Shortlist's key pair (VAPID) ---
@@ -103,11 +125,11 @@ def public_key() -> str:
 
 def vapid_header(endpoint: str, now: float | None = None) -> str:
     key = _private_key()
-    if key is None:
-        raise RuntimeError("VAPID_PRIVATE_KEY isn't set")
-    parts = urlsplit(endpoint)
+    url = target(endpoint)
+    if key is None or url is None:
+        raise RuntimeError("VAPID_PRIVATE_KEY isn't set, or that isn't a push service")
     claims = {
-        "aud": f"{parts.scheme}://{parts.netloc}",
+        "aud": f"https://{url.host}",
         "exp": int((now or time.time()) + 12 * 3600),  # at most 24 h (RFC 8292)
         "sub": settings.WEB_BASE_URL,
     }
@@ -173,7 +195,8 @@ class Message:
 
 
 def send(client: httpx.Client, endpoint: str, p256dh: str, auth: str, message: Message) -> str:
-    if not allowed_endpoint(endpoint):
+    url = target(endpoint)
+    if url is None:
         return GONE
     try:
         body = encrypt(message.payload(), p256dh, auth)
@@ -187,7 +210,7 @@ def send(client: httpx.Client, endpoint: str, p256dh: str, auth: str, message: M
         "Urgency": "normal",
     }
     try:
-        response = client.post(endpoint, content=body, headers=headers, timeout=TIMEOUT_S)
+        response = client.post(url, content=body, headers=headers, timeout=TIMEOUT_S)
     except httpx.HTTPError as error:
         logger.info("push failed: %s", type(error).__name__)
         return FAILED

@@ -25,13 +25,14 @@ def _user(request: HttpRequest) -> User:
 
 
 def card_context(user: User) -> dict[str, Any]:
-    state = reminders.state_for(user)
+    # Read only: a page view never writes. No row yet means the default, email on.
+    email_on = Reminders.objects.filter(user=user).values_list("email", flat=True).first()
     return {
         "reminders": {
             "push_key": webpush.public_key(),
             "devices": PushSubscription.objects.filter(user=user).count(),
             "email_available": reminders.email_available(),
-            "email_on": state.email,
+            "email_on": True if email_on is None else email_on,
             "email": user.email,
         }
     }
