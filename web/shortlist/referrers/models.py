@@ -41,7 +41,9 @@ class ReferrerSearch(models.Model):
     class Meta:
         db_table = "referrer_searches"
         indexes = [
-            models.Index(fields=["user", "job", "-created_at"], name="referrer_searches_latest")
+            models.Index(fields=["user", "job", "-created_at"], name="referrer_searches_latest"),
+            # The Exa budget: this month's spend across everyone (services.exa_spent).
+            models.Index(fields=["provider", "created_at"], name="referrer_searches_spend"),
         ]
 
     def __str__(self) -> str:

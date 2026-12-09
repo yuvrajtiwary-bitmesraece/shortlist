@@ -4,9 +4,13 @@ import logging
 import time
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import urlencode, urlsplit
 
+from django.conf import settings
 from django.db import connection
 from django.http import HttpRequest, HttpResponseBase
+from django.shortcuts import resolve_url
+from django_htmx.http import HttpResponseClientRedirect
 
 logger = logging.getLogger("shortlist.requests")
 
@@ -59,3 +63,25 @@ class ServerTimingMiddleware:
             timer.count,
         )
         return response
+
+
+class HtmxLoginRedirectMiddleware:
+    """A signed-out HTMX request gets a full-page trip to the sign-in page. Without this,
+    login_required's 302 is followed by the browser and the whole sign-in page is drawn
+    inside a card, and a poller keeps getting 200s forever. `next` is the page the user
+    was on (HX-Current-URL), not the fragment's URL. Goes after HtmxMiddleware."""
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponseBase]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponseBase:
+        response = self.get_response(request)
+        htmx = getattr(request, "htmx", None)
+        if not htmx or response.status_code not in (301, 302):
+            return response
+        login = resolve_url(settings.LOGIN_URL)
+        location = response.get("Location", "")
+        if urlsplit(location).path != login:
+            return response
+        page = htmx.current_url_abs_path or "/"
+        return HttpResponseClientRedirect(f"{login}?{urlencode({'next': page})}")

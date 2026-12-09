@@ -19,6 +19,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
 from shortlist.accounts.models import User
+from shortlist.common import request_cache
 from shortlist.jobs.models import UserJob
 from shortlist.profiles.models import EvidenceItem
 from shortlist.profiles.services import owner_contact
@@ -101,11 +102,20 @@ def card_context(request: HttpRequest, version: ResumeVersion | None) -> dict[st
 
 
 def latest_approved(user: User, job_id: UUID) -> ResumeVersion | None:
-    return (
-        ResumeVersion.objects.filter(user=user, job_id=job_id, status=ResumeVersion.Status.APPROVED)
-        .order_by("-approved_at", "-created_at")
-        .first()
-    )
+    """Read once per request (common/request_cache): the job page's resume, messages,
+    people and HR cards each need it. Web never approves a version (the AI service
+    does), so it can't change during a web request."""
+
+    def read() -> ResumeVersion | None:
+        return (
+            ResumeVersion.objects.filter(
+                user=user, job_id=job_id, status=ResumeVersion.Status.APPROVED
+            )
+            .order_by("-approved_at", "-created_at")
+            .first()
+        )
+
+    return request_cache.get_or_make(("approved", user.pk, job_id), read)
 
 
 @login_required

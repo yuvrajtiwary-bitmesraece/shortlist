@@ -15,6 +15,7 @@ from django.db import transaction
 from shortlist.common import outside, ratelimit
 from shortlist.keys import own
 from shortlist.keys.models import ApiCredential
+from shortlist.profiles.services import get_profile
 from shortlist.runs import ai_client
 from shortlist.runs.models import FitReport
 
@@ -127,6 +128,17 @@ def load_details(user: Any, job: Job) -> JobDetails:
     back, so "Try again" during an outage doesn't use up the day."""
     if outside.blocked():
         return _stored_details(user, job)
+    if job.parsed is not None:
+        report = (
+            FitReport.objects.filter(run__user=user, run__job=job)
+            .select_related("run")
+            .order_by("-run__created_at")
+            .first()
+        )
+        if report is not None and report.run.created_at >= get_profile(user).updated_at:
+            # Parsed, and the fit report's deal-breakers came from the profile as it is
+            # now: the AI service would only work out the same list again.
+            return JobDetails(parsed=job.parsed, knockouts=report.knockouts)
     counted = job.parsed is None and not own.has_own(user, ApiCredential.Provider.GEMINI)
     now = datetime.now(UTC)
     if counted and not ratelimit.hit(user, ratelimit.JOB_PARSES, now):
