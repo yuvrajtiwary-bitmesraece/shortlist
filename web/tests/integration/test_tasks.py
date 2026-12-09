@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import pytest
 import respx
+from django.db import connection
 from django.tasks import task_backends
 from django.tasks.base import TaskResultStatus
 from django.tasks.exceptions import InvalidTask
@@ -21,6 +22,7 @@ from shortlist.accounts.models import User
 from shortlist.common.models import RateCounter
 from shortlist.emails.models import CompanyMail, EmailContact, MailForm
 from shortlist.outreach.models import OutreachDraft
+from shortlist.profiles.services import get_profile
 from shortlist.referrers.models import ReferrerCandidate
 from shortlist.runs.models import LlmUsageDaily, Run, RunEvent
 from shortlist.tasks import qstash
@@ -366,6 +368,77 @@ def test_the_nightly_clean_up(user: User) -> None:
     assert fresh.pk and asked.pk
     # Safe to run twice.
     assert maintenance.call()["referrer_candidates"] == 0
+
+
+def test_the_nightly_clean_up_closes_runs_nobody_will_finish(user: User) -> None:
+    """Runs left running by a killed function, and runs left waiting for an answer, are
+    closed so their checkpoints can go (delta 2026-12-09)."""
+    now = timezone.now()
+    users = [user, *(User.objects.create_user(email=f"u{i}@example.com") for i in range(4))]
+
+    def run(owner: User, status: str, minutes: int, *, trial: bool = False) -> Run:
+        made = Run.objects.create(
+            user=owner,
+            job=job_for(owner),
+            billing=Run.Billing.TRIAL if trial else Run.Billing.OWN_KEY,
+            status=status,
+            thread_id=str(uuid4()),
+            trial_reserved=trial,
+        )
+        Run.objects.filter(pk=made.pk).update(started_at=now - timedelta(minutes=minutes))
+        return made
+
+    stuck = run(users[0], Run.Status.RUNNING, 11, trial=True)
+    moving = run(users[1], Run.Status.RUNNING, 3)
+    waited_a_day = run(users[2], Run.Status.AWAITING_INPUT, 25 * 60, trial=True)
+    waiting_own_key = run(users[3], Run.Status.AWAITING_INPUT, 25 * 60)
+    left_a_month = run(users[4], Run.Status.AWAITING_INPUT, 31 * 24 * 60)
+    trials = {u.pk: get_profile(u).trial_runs_left for u in users}
+    stuck_task = row(status="RUNNING")
+    TaskRecord.objects.filter(pk=stuck_task.pk).update(enqueued_at=now - timedelta(days=3))
+
+    counts = maintenance.call()
+
+    def state(r: Run) -> tuple[str, str]:
+        r.refresh_from_db()
+        return (r.status, r.error_code)
+
+    assert state(stuck) == ("failed", "stale")
+    assert state(moving) == ("running", "")
+    assert state(waited_a_day) == ("cancelled", "unanswered")
+    assert state(waiting_own_key) == ("awaiting_input", "")
+    assert state(left_a_month) == ("cancelled", "unanswered")
+    assert counts["stale_runs"] == 1 and counts["unanswered_runs"] == 2
+    # Free runs held by the closed ones go back.
+    for owner, back in ((users[0], 1), (users[2], 1), (users[3], 0), (users[4], 0)):
+        assert get_profile(owner).trial_runs_left == trials[owner.pk] + back
+    assert not TaskRecord.objects.filter(pk=stuck_task.pk).exists()
+    assert maintenance.call()["stale_runs"] == 0
+
+
+def test_checkpoints_of_old_finished_runs_go_however_many_there_are(user: User) -> None:
+    """It used to pick 5,000 finished runs, unordered, cleaned or not: past 5,000 it
+    could keep picking runs it had already cleaned."""
+    with connection.cursor() as cursor:
+        cursor.execute("CREATE TABLE IF NOT EXISTS checkpoints (thread_id text NOT NULL)")
+    old = Run.objects.create(
+        user=user, job=job_for(user), billing=Run.Billing.OWNER,
+        status=Run.Status.COMPLETED, thread_id="old",
+    )  # fmt: skip
+    recent = Run.objects.create(
+        user=user, job=job_for(user, 1), billing=Run.Billing.OWNER,
+        status=Run.Status.COMPLETED, thread_id="recent",
+    )  # fmt: skip
+    Run.objects.filter(pk=old.pk).update(finished_at=timezone.now() - timedelta(days=8))
+    Run.objects.filter(pk=recent.pk).update(finished_at=timezone.now())
+    with connection.cursor() as cursor:
+        cursor.execute("INSERT INTO checkpoints VALUES ('old'), ('old'), ('recent'), ('nobody')")
+
+    assert maintenance.call()["checkpoints"] == 2
+
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT thread_id FROM checkpoints ORDER BY thread_id")
+        assert [r[0] for r in cursor.fetchall()] == ["nobody", "recent"]
 
 
 def test_maintenance_clears_expired_sessions() -> None:

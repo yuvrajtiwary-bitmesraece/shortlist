@@ -2,6 +2,8 @@
 Supabase's free project from pausing for inactivity.
 
 What goes, and when:
+- runs that stopped moving are closed (10 minutes without a new segment), and runs left
+  waiting for an answer (a day if they hold a free run, else 30 days): runs/stale.py;
 - run progress events after 30 days; LangGraph checkpoints of finished runs after 7;
 - referrer candidates still only shown (or marked left) after 30 days, with the
   messages written for them;
@@ -10,7 +12,8 @@ What goes, and when:
   about a company's email (company_mail) after 30; what users' emails showed about a
   domain's forms of address (mail_forms, counts only) a year after the last change;
 - read notifications after 60 days;
-- rate-limit windows after 2 days; finished task rows after 30; QStash day counts,
+- rate-limit windows after 2 days; finished task rows after 30, unfinished ones after 2
+  (a killed function never finishes them); QStash day counts,
   AI usage counts (llm_usage_daily) and Exa error counts after 90;
 - EarlyBird: jobs nobody has in their inbox after 14 days; processed events after 7;
   dead letters after 30; link codes a day after they expire. (Pending alerts go after
@@ -36,7 +39,8 @@ from shortlist.jobs.models import Job, UserJob
 from shortlist.ops.models import ProviderErrorDay
 from shortlist.outreach.models import OutreachDraft
 from shortlist.referrers.models import ReferrerCandidate
-from shortlist.runs.models import LlmUsageDaily, Run, RunEvent
+from shortlist.runs import stale
+from shortlist.runs.models import LlmUsageDaily, RunEvent
 from shortlist.tracker.models import Application, Notification
 
 from .models import QStashDay, TaskRecord
@@ -49,15 +53,16 @@ PERSON_KINDS = (
 )
 
 
+CHECKPOINT_ROWS_PER_NIGHT = 50_000  # per table; what's left goes the next night
+
+
 def _checkpoints(before: Any) -> int:
     """The AI service's LangGraph tables (thread id = run id). They exist only where
-    `python -m shortlist_ai.setup_db` ran, so each is looked up first."""
-    finished = [str(i) for i in Run.objects.filter(
-        status__in=[Run.Status.COMPLETED, Run.Status.FAILED, Run.Status.CANCELLED],
-        finished_at__lt=before,
-    ).values_list("id", flat=True)[:5000]]  # fmt: skip
-    if not finished:
-        return 0
+    `python -m shortlist_ai.setup_db` ran, so each is looked up first.
+
+    It deletes checkpoint rows of finished runs straight away, a bounded number a night.
+    It used to pick 5,000 finished runs first, unordered and never marked as cleaned:
+    once more than 5,000 had finished, it kept picking runs already cleaned."""
     deleted = 0
     with connection.cursor() as cursor:
         for table in CHECKPOINT_TABLES:
@@ -66,8 +71,11 @@ def _checkpoints(before: Any) -> int:
             if row is None or row[0] is None:
                 continue
             cursor.execute(
-                f"DELETE FROM {table} WHERE thread_id = ANY(%s)",  # noqa: S608 (fixed names)
-                [finished],
+                f"DELETE FROM {table} WHERE ctid IN ("  # noqa: S608 (fixed names)
+                f"SELECT t.ctid FROM {table} AS t JOIN runs AS r ON r.thread_id = t.thread_id "
+                "WHERE r.status IN ('completed', 'failed', 'cancelled') AND r.finished_at < %s "
+                "LIMIT %s)",
+                [before, CHECKPOINT_ROWS_PER_NIGHT],
             )
             deleted += cursor.rowcount
     return deleted
@@ -114,11 +122,22 @@ def _processed_events(before: Any) -> int:
         return cursor.rowcount
 
 
+def _stuck_tasks(now: Any) -> int:
+    """Task rows a killed function left READY or RUNNING (nothing ever finishes them)."""
+    return TaskRecord.objects.filter(
+        status__in=[TaskRecord.Status.READY, TaskRecord.Status.RUNNING],
+        enqueued_at__lt=now - timedelta(days=2),
+    ).delete()[0]
+
+
 @task
 def maintenance() -> dict[str, int]:
     now = timezone.now()
     days = timedelta(days=1)
     return {
+        # First, so their checkpoints can go too once they're a week old.
+        "stale_runs": stale.expire_stale(now),
+        "unanswered_runs": stale.expire_unanswered(now),
         "run_events": RunEvent.objects.filter(created_at__lt=now - 30 * days).delete()[0],
         "checkpoints": _checkpoints(now - 7 * days),
         "referrer_candidates": _people(now - 30 * days),
@@ -128,6 +147,7 @@ def maintenance() -> dict[str, int]:
         "notifications": Notification.objects.filter(read_at__lt=now - 60 * days).delete()[0],
         "rate_counters": RateCounter.objects.filter(window_start__lt=now - 2 * days).delete()[0],
         "task_results": TaskRecord.objects.filter(finished_at__lt=now - 30 * days).delete()[0],
+        "stuck_tasks": _stuck_tasks(now),
         "qstash_days": QStashDay.objects.filter(day__lt=(now - 90 * days).date()).delete()[0],
         "provider_error_days": ProviderErrorDay.objects.filter(
             day__lt=(now - 90 * days).date()
