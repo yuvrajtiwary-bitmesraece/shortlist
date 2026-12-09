@@ -13,11 +13,14 @@ from django.views.decorators.http import require_http_methods, require_POST
 from django_htmx.http import HttpResponseClientRedirect
 
 from shortlist.accounts.models import User
+from shortlist.common import ratelimit
 from shortlist.keys import own
 from shortlist.runs.ai_client import AIServiceError
 
 from . import display, forms, github, pdf, services
 from .models import EvidenceItem, Profile, ResumeUpload
+
+TOO_MANY_IMPORTS = "You've imported from GitHub 10 times today. Try again tomorrow."
 
 
 def _user(request: HttpRequest) -> User:
@@ -192,6 +195,9 @@ def github_import(request: HttpRequest) -> HttpResponse:
     form = forms.GitHubImportForm(request.POST)
     if not form.is_valid():
         messages.error(request, "That doesn't look like a GitHub username.")
+        return redirect("onboarding_done")
+    if not ratelimit.hit(user, ratelimit.GITHUB_IMPORTS):
+        messages.error(request, TOO_MANY_IMPORTS)
         return redirect("onboarding_done")
     try:
         result = services.import_github(user, form.cleaned_data["github_username"])

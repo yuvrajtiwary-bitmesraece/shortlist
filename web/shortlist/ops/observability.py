@@ -82,8 +82,12 @@ class RequestIdMiddleware:
         return response
 
 
+# Anything shaped like a Gemini key: Google names a suspended key in its error message.
+GEMINI_KEY = re.compile(r"AIza[0-9A-Za-z_\-]{20,}|AQ\.[0-9A-Za-z_.\-]{20,}")
+
+
 def mask_text(text: str) -> str:
-    text = SHARE_LINK.sub("/r/[token]", text)
+    text = GEMINI_KEY.sub("[key]", SHARE_LINK.sub("/r/[token]", text))
     return PHONE.sub("[phone]", EMAIL.sub("[email]", text))
 
 

@@ -4,6 +4,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+from allauth.account.models import EmailAddress
 from django.test import Client
 from django.utils import timezone
 
@@ -24,7 +25,9 @@ RUNNER_EMAIL = "riya.status@example.com"
 
 @pytest.fixture
 def staff(client: Client) -> Client:
-    client.force_login(User.objects.create_user("admin@example.com", is_staff=True))
+    admin = User.objects.create_user("admin@example.com", is_staff=True)
+    EmailAddress.objects.create(user=admin, email=admin.email, verified=True, primary=True)
+    client.force_login(admin)  # Google verified the address
     return client
 
 

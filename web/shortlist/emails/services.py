@@ -377,18 +377,19 @@ def _record(
     )
 
 
-def _domain(job: Job, company: str, exa_key: str) -> tuple[str, float, str]:
-    """The company's email domain, what finding it cost, and Exa's error if any."""
+def _domain(job: Job, company: str, exa_key: str) -> tuple[str, float, str, bool]:
+    """The company's email domain, what finding it cost, Exa's error if any, and
+    whether Exa's company search named it (rather than this user's job post)."""
     domain = domains.known(job, company)
     if domain:
-        return domain, 0.0, ""
+        return domain, 0.0, "", False
     if not exa_key:
-        return "", 0.0, ""
+        return "", 0.0, "", False
     try:
         domain, cost = finder.domain_from_exa(exa_key, company)
     except exa.ExaError as exc:
-        return "", 0.0, exc.kind
-    return domain, cost, ""
+        return "", 0.0, exc.kind, False
+    return domain, cost, "", bool(domain)
 
 
 def _look(
@@ -397,7 +398,7 @@ def _look(
     """What the public sources say about the job's company, fresh or from the last 7
     days, what asking cost now, and what to tell the user if their own Exa key failed.
     Outside services are called in threads; the database is only touched here."""
-    domain, cost, exa_error = _domain(job, company, paid.key)
+    domain, cost, exa_error, from_exa = _domain(job, company, paid.key)
     trouble = referrers.exa_trouble(paid, [exa_error], now) if exa_error else ""
     if not domain:
         return None, cost, trouble
@@ -408,10 +409,15 @@ def _look(
     found = finder.discover(domain, company, exa_key="" if trouble else paid.key)
     if found.exa_error:
         trouble = referrers.exa_trouble(paid, [found.exa_error], now) or trouble
+    # The company's name goes on the row (so others' jobs for it reuse this domain,
+    # domains.looked_up) only when Exa's company search named the domain. A domain from
+    # a pasted post or a company name is what that user wrote: anyone could register
+    # "acmecareers.com" and point everyone's Acme jobs at it (security audit, 2026-12-09).
+    key = "".join(company_key(company))[:200] if from_exa else (known.company_key if known else "")
     mail, _ = CompanyMail.objects.update_or_create(
         domain=domain,
         defaults={
-            "company_key": "".join(company_key(company))[:200],
+            "company_key": key,
             "mx": found.mx,
             "provider": found.provider[:20],
             "seen": [asdict(s) for s in found.seen],
@@ -767,9 +773,19 @@ def tell(
         contact.outcome_at = when if outcome else None
         contact.save(update_fields=["outcome", "outcome_at"])
         if contact.form and contact.candidate_id is not None:
-            if before:
+            # Each user counts once per form and outcome at a domain, so the counts say
+            # how many people it went through or bounced for: one user marking several
+            # guesses can't set or rule out a company's form for everyone (security
+            # audit, 2026-12-09).
+            mine = EmailContact.objects.filter(
+                user=user,
+                form=contact.form,
+                email__iendswith=f"@{domain}",
+                candidate__isnull=False,
+            ).exclude(pk=contact.pk)
+            if before and not mine.filter(outcome=before).exists():
                 _count(domain, contact.form, before, -1, when)
-            if outcome:
+            if outcome and not mine.filter(outcome=outcome).exists():
                 _count(domain, contact.form, outcome, 1, when)
         mail = mail_for(job)
         given = None

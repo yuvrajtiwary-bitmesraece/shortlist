@@ -36,6 +36,8 @@ PUBLIC = "93.184.216.34"
         "::ffff:10.0.0.1",
         "2002:7f00:1::1",  # 6to4 around 127.0.0.1
         "2001:0:4136:e378:8000:63bf:80ff:fffe",  # Teredo around 127.0.0.1
+        "64:ff9b::7f00:1",  # NAT64 around 127.0.0.1
+        "64:ff9b::a9fe:a9fe",  # NAT64 around the cloud metadata address
         "not-an-address",
     ],
 )
@@ -43,7 +45,7 @@ def test_private_and_special_addresses_are_refused(address: str) -> None:
     assert not fetch.is_public(address)
 
 
-@pytest.mark.parametrize("address", ["8.8.8.8", PUBLIC, "2606:4700:4700::1111"])
+@pytest.mark.parametrize("address", ["8.8.8.8", PUBLIC, "2606:4700:4700::1111", "64:ff9b::808:808"])
 def test_public_addresses_are_allowed(address: str) -> None:
     assert fetch.is_public(address)
 

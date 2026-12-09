@@ -119,3 +119,10 @@ def test_sentry_turns_errors_into_events_and_sends_no_logs() -> None:
     assert logging_integration._logs_handler is None
     assert logging_integration._event_handler is not None
     assert logging_integration._event_handler.level == logging.ERROR
+
+
+def test_sentry_events_never_carry_a_gemini_key() -> None:
+    """Security audit, 2026-12-09: Google names a suspended key in its error message."""
+    key = "AI" + "za" + "Sy" + "k" * 33  # built here, so no key-shaped text in the source
+    masked = observability.mask_text(f"403 Consumer 'api_key:{key}' has been suspended")
+    assert key not in masked and "api_key:[key]" in masked

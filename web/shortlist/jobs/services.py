@@ -27,6 +27,9 @@ from .text import MIN_JOB_CHARS, NO_JOB_TEXT, clip, page_to_text, tidy
 PASTE_ONLY_SITES = {"linkedin.com": "LinkedIn", "lnkd.in": "LinkedIn", "naukri.com": "Naukri"}
 PASTE_ONLY = "{site} doesn't let other sites read its job posts. Open the post, copy the job text and paste it here."  # noqa: E501
 TOO_MANY_ADDS = "That's a lot of jobs in a minute. Wait a moment and try again."
+TOO_MANY_LINKS = (
+    "You've added 100 jobs by link today. Paste the job's text instead, or add the link tomorrow."
+)
 TOO_MANY_PARSES = (
     "You've read today's 10 free new jobs. Add your free Gemini key to keep going, or try "
     "again tomorrow."
@@ -83,6 +86,8 @@ def add_job(user: Any, *, text: str = "", url: str = "") -> UserJob:
         post = ats.JobPost(title="", company="", location="", url=url, text=clip(tidy(text)))
         source = Job.Source.PASTE
     else:
+        if not ratelimit.hit(user, ratelimit.JOB_LINKS):
+            raise JobInputError(TOO_MANY_LINKS)
         try:
             post = read_url(url)
         except fetch.FetchError as exc:
