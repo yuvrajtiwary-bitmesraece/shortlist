@@ -216,3 +216,12 @@ def test_free_links_need_no_credits_and_never_scrape() -> None:
     bare = links.free_links(company="Northwind", role=None, city="", college="")
     assert [link.label for link in bare] == ["People at Northwind", "Northwind recruiters"]
     assert links.free_links(company="", role=None, city="", college="") == []
+
+
+def test_free_links_search_a_website_named_company_by_its_name() -> None:
+    """LinkedIn's people say "Parsewave", not "Parsewave.ai" (delta 2026-12-09)."""
+    found = links.free_links(company="Parsewave.ai", role=None, city="", college="")
+    assert [(link.label, link.url) for link in found] == [
+        ("People at Parsewave.ai", f"{links.SEARCH_URL}?keywords=Parsewave"),
+        ("Parsewave.ai recruiters", f"{links.SEARCH_URL}?keywords=Parsewave+recruiter"),
+    ]

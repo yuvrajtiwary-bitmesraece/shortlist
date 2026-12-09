@@ -119,6 +119,43 @@ def test_a_company_matches_by_name_or_website_name() -> None:
     assert not COMPANY.matches("")
 
 
+def test_a_company_named_by_its_website_matches_profiles_that_use_its_name() -> None:
+    """A job at "Parsewave.ai" found nobody whose profile said "Parsewave", unless an
+    email look-up had found the company's site first (delta 2026-12-09)."""
+    named = people.Company.of("Parsewave.ai")
+    for theirs in ("Parsewave", "Parsewave Inc.", "Parsewave AI", "parsewave.ai"):
+        assert named.matches(theirs), theirs
+    assert not named.matches("Paramount")
+    assert people.Company.of("CodeRabbit AI").matches("CodeRabbit")
+    assert people.Company.of("Zepto.co.in").matches("Zepto")
+    # Other names match word for word only: "Scale AI" isn't Scale Venture Partners.
+    assert not people.Company.of("Scale AI").matches("Scale Venture Partners")
+    # Too short to be a name on its own: "X.ai" isn't X.
+    assert not people.Company.of("X.ai").matches("X")
+    # Not web endings: "Node.js" stays "Node.js".
+    assert people.company_aliases("Node.js Foundation") == ()
+    assert people.company_aliases("Razorpay Software Pvt. Ltd.") == ()
+
+
+@pytest.mark.parametrize(
+    ("name", "search", "host"),
+    [
+        ("Parsewave.ai", "Parsewave", "parsewave.ai"),
+        ("Cal.com", "Cal", "cal.com"),
+        ("Zepto.co.in", "Zepto", "zepto.co.in"),
+        ("X.ai", "X.ai", "x.ai"),
+        ("CodeRabbit AI", "CodeRabbit AI", ""),
+        ("Amazon.com, Inc.", "Amazon.com, Inc.", ""),
+        ("Node.js Foundation", "Node.js Foundation", ""),
+    ],
+)
+def test_a_name_that_is_a_web_address_is_searched_by_its_name(
+    name: str, search: str, host: str
+) -> None:
+    assert people.search_name(name) == search
+    assert people.host_name(name) == host
+
+
 # --- One result ---
 
 

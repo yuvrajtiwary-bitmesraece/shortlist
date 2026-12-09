@@ -243,6 +243,70 @@ def test_finding_more_looks_further_adds_new_people_and_keeps_everyone(
     assert len(services.visible(user, job)) == 10
 
 
+# --- Before saying nobody's there (delta 2026-12-09) ---
+
+
+class Same(FakeExa):
+    """Answers every search with the same results."""
+
+    def __init__(self, results: list[dict[str, Any]]) -> None:
+        super().__init__()
+        self.results = results
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"results": self.results, "costDollars": {"total": 0.007}})
+
+
+def test_a_company_named_by_its_website_finds_people_who_write_its_name(
+    signed_in: Client, user: User
+) -> None:
+    """A job at "Parsewave.ai" found nobody whose profile said "Parsewave" unless Find
+    HR emails had run first and saved the company's site on the job."""
+    job = job_for(user, company="Parsewave.ai")
+    fake = Same(
+        [
+            person(1, "Asha Verma", "Software Engineer", company="Parsewave"),
+            person(2, "Ravi Rao", "Technical Recruiter", company="Parsewave Inc."),
+            person(3, "Else Where", "Software Engineer", company="Paramount"),
+        ]
+    )
+    page = find(signed_in, job, fake)
+    assert "Found 2 people at Parsewave.ai." in page
+    found = ReferrerCandidate.objects.filter(user=user, job=job)
+    assert {r.full_name for r in found} == {"Asha Verma", "Ravi Rao"}
+    job.refresh_from_db()
+    assert job.company_domain == "parsewave.ai"  # kept for Find HR emails too
+    # LinkedIn's own search looks for the name its people write.
+    assert "keywords=Parsewave+recruiter" in page
+
+
+def test_nobody_there_now_says_what_exa_returned_and_the_first_search_is_free(
+    signed_in: Client, user: User
+) -> None:
+    job = job_for(user)
+    fake = Same(
+        [
+            person(1, "Else Where", "Software Engineer", company="Contoso Analytics"),
+            person(2, "Left Already", "Software Engineer", end="2024-05"),
+        ]
+    )
+    page = find(signed_in, job, fake)
+    returned = services.EXA_NONE_NOW.format(company="Northwind Labs", profiles="2 public profiles")
+    assert escape(returned) in page
+    assert escape(services.EXA_TRY_LINKEDIN) in page
+    assert escape(f"{services.EXA_NOT_COUNTED} 5 free searches left today.") in page
+    assert services.exa_left_today(user) == 5
+    assert "Sign in to LinkedIn in this browser first" in page
+    # Looking again looks further down the results, and counts.
+    fake = Same([])
+    page = find(signed_in, job, fake)
+    assert fake.bodies and all(b["numResults"] == 20 for b in fake.bodies)
+    assert escape(services.EXA_NOTHING.format(company="Northwind Labs")) in page
+    assert escape(services.EXA_NOT_COUNTED) not in page
+    assert "4 free searches left today." in page
+
+
 def test_five_searches_a_day_then_none(signed_in: Client, user: User) -> None:
     job = job_for(user)
     for _ in range(5):

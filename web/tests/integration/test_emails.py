@@ -522,6 +522,40 @@ def test_without_a_domain_nothing_is_looked_up(
     assert lookup.calls == [] and not CompanyMail.objects.exists()
 
 
+def test_a_company_named_by_its_website_needs_no_search_for_its_domain(
+    signed_in: Client, user: User, lookup: FakeLookup
+) -> None:
+    """ "Parsewave.ai" is its own domain (delta 2026-12-09)."""
+    job = job_for(user, company="Parsewave.ai")
+    for_hr(signed_in, job)
+    assert lookup.calls[0][:2] == ("parsewave.ai", "Parsewave.ai")
+    job.refresh_from_db()
+    assert job.company_domain == "parsewave.ai"
+
+
+def test_an_earlier_look_up_is_found_by_another_name_of_the_company(
+    signed_in: Client, user: User, other: User, lookup: FakeLookup
+) -> None:
+    """Someone looked up "CodeRabbit"; a job at "CodeRabbit AI" uses what they found,
+    but only a domain named like it."""
+    CompanyMail.objects.create(
+        domain="coderabbit.ai", company_key="coderabbit", mx=True, checked_at=timezone.now()
+    )
+    job = job_for(user, company="CodeRabbit AI")
+    for_hr(signed_in, job)
+    job.refresh_from_db()
+    assert job.company_domain == "coderabbit.ai"
+    assert lookup.calls == []  # fresh from the cache
+    CompanyMail.objects.create(
+        domain="scaleventures.example", company_key="scale", mx=True, checked_at=timezone.now()
+    )
+    # Another user's job (the same pasted post is the same job, so its domain is reset).
+    signed_in.force_login(other)
+    theirs = job_for(other, company="Scale AI", company_domain="")
+    page = for_hr(signed_in, theirs)
+    assert escape(services.NO_DOMAIN.format(company="Scale AI")) in page
+
+
 def test_a_second_look_within_7_days_costs_nothing(
     client: Client, user: User, other: User, lookup: FakeLookup
 ) -> None:
