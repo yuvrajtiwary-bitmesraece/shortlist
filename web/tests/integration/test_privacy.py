@@ -30,7 +30,7 @@ from shortlist.resumes.models import ResumeVersion
 from shortlist.runs.models import FitReport, LlmUsageDaily, Run
 from shortlist.tracker.models import Application, Notification
 
-from .test_jobs import add
+from .test_jobs import JOB_TEXT, add
 from .test_referrers import found
 from .test_resumes import _resume
 
@@ -265,7 +265,10 @@ def test_deleting_a_job_removes_everything_made_for_it(
         f"/jobs/{job.id}/delete", {"from": "list"}, headers={"HX-Request": "true"}
     )
 
-    assert response.status_code == 200 and response.content == b""  # the row goes
+    # That was their only job: the list becomes "No jobs yet." and "Waiting on you" is redrawn.
+    assert response.status_code == 200 and response["HX-Retarget"] == "#job-list"
+    page = response.content.decode()
+    assert "No jobs yet." in page and 'id="todo" hx-swap-oob="true"' in page
     assert pdf.called and len(respx.calls) == 1
     assert not Job.objects.filter(pk=job.pk).exists()  # a pasted job is theirs alone
     for model in (UserJob, Run, ResumeVersion, ReferrerCandidate, EmailContact, OutreachDraft,
@@ -279,6 +282,30 @@ def test_deleting_a_job_removes_everything_made_for_it(
     # The other user is untouched.
     assert Run.objects.filter(user=other).count() == 1
     assert UserJob.objects.filter(user=other).exists()
+
+
+def test_from_the_list_only_the_row_goes_while_others_remain(signed_in: Client, user: User) -> None:
+    gone, kept = add(user), add(user, JOB_TEXT.replace("Northwind Labs", "Contoso"))
+    now = timezone.now()
+    gone_check, kept_check = (
+        Application.objects.create(
+            user=user,
+            job=user_job.job,
+            applied_at=now - timedelta(days=5),
+            next_action=Application.Action.CHECK,
+            next_action_at=now - timedelta(hours=1),
+        ).id
+        for user_job in (gone, kept)
+    )
+    response = signed_in.post(
+        f"/jobs/{gone.job_id}/delete", {"from": "list"}, headers={"HX-Request": "true"}
+    )
+    assert response.status_code == 200 and "HX-Retarget" not in response
+    page = response.content.decode()
+    # The row swaps out by itself; "Waiting on you" comes along, without the job's check.
+    assert page.count('hx-swap-oob="true"') == 1 and "No jobs yet." not in page
+    assert str(gone_check) not in page and str(kept_check) in page
+    assert UserJob.objects.filter(pk=kept.pk).exists()
 
 
 def test_from_the_job_page_it_goes_back_to_the_list(signed_in: Client, user: User) -> None:

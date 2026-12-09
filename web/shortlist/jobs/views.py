@@ -190,7 +190,23 @@ def delete(request: HttpRequest, job_id: UUID) -> HttpResponse:
         response["HX-Reswap"] = "innerHTML"
         return response
     if htmx and request.POST.get("from") == "list":
-        return HttpResponse("")
+        user = _user(request)
+        waiting, total = todo.for_user(user, timezone.now())
+        empty = not UserJob.objects.filter(user=user).exists()
+        response = render(
+            request,
+            "jobs/_deleted_from_list.html",
+            {
+                "empty": empty,
+                "earlybird_available": empty and linking.available(),
+                "todo": waiting,
+                "todo_total": total,
+            },
+        )
+        if empty:
+            response["HX-Retarget"] = "#job-list"
+            response["HX-Reswap"] = "outerHTML swap:200ms"
+        return response
     messages.success(request, f"Deleted “{title}”.")
     if htmx:
         return HttpResponseClientRedirect(reverse("jobs"))
