@@ -136,7 +136,7 @@ def email_message(
     message = EmailMultiAlternatives(
         subject=subject,
         body=render_to_string("tracker/email/reminder.txt", context),
-        from_email=f"Shortlist <{settings.REMINDER_EMAIL_ADDRESS}>",
+        from_email=f"Shortlist Reminders <{settings.REMINDER_EMAIL_ADDRESS}>",
         to=[user.email],
         headers={
             "List-Unsubscribe": f"<{stop}>",
