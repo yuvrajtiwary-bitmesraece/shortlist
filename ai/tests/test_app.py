@@ -14,6 +14,16 @@ def test_health(client: TestClient) -> None:
     assert response.json() == {"status": "ok", "llm_mode": "fake", "version": "local"}
 
 
+def test_health_can_load_what_a_run_needs(client: TestClient) -> None:
+    import sys
+
+    from shortlist_ai.api.system import WARM_MODULES
+
+    response = client.get("/health?warm=1")
+    assert response.status_code == 200 and response.json()["status"] == "ok"
+    assert all(name in sys.modules for name in WARM_MODULES)
+
+
 def test_cors_allows_the_web_origin(client: TestClient) -> None:
     response = client.options(
         "/v1/me",
