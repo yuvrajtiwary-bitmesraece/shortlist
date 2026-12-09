@@ -303,6 +303,33 @@ def test_details_come_from_the_ai_service_with_this_users_deal_breakers(
     assert "Django and PostgreSQL in production" in body and "Kafka" in body
 
 
+def test_a_first_read_shows_the_title_and_refreshes_the_cards(
+    signed_in: Client, user: User
+) -> None:
+    """A pasted job said "Untitled job" and "Find people at this company" until a reload."""
+    import httpx
+
+    job = add(user).job
+    reply = {"parsed": PARSED, "parsed_model": "fake", "cached": False, "knockouts": []}
+
+    def ai_reads(_request: httpx.Request) -> httpx.Response:
+        # As the AI service does: the parse saved, the empty display fields filled in.
+        Job.objects.filter(pk=job.pk).update(
+            parsed=PARSED, title="Backend Engineer", company="Northwind Labs"
+        )
+        return httpx.Response(200, json=reply)
+
+    with respx.mock:
+        respx.post(f"{AI}/v1/jobs/parse").mock(side_effect=ai_reads)
+        first = signed_in.get(reverse("job_details", args=[job.id]))
+        again = signed_in.get(reverse("job_details", args=[job.id]))
+    assert first["HX-Trigger"] == "job-changed"
+    body = first.content.decode()
+    assert '<div id="job-head" hx-swap-oob="true">' in body
+    assert "Backend Engineer</h1>" in body and "Northwind Labs" in body
+    assert "HX-Trigger" not in again and "job-head" not in again.content.decode()
+
+
 def test_a_failed_parse_offers_a_retry_and_isnt_counted(signed_in: Client, user: User) -> None:
     job = add(user).job
     with respx.mock:

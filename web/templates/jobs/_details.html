@@ -1,4 +1,5 @@
 {# Swapped into #details on the job page, under its "What the job asks for" header. #}
+{% if just_read %}{% include "jobs/_job_head.html" with oob=True %}{% endif %}
 <dl class="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
   {% if parsed.title %}<div><dt class="text-ink-400">Role</dt><dd>{{ parsed.title }}</dd></div>{% endif %}
   {% if parsed.company %}<div><dt class="text-ink-400">Company</dt><dd>{{ parsed.company }}</dd></div>{% endif %}
