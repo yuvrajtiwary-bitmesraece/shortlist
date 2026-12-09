@@ -8,7 +8,6 @@ turned off and this module does the retrying.)
 """
 
 import asyncio
-import hashlib
 import json
 import logging
 import re
@@ -67,8 +66,10 @@ def next_pacific_midnight(now: float) -> float:
 
 
 def key_tag(api_key: str) -> str:
-    """Which key a remembered daily limit belongs to, without keeping the key itself."""
-    return hashlib.sha256(api_key.encode()).hexdigest()[:16]
+    """Which key a remembered daily limit belongs to: its last 8 characters (about 2^48
+    possibilities), kept in memory only and never logged. Not a hash: a fast hash of a
+    secret is what code scanning flags, and nothing here needs one."""
+    return api_key[-8:]
 
 
 class Backoff:

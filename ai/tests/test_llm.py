@@ -565,7 +565,9 @@ async def test_a_daily_429_from_google_is_remembered(monkeypatch: pytest.MonkeyP
     assert (client._key, MAIN) in llm_module._SPENT_FOR_DAY
 
 
-async def test_chat_clients_are_reused_within_an_event_loop() -> None:
+async def test_chat_clients_are_reused_within_an_event_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     real = Settings(_env_file=None, ai_jwt_secret=SECRET, llm_mode="real", gemini_api_key="k")
     client = GeminiLLM(real, "k")
     built: list[tuple[str, int]] = []
@@ -574,7 +576,7 @@ async def test_chat_clients_are_reused_within_an_event_loop() -> None:
         built.append((model, tokens))
         return object()
 
-    client._new_chat = new_chat  # type: ignore[method-assign]
+    monkeypatch.setattr(client, "_new_chat", new_chat)
     first = client._chat(MAIN, 100)
     assert client._chat(MAIN, 100) is first
     client._chat(MAIN, 200)
