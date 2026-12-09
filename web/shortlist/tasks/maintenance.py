@@ -14,6 +14,8 @@ What goes, and when:
 - read notifications after 60 days;
 - the embeddings of archived evidence (never searched again; the text stays for what
   cites it): delta 2026-12-09;
+- a deleted account's free use (accounts/free_uses.py) that kept only that day's counts,
+  after 2 days: one still holding fewer free runs stays until its email signs up again;
 - rate-limit windows after 2 days; finished task rows after 30, unfinished ones after 2
   (a killed function never finishes them); QStash day counts,
   AI usage counts (llm_usage_daily) and Exa error counts after 90;
@@ -28,12 +30,14 @@ Every step is a bounded DELETE, safe to run twice.
 from datetime import timedelta
 from typing import Any
 
+from django.conf import settings
 from django.contrib.sessions.models import Session
 from django.db import connection
 from django.db.models import Exists, OuterRef
 from django.tasks import task
 from django.utils import timezone
 
+from shortlist.accounts.models import FreeUse
 from shortlist.common.models import RateCounter
 from shortlist.emails.models import CompanyMail, EmailContact, MailForm
 from shortlist.integrations.earlybird.models import DeadLetter, LinkCode
@@ -152,6 +156,9 @@ def maintenance() -> dict[str, int]:
             archived_at__isnull=False, embedding__isnull=False
         ).update(embedding=None, embedding_model=""),
         "rate_counters": RateCounter.objects.filter(window_start__lt=now - 2 * days).delete()[0],
+        "free_uses": FreeUse.objects.filter(
+            trial_runs_left__gte=settings.TRIAL_RUNS_PER_USER, updated_at__lt=now - 2 * days
+        ).delete()[0],
         "task_results": TaskRecord.objects.filter(finished_at__lt=now - 30 * days).delete()[0],
         "stuck_tasks": _stuck_tasks(now),
         "qstash_days": QStashDay.objects.filter(day__lt=(now - 90 * days).date()).delete()[0],

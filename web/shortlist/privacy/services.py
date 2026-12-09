@@ -11,6 +11,8 @@ Delete everything, in this order:
 2. in one transaction: the AI service's LangGraph checkpoints for the user's runs, their
    AI usage rows (counted under their user id) and the user, whose rows go with them
    (Django's on_delete=CASCADE on every user and job foreign key, pasted jobs included).
+   One row stays, without the email: what they used of the free tier, under a keyed hash
+   of their email, so signing up again doesn't start it over (accounts/free_uses.py).
 The view then signs them out. The log keeps only the user id and that it happened.
 
 Delete one job (delta 2026-12-09): the user's own work for it goes, the same way and in
@@ -28,7 +30,9 @@ from typing import Any
 
 from django.db import connection, transaction
 from django.db.models import F, Model, Q, QuerySet
+from django.utils import timezone
 
+from shortlist.accounts import free_uses
 from shortlist.accounts.models import User
 from shortlist.common import request_cache
 from shortlist.emails.models import EmailContact
@@ -209,7 +213,7 @@ def _delete_checkpoints(run_ids: list[str]) -> int:
     return deleted
 
 
-def delete_everything(user: User) -> None:
+def delete_everything(user: User, now: datetime | None = None) -> None:
     """Raises DeleteFailed (nothing deleted) if Storage won't delete the PDFs."""
     paths = list(
         ResumeVersion.objects.filter(user=user)
@@ -224,6 +228,7 @@ def delete_everything(user: User) -> None:
     user_id = user.pk
     run_ids = [str(i) for i in Run.objects.filter(user=user).values_list("id", flat=True)]
     with transaction.atomic():
+        free_uses.remember(user, now or timezone.now())
         _delete_checkpoints(run_ids)
         LlmUsageDaily.objects.filter(key_owner=str(user_id)).delete()
         user.delete()

@@ -11,6 +11,7 @@
     <li>your messages, people, work emails, applications and notifications;</li>
     <li>the AI's working notes for your runs and your usage counts.</li>
   </ul>
+  <p class="mt-3 text-sm text-ink-400">One thing stays, without your email: a fingerprint of it (a keyed hash that can't be turned back into the address) with the free runs you had left. If you sign up again with this email, you carry on from there instead of starting over.</p>
   <p class="mt-3 text-sm text-ink-400">It can't be undone. Want a copy first?</p>
   <form method="post" action="{% url 'privacy_export' %}" class="mt-2">
     {% csrf_token %}
