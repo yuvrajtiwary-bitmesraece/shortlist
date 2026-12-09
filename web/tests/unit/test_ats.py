@@ -1,6 +1,6 @@
-"""Greenhouse / Lever / Ashby / ADP links and replies (spec 3.5, 9), on real responses
-saved 2026-12-06 (ADP 2026-12-08) and trimmed (tests/fixtures/ats). Plus the job text
-helpers."""
+"""Greenhouse / Lever / Ashby / ADP / Workday links and replies (spec 3.5, 9), on real
+responses saved 2026-12-06 (ADP 2026-12-08, Workday 2026-12-09) and trimmed
+(tests/fixtures/ats). Plus the job text helpers."""
 
 import json
 from pathlib import Path
@@ -18,6 +18,9 @@ LEVER_ID = "6ed76ce8-4156-4b60-b120-403538bd66cd"
 ASHBY_ID = "240d459b-696d-43eb-8497-fab3e56ecd9b"
 ADP_CID = "f93572d0-23af-4fc8-978b-3dc51f63c8fa"
 ADP_PAGE = "https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html"
+WD = "https://agilonhealth.wd1.myworkdayjobs.com"
+WD_POSTING = "India_Gurgaon/Associate-Software-Engineer_R003700-1"
+WD_REF = AtsRef("workday", "agilonhealth", WD_POSTING, "wd1", "External")
 ADP_API = (
     "https://workforcenow.adp.com/mascsr/default/careercenter/public/events/staffing/v1/"
     "job-requisitions"
@@ -78,6 +81,22 @@ def public_dns(monkeypatch: pytest.MonkeyPatch) -> None:
             f"?cid={ADP_CID}&jobId=594166",
             None,
         ),
+        (f"{WD}/External/job/{WD_POSTING}", WD_REF),
+        (f"{WD}/en-US/External/job/{WD_POSTING}?source=LinkedIn", WD_REF),
+        (f"{WD}/External/job/{WD_POSTING}/apply/autofillWithResume", WD_REF),
+        (
+            f"{WD}/en-US/External/details/Associate-Software-Engineer_R003700-1",
+            AtsRef(
+                "workday",
+                "agilonhealth",
+                "Associate-Software-Engineer_R003700-1",
+                "wd1",
+                "External",
+            ),
+        ),
+        (f"{WD}/External", None),  # the site's list of jobs: read as a page
+        (f"{WD}/External/job/..%2F/x", None),
+        (f"https://agilonhealth.wd1.myworkdayjobs.com.example.com/External/job/{WD_POSTING}", None),
         ("https://job-boards.eu.greenhouse.io/acme/jobs/123", None),  # no EU API: read as a page
         ("https://boards.greenhouse.io/stripe/jobs/not-a-number", None),
         ("https://jobs.lever.co/palantir", None),
@@ -102,6 +121,44 @@ def test_api_urls() -> None:
     assert ats.api_url(AtsRef("adp", ADP_CID, "594166", "fr_CA")) == (
         f"{ADP_API}/594166?cid={ADP_CID}&lang=fr_CA"
     )
+
+
+def test_workday_api_url() -> None:
+    assert ats.api_url(WD_REF) == f"{WD}/wday/cxs/agilonhealth/External/job/{WD_POSTING}"
+
+
+def test_workday_job_becomes_plain_text() -> None:
+    """The hiring entity's legal name goes in the header for the parser, not `company`."""
+    post = ats.from_workday(load("workday_job.json"), "https://example.com/x")
+    assert (post.title, post.company, post.location) == (
+        "Associate Software Engineer",
+        "",
+        "India_Gurgaon",
+    )
+    assert post.url == f"{WD}/External/job/{WD_POSTING}"
+    lines = post.text.splitlines()
+    assert lines[0] == "Associate Software Engineer"
+    assert lines[1] == (
+        "MPHIN My Personal Health Record Express India Pvt. Ltd. (India) \u00b7 "
+        "India_Gurgaon \u00b7 Full time \u00b7 Job ID: R003700 \u00b7 End Date: December 10, 2026"
+    )
+    assert "<" not in post.text and len(post.text) > 1000
+
+
+@respx.mock
+def test_reading_a_workday_job_through_its_api() -> None:
+    api = ats.api_url(WD_REF)
+    route = respx.get(api).respond(200, json=load("workday_job.json"))
+    post = services.read_url(f"{WD}/en-US/External/job/{WD_POSTING}")
+    assert post.title == "Associate Software Engineer"
+    assert route.calls.last.request.headers["accept"] == "application/json"
+    # Gone: Workday answers 404; an empty posting counts as gone too.
+    respx.get(f"{WD}/wday/cxs/agilonhealth/External/job/Old_R1").respond(404, json={})
+    respx.get(f"{WD}/wday/cxs/agilonhealth/External/job/Empty_R2").respond(200, json={})
+    for name in ("Old_R1", "Empty_R2"):
+        with pytest.raises(fetch.FetchError) as caught:
+            services.read_url(f"{WD}/External/job/{name}")
+        assert caught.value.message == ats.GONE
 
 
 def test_greenhouse_job_becomes_plain_text() -> None:

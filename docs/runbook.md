@@ -264,7 +264,7 @@ Don't send the resume itself or any screenshots of it.
    - in `ai/`: `uv run uvicorn shortlist_ai.app:app --port 8001 --loop asyncio:SelectorEventLoop`. On Windows the `--loop` flag is required: psycopg's async mode can't use Windows' default event loop, and the run fails with `Psycopg cannot use the 'ProactorEventLoop'`;
    - in `web/`: `uv run python manage.py runserver`.
 6. Open http://localhost:8000 → **Jobs** (top bar) → **Add a job**.
-7. Paste the text of a real job post you'd consider → **Save the job**. A Greenhouse, Lever, Ashby or ADP Workforce Now link works too. LinkedIn and Naukri links ask you to paste the text instead; that's intended.
+7. Paste the text of a real job post you'd consider → **Save the job**. A Greenhouse, Lever, Ashby, Workday or ADP Workforce Now link works too. LinkedIn and Naukri links ask you to paste the text instead; that's intended.
 8. On the job page, **What the job asks for** fills in after a few seconds. Check:
    - the role, company, location and years;
    - the must-haves and nice-to-haves (do they match the post?);
