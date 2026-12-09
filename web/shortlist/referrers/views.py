@@ -106,8 +106,8 @@ def _costs(user: User, source: str, company: str) -> dict[str, Any]:
         now = timezone.now()
         today = services.exa_left_today(user, now)
         daily = ratelimit.EXA_PEOPLE.max_hits
-        month = bool(settings.EXA_API_KEY) and services.exa_budget_left(now)
-        free_now = month and (today is None or today > 0)
+        spent = services.exa_spent_out(now) if settings.EXA_API_KEY else services.MONTH_SPENT
+        free_now = not spent and (today is None or today > 0)
         mine = own.has_own(user, ApiCredential.Provider.EXA)
         if free_now:
             free = "1 of your free searches today" if today is not None else "a free search"
@@ -117,11 +117,12 @@ def _costs(user: User, source: str, company: str) -> dict[str, Any]:
             refresh_line = "Free" if today is None else f"Free · {today} left today"
         else:
             free = "your own Exa key" if mine else "a search"
-            used = (
-                f"You've used today's {daily} free searches"
-                if month
-                else "Shortlist's free searches are used up for this month"
-            )
+            if not spent:
+                used = f"You've used today's {daily} free searches"
+            elif spent == services.TODAY_SPENT:
+                used = "Shortlist's free searches are used up for today: they come back tomorrow"
+            else:
+                used = "Shortlist's free searches are used up for this month"
             cost_line = f"{used}, so searches now use your own Exa key." if mine else f"{used}."
             refresh_line = "Uses your Exa key" if mine else "No free searches left"
         return {

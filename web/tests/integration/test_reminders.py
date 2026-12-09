@@ -5,12 +5,14 @@ dropped). Push services are mocked with respx; emails stay in django.core.mail.o
 Needs Postgres (CI)."""
 
 import json
+import smtplib
 from datetime import timedelta
 from typing import Any
 
 import pytest
 import respx
 from django.core import mail
+from django.core.mail.backends.base import BaseEmailBackend
 from django.test import Client, override_settings
 from django.utils import timezone
 
@@ -270,3 +272,62 @@ def test_the_export_lists_devices_not_their_keys(signed_in: Client, user: User) 
     assert data["reminders"]["devices"][0]["device"] == "Chrome on Android"
     assert data["reminders"]["settings"][0]["email"] is False
     assert UA_PUBLIC not in json.dumps(data)
+
+
+class FlakyGmail(BaseEmailBackend):
+    """Counts sign-ins, and drops the connection on the first email (delta 2026-12-09)."""
+
+    signins = 0
+    sent: list[str] = []
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__()
+        self.connected = False
+
+    def open(self) -> bool:
+        if self.connected:
+            return False
+        FlakyGmail.signins += 1
+        self.connected = True
+        return True
+
+    def close(self) -> None:
+        self.connected = False
+
+    def send_messages(self, email_messages: Any) -> int:
+        self.open()
+        if FlakyGmail.signins == 1 and not FlakyGmail.sent:
+            FlakyGmail.sent.append("dropped")
+            raise smtplib.SMTPServerDisconnected("gone")
+        FlakyGmail.sent += [m.to[0] for m in email_messages]
+        return len(email_messages)
+
+
+@override_settings(**{**EMAIL, "REMINDER_EMAIL_BACKEND": f"{__name__}.FlakyGmail"})
+def test_one_sign_in_a_pass_and_a_dropped_connection_is_opened_again(user: User) -> None:
+    now = timezone.now()
+    others = [User.objects.create_user(f"also{n}@example.com") for n in range(3)]
+    for n, who in enumerate([user, *others], start=1):
+        approved(who, job_for(who, n, "Globex"), now)
+    FlakyGmail.signins, FlakyGmail.sent = 0, []
+
+    result = reminders.run_daily(now, deadline())
+
+    # The first email met a dropped connection; the next signed in again and the rest
+    # went on that one connection.
+    assert (result.emailed, result.failed) == (3, 1)
+    assert FlakyGmail.signins == 2 and len(FlakyGmail.sent) == 4
+
+
+@override_settings(**EMAIL)
+def test_someone_with_nowhere_to_send_isnt_looked_at(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    approved(user, job_for(user, 1, "Globex"), timezone.now())
+    Reminders.objects.create(user=user, email=False)  # no email, and no browser
+
+    def looked(*args: Any) -> None:
+        pytest.fail("worked out what's waiting for someone with nowhere to send it")
+
+    monkeypatch.setattr(reminders.todo, "waiting", looked)
+    assert reminders.run_daily(timezone.now(), deadline()).reminded == 0

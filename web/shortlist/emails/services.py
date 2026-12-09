@@ -88,6 +88,10 @@ NO_BUDGET = (
     "Shortlist's free web searches are used up for this month. Add your own free Exa key "
     "to keep going; Shortlist's come back on the 1st."
 )
+NO_BUDGET_TODAY = (
+    "Shortlist's free web searches are used up for today: they come back tomorrow. Add "
+    "your own free Exa key to keep going now."
+)
 PEOPLE_DAILY = (
     "You've used today's free web searches for addresses. Add your own free Exa key to "
     "keep going, or come back tomorrow."
@@ -634,7 +638,11 @@ def find_person(user: User, job: Job, candidate_id: UUID, now: datetime | None =
     paid = referrers.exa_turn(user, ratelimit.EMAIL_PEOPLE, when)
     if not paid.key:
         own.give_back(user, ratelimit.EMAIL_PEOPLE, paid, when)
-        return Result(error=PEOPLE_DAILY if paid.why == own.DAILY else NO_BUDGET)
+        if paid.why == own.DAILY:
+            return Result(error=PEOPLE_DAILY)
+        return Result(
+            error=referrers.exa_spent_message(when, month=NO_BUDGET, today=NO_BUDGET_TODAY)
+        )
     with transaction.atomic():
         if not locks.try_xact_lock("emails", user.pk, job.pk):
             own.give_back(user, ratelimit.EMAIL_PEOPLE, paid, when)

@@ -1278,8 +1278,10 @@ Checked on 2026-12-09 (Vercel Usage, Supabase Usage, AI Studio Usage and Rate Li
 | Vercel (whole team, last 30 days) | 1M function calls, 4 h active CPU, 360 GB-h memory, 1M CDN requests, 100 GB transfer, 10 GB storage | Vercel → **Usage** | Going over **pauses every deployment** until support lifts it. Storage is the one that ran close (8.6 GB on Dec 9, with Fledgling's projects): keep **Deployment Retention** at 1 day on both Shortlist projects. |
 | Supabase (whole org, per cycle) | 500 MB database per project, 5 GB egress, 1 GB storage | Supabase → Organization → **Usage** | EarlyBird shares the org and uses most of the egress. |
 | Gemini, Shortlist's key (`shortlist-prod`, per project, resets at midnight Pacific) | 3.5 Flash-Lite and 3.1 Flash-Lite: 15/min, 500/day each; 3.6 Flash and 3 Flash: 5/min, 20/day; Gemma 4 31B: 30/min, 16K tokens/min, 14,400/day; Embedding 2: 100/min, 1,000/day | AI Studio → **Rate Limit** (project `shortlist-prod`) | |
-| Exa, Shortlist's key | $10 a month, back on the 1st | dashboard.exa.ai → **Usage** | `EXA_MONTHLY_BUDGET_USD` (9) stops it first. |
-| Gmail (shortlist.reminders) | about 500 emails a day | | `REMINDER_EMAILS_PER_DAY` (400) stops it first. |
+| Exa, Shortlist's key | $10 a month, back on the 1st | dashboard.exa.ai → **Usage** | `EXA_MONTHLY_BUDGET_USD` (9) stops it first, shared out by day: each day may spend twice its share of what's left of the month, so it lasts to the 1st (users then see "used up for today"). |
+| Gmail (shortlist.reminders) | about 500 emails a day | | `REMINDER_EMAILS_PER_DAY` (400) stops it first; test emails are 5 per user a day. The daily pass signs in once. |
 
 Not used in production (so they can't run out): QStash, Sentry, Kafka, a GitHub token.
+
+Without QStash, tasks run inside the request that starts them, so the daily follow-up and reminder passes don't hand what's left to a fresh task (it would share the same 300 s function): what they didn't reach waits for the next day's pass.
 

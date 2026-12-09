@@ -4,7 +4,7 @@ everyone who works at the company now. Exa is mocked with respx; every person he
 made up. Needs Postgres (CI)."""
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -531,3 +531,40 @@ def test_an_own_key_out_of_credit_waits_for_the_1st(signed_in: Client, user: Use
     assert fake.bodies
     credential.refresh_from_db()
     assert credential.status == "ok"
+
+
+# --- Shortlist's budget, shared out day by day (delta 2026-12-09) ---
+
+
+def test_shortlists_budget_is_shared_out_day_by_day(user: User) -> None:
+    job = job_for(user)
+    now = datetime(2026, 12, 10, 12, tzinfo=UTC)  # 22 days left, today included
+
+    def spent(on: datetime, micros: int) -> None:
+        row = ReferrerSearch.objects.create(
+            user=user, job=job, company_domain="", provider="exa", cost_usd_micros=micros
+        )
+        ReferrerSearch.objects.filter(pk=row.pk).update(created_at=on)
+
+    spent(now - timedelta(days=1), 2_000_000)  # yesterday's spending doesn't stop today
+    assert services.exa_spent_out(now) == ""
+    # Today may spend twice its share of what's left: 2 x $7 / 22 days, about $0.64.
+    spent(now, 600_000)
+    assert services.exa_spent_out(now) == ""
+    spent(now, 100_000)
+    assert services.exa_spent_out(now) == services.TODAY_SPENT
+    assert not services.exa_budget_left(now)
+    message = services.exa_spent_message(now, month=services.EXA_MONTH, today=services.EXA_TODAY)
+    assert message == services.EXA_TODAY
+    # Tomorrow has a share again; searches on users' own keys never count.
+    assert services.exa_spent_out(now + timedelta(days=1)) == ""
+    own_row = ReferrerSearch.objects.create(
+        user=user, job=job, company_domain="", provider="exa_own", cost_usd_micros=9_000_000
+    )
+    ReferrerSearch.objects.filter(pk=own_row.pk).update(created_at=now + timedelta(days=1))
+    assert services.exa_spent_out(now + timedelta(days=1)) == ""
+    # The month's budget spent: that's what the user is told.
+    spent(now - timedelta(days=2), 7_000_000)
+    assert services.exa_spent_out(now + timedelta(days=1)) == services.MONTH_SPENT
+    # A new month starts afresh.
+    assert services.exa_spent_out(datetime(2027, 1, 1, 1, tzinfo=UTC)) == ""
