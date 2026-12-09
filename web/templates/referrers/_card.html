@@ -1,7 +1,7 @@
 {# People who could refer you (spec 3.9). Swapped into #referrers. Nothing is sent from Shortlist: the user opens LinkedIn and connects themselves. #}
 <section class="card mt-6" aria-labelledby="referrers-heading">
   <h2 id="referrers-heading" class="text-lg font-semibold">People who could refer you</h2>
-  <p class="mt-1 text-sm text-ink-400">{{ intro }} You connect with them on LinkedIn yourself.</p>
+  <p class="mt-1 text-sm text-ink-400">{{ intro }} Shortlist finds them on the public web, so it doesn't need your LinkedIn login. To connect, sign in to LinkedIn in this browser and send the request yourself.</p>
 
   {% if error %}<p class="alert-error mt-4" role="alert">{{ error }}</p>{% endif %}
   {% if message %}<p class="toast mt-4" role="status">{{ message }}</p>{% endif %}
@@ -110,7 +110,7 @@
   {% if free_links %}
     <div class="message">
       <h3 class="font-medium">Free LinkedIn searches</h3>
-      <p class="mt-1 text-sm text-ink-400">No credits needed. They open LinkedIn's own search in a new tab.</p>
+      <p class="mt-1 text-sm text-ink-400">No credits needed. They open LinkedIn's own search in a new tab. <span class="text-ink-200">Sign in to LinkedIn in this browser first:</span> LinkedIn shows people only to signed-in members.</p>
       <ul class="mt-2 space-y-1 text-sm">
         {% for link in free_links %}<li><a href="{{ link.url }}" class="link" target="_blank" rel="noopener noreferrer">{{ link.label }} ↗&#xFE0E;</a></li>{% endfor %}
       </ul>

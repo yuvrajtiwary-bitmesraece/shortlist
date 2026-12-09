@@ -29,6 +29,7 @@ from django.utils import timezone
 
 from shortlist.accounts.models import User
 from shortlist.common import locks, ratelimit
+from shortlist.emails import domains
 from shortlist.jobs.models import Job
 from shortlist.keys import own
 from shortlist.keys.models import ApiCredential
@@ -59,7 +60,20 @@ EXA_MONTH = (
 EXA_OWN_REFUSED = "Exa didn't accept your key. Add it again to keep going."
 EXA_OWN_USED_UP = "Your Exa key's free credit is used up for this month. It comes back on the 1st."
 EXA_USED_OWN = "This search used your own Exa key."
-EXA_NOTHING = "We found nobody at {company} whose public profile says they work there now."
+# When nobody turns up, the card says what was looked at (delta 2026-12-09).
+EXA_NOTHING = (
+    "Exa's index of public profiles has nobody at {company} yet. That's common for new "
+    "or small companies."
+)
+EXA_NONE_NOW = (
+    "Exa returned {profiles} for {company}, but none says they work there now, so we "
+    "listed nobody we couldn't stand behind."
+)
+EXA_TRY_LINKEDIN = (
+    "Try the free LinkedIn searches below: sign in to LinkedIn in this browser first, "
+    "or LinkedIn shows a sign-in page instead of people."
+)
+EXA_NOT_COUNTED = "This search didn't count."
 EXA_NOTHING_NEW = "We found nobody new at {company}."
 EXA_PARTLY = "Some searches didn't answer, so try Find more people later."
 # What a search costs when Exa's answer doesn't say: "auto" up to 10 results, then
@@ -317,10 +331,25 @@ def _web_url(url: str) -> str:
     return text[:500] if text.startswith(("https://", "http://")) and len(text) <= 500 else ""
 
 
-def _exa_summary(found: int, company: str, left: int | None, *, again: bool) -> str:
+def _exa_summary(
+    found: int,
+    company: str,
+    left: int | None,
+    *,
+    again: bool,
+    profiles: int = 0,
+    not_counted: bool = False,
+) -> str:
+    """What the search found. When it found nobody, what Exa returned, and what to try."""
     who = "person" if found == 1 else "people"
-    if found == 0:
-        text = (EXA_NOTHING_NEW if again else EXA_NOTHING).format(company=company)
+    if found == 0 and again:
+        text = EXA_NOTHING_NEW.format(company=company)
+    elif found == 0:
+        nobody = EXA_NONE_NOW if profiles else EXA_NOTHING
+        returned = f"{profiles} public profile{'s' if profiles != 1 else ''}"
+        text = f"{nobody.format(company=company, profiles=returned)} {EXA_TRY_LINKEDIN}"
+        if not_counted:
+            text += f" {EXA_NOT_COUNTED}"
     elif found > SHOWN and not again:
         text = f"Found {found} people at {company}. Here are the best {SHOWN}, {PAGE_SIZE} a page."
     else:
@@ -344,6 +373,9 @@ def _find_exa(user: User, job: Job, *, search: ExaSearch) -> Result:
         if not locks.try_xact_lock("referrers", user.pk, job.pk):
             own.give_back(user, ratelimit.EXA_PEOPLE, paid, now)
             return Result(error=ALREADY_RUNNING)
+        # Profiles often name the company by its website ("Parsewave" for Parsewave.ai),
+        # so the search knows the site first, if anything free says it.
+        domains.remember(job, domains.known(job, company))
         profile = get_profile(user)
         role, city = job_role(job), job_city(job)
         t = q.Target(
@@ -353,7 +385,10 @@ def _find_exa(user: User, job: Job, *, search: ExaSearch) -> Result:
         seen_ids = set(before.values_list("provider_person_id", flat=True))
         seen_names = {n.casefold() for n in before.values_list("full_name", flat=True)}
         again = bool(seen_ids)
-        size = 20 if again else 10  # "Find more people" looks further down the results
+        looked = latest_find(user, job) is not None
+        # "Find more people" looks further down the results, even when the first look
+        # found nobody: the same 10 again would be the same people.
+        size = 20 if again or looked else 10
         asks = exa_asks(company, profile.college_name.strip()[:200], role, city)
         answers = _run_asks(asks, size, search, paid.key)
         errors = [a for _, a in answers if isinstance(a, exa.ExaError)]
@@ -366,6 +401,7 @@ def _find_exa(user: User, job: Job, *, search: ExaSearch) -> Result:
         college = people.College.of(profile.college_name)
         found: list[tuple[people.Person, q.Facts]] = []
         steps: list[dict[str, Any]] = []
+        profiles: set[str] = set()  # every result Exa returned, once
         cost = 0.0
         for ask, answer in answers:
             if isinstance(answer, exa.ExaError):
@@ -374,6 +410,7 @@ def _find_exa(user: User, job: Job, *, search: ExaSearch) -> Result:
             cost += _ask_cost(ask, answer, size)
             kept = 0
             for result in answer.results:
+                profiles.add(str(result.get("id") or result.get("url") or ""))
                 person = people.parse(result, target)
                 if person is None or person.id in seen_ids or person.name.casefold() in seen_names:
                     continue
@@ -433,8 +470,19 @@ def _find_exa(user: User, job: Job, *, search: ExaSearch) -> Result:
         for n, row in enumerate(rows):
             row.rank = n
         ReferrerCandidate.objects.bulk_create(rows)
+    # Nobody at all on a job's first search: Shortlist's free search goes back, once.
+    not_counted = not rows and not again and not looked and paid.counted
+    if not_counted:
+        own.give_back(user, ratelimit.EXA_PEOPLE, paid, now)
     left = None if paid.own else exa_left_today(user, now)
-    message = _exa_summary(len(rows), company, left, again=again)
+    message = _exa_summary(
+        len(rows),
+        company,
+        left,
+        again=again,
+        profiles=len(profiles - {""}),
+        not_counted=not_counted,
+    )
     if paid.own:
         message += f" {EXA_USED_OWN}"
     if errors:

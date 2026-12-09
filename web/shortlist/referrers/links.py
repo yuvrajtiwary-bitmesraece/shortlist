@@ -1,13 +1,17 @@
 """Free LinkedIn search links (spec 3.9): no credits, always shown, opened by the user.
 
 These are plain search URLs the user opens in their own browser. Shortlist never
-fetches LinkedIn.
+fetches LinkedIn. LinkedIn shows search results only to signed-in members, so the card
+asks the user to sign in to LinkedIn in that browser first (delta 2026-12-09). A company
+named by its website searches by its name ("Parsewave.ai" → "Parsewave"), as its people
+write it.
 """
 
 import re
 from dataclasses import dataclass
 from urllib.parse import urlencode
 
+from .people import search_name
 from .roles import RoleTarget
 
 SEARCH_URL = "https://www.linkedin.com/search/results/people/"
@@ -38,15 +42,14 @@ def city_of(location: str) -> str:
 def free_links(*, company: str, role: RoleTarget | None, city: str, college: str) -> list[Link]:
     if not company:
         return []
+    name = search_name(company)
     links = []
     if college:
-        alumni = people_search(f"{company} {college}")
+        alumni = people_search(f"{name} {college}")
         links.append(Link(f"People from {college} at {company}", alumni))
     if role is not None:
-        links.append(Link(f"{company} {role.people}", people_search(f"{company} {role.words}")))
+        links.append(Link(f"{company} {role.people}", people_search(f"{name} {role.words}")))
     else:
-        links.append(Link(f"People at {company}", people_search(company)))
-    links.append(
-        Link(f"{company} recruiters", people_search(f"{company} recruiter {city}".strip()))
-    )
+        links.append(Link(f"People at {company}", people_search(name)))
+    links.append(Link(f"{company} recruiters", people_search(f"{name} recruiter {city}".strip())))
     return links

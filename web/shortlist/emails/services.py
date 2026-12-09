@@ -49,7 +49,7 @@ from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 from shortlist.referrers.people import company_key
 from shortlist.referrers.ranking import first_name
 
-from . import finder
+from . import domains, finder
 from .models import CompanyMail, EmailContact, MailForm
 
 FRESH = timedelta(days=7)
@@ -375,17 +375,9 @@ def _record(
 
 def _domain(job: Job, company: str, exa_key: str) -> tuple[str, float, str]:
     """The company's email domain, what finding it cost, and Exa's error if any."""
-    if job.company_domain:
-        return job.company_domain, 0.0, ""
-    domain = finder.domain_in_post(job.url, job.description, company)
+    domain = domains.known(job, company)
     if domain:
         return domain, 0.0, ""
-    key = "".join(company_key(company))
-    known = (
-        CompanyMail.objects.filter(company_key=key).order_by("-checked_at").first() if key else None
-    )
-    if known is not None:
-        return known.domain, 0.0, ""
     if not exa_key:
         return "", 0.0, ""
     try:
@@ -405,9 +397,7 @@ def _look(
     trouble = referrers.exa_trouble(paid, [exa_error], now) if exa_error else ""
     if not domain:
         return None, cost, trouble
-    if not job.company_domain:
-        job.company_domain = domain[:200]
-        Job.objects.filter(pk=job.pk).update(company_domain=job.company_domain)
+    domains.remember(job, domain)
     known = CompanyMail.objects.filter(domain=domain).first()
     if fresh(known, now):
         return known, cost, trouble

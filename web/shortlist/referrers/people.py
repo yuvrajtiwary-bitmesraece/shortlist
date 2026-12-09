@@ -75,11 +75,51 @@ def company_key(name: object) -> tuple[str, ...]:
     return tuple(w for w in words(name) if w not in _COMPANY_NOISE)
 
 
+# A web address's ending written into a company's name: "Parsewave.ai", "Cal.com",
+# "Zepto.co.in". Only endings startups use, so "Node.js" and "Pvt.Ltd" stay as they are.
+_TLDS = (
+    "ai|io|com|co|app|dev|so|xyz|in|tech|org|net|me|gg|sh|cc|us|uk|ly|to|cloud|run|"
+    "build|studio|tools|fm|tv|vc|hq|money|health|finance|team|work|world|site|space"
+)
+_WEB_ENDING = re.compile(rf"(?<=[a-z0-9])\.(?:{_TLDS})(?:\.[a-z]{{2}})?(?![a-z0-9])", re.I)
+_HOST_NAME = re.compile(rf"\s*[a-z0-9][a-z0-9-]*\.(?:{_TLDS})(?:\.[a-z]{{2}})?\s*", re.I)
+# Words a job post adds that the company's profile page often leaves out: "CodeRabbit AI"
+# is "CodeRabbit" on most of its people's profiles.
+_NAME_ENDINGS = frozenset({"ai", "hq", "app", "io"})
+_SHORTEST_ALIAS = 3  # letters: "X.ai" isn't "X"
+
+
+def company_aliases(name: object) -> tuple[tuple[str, ...], ...]:
+    """Other names people's profiles give the company (delta 2026-12-09):
+    "Parsewave.ai" → ("parsewave",), "CodeRabbit AI" → ("coderabbit",)."""
+    key = company_key(name)
+    found = [company_key(_WEB_ENDING.sub("", str(name or "")))]
+    if len(key) > 1 and key[-1] in _NAME_ENDINGS:
+        found.append(key[:-1])
+    return tuple(a for a in dict.fromkeys(found) if a != key and len("".join(a)) >= _SHORTEST_ALIAS)
+
+
+def search_name(name: str) -> str:
+    """The company's name as people type it into a search: a name that's a web address
+    loses its ending ("Parsewave.ai" → "Parsewave"); any other stays as it is."""
+    if not _HOST_NAME.fullmatch(name):
+        return name
+    bare = _WEB_ENDING.sub("", name).strip()
+    return bare if len(bare) >= _SHORTEST_ALIAS else name
+
+
+def host_name(name: str) -> str:
+    """The web address a company's name is, if it is one: "Parsewave.ai" → "parsewave.ai"."""
+    return name.strip().lower() if _HOST_NAME.fullmatch(name) else ""
+
+
 @dataclass(frozen=True)
 class Company:
-    """The company to match people against, by its name and its website's name."""
+    """The company to match people against: by its name (with more words after it, as in
+    "Razorpay Software"), its website's name, and, word for word, its other names."""
 
     keys: tuple[tuple[str, ...], ...]
+    aliases: tuple[tuple[str, ...], ...] = ()
 
     @classmethod
     def of(cls, name: str, domain: str = "") -> "Company":
@@ -87,13 +127,17 @@ class Company:
         host = domain.strip().lower().removeprefix("www.")
         if host:
             keys.append((host.split(".")[0],))
-        return cls(tuple(dict.fromkeys(k for k in keys if k)))
+        found = tuple(dict.fromkeys(k for k in keys if k))
+        return cls(found, tuple(a for a in company_aliases(name) if a not in found))
 
     def matches(self, name: object) -> bool:
-        """The whole name is this company (maybe with more words after it)."""
+        """The whole name is this company (maybe with more words after it), or exactly
+        one of its other names."""
         key = company_key(name)
         if not key:
             return False
+        if key in self.aliases:
+            return True
         return any(key[: len(t)] == t or "".join(key) == "".join(t) for t in self.keys)
 
     def named_in(self, text: object) -> bool:
