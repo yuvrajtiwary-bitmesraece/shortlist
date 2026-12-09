@@ -549,9 +549,9 @@ def test_an_earlier_look_up_is_found_by_another_name_of_the_company(
     CompanyMail.objects.create(
         domain="scaleventures.example", company_key="scale", mx=True, checked_at=timezone.now()
     )
-    # Another user's job (the same pasted post is the same job, so its domain is reset).
+    # Another user's job: the same post pasted again by this user would be this job.
     signed_in.force_login(other)
-    theirs = job_for(other, company="Scale AI", company_domain="")
+    theirs = job_for(other, company="Scale AI")
     page = for_hr(signed_in, theirs)
     assert escape(services.NO_DOMAIN.format(company="Scale AI")) in page
 
