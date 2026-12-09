@@ -218,6 +218,27 @@ def test_free_links_need_no_credits_and_never_scrape() -> None:
     assert links.free_links(company="", role=None, city="", college="") == []
 
 
+def test_network_links_filter_to_your_connections_first() -> None:
+    """LinkedIn's own 1st- and 2nd-degree filters, opened in the user's browser (delta
+    2026-12-09): Shortlist never sees who they know."""
+    found = links.network_links(company="Northwind Labs")
+    assert [(link.label, link.url) for link in found] == [
+        (
+            "Your connections at Northwind Labs",
+            f"{links.SEARCH_URL}?keywords=Northwind+Labs"
+            "&network=%5B%22F%22%5D&origin=FACETED_SEARCH",
+        ),
+        (
+            "Friends of your connections at Northwind Labs",
+            f"{links.SEARCH_URL}?keywords=Northwind+Labs"
+            "&network=%5B%22S%22%5D&origin=FACETED_SEARCH",
+        ),
+    ]
+    named = links.network_links(company="Parsewave.ai")
+    assert named[0].url.startswith(f"{links.SEARCH_URL}?keywords=Parsewave&")
+    assert links.network_links(company="") == []
+
+
 def test_free_links_search_a_website_named_company_by_its_name() -> None:
     """LinkedIn's people say "Parsewave", not "Parsewave.ai" (delta 2026-12-09)."""
     found = links.free_links(company="Parsewave.ai", role=None, city="", college="")

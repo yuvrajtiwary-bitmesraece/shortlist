@@ -5,6 +5,10 @@ fetches LinkedIn. LinkedIn shows search results only to signed-in members, so th
 asks the user to sign in to LinkedIn in that browser first (delta 2026-12-09). A company
 named by its website searches by its name ("Parsewave.ai" → "Parsewave"), as its people
 write it.
+
+Your network first (delta 2026-12-09): the same search, filtered by LinkedIn to your 1st-
+degree connections, then to people one connection away. LinkedIn applies the filter in
+the user's own signed-in browser, so Shortlist never sees who they know.
 """
 
 import re
@@ -24,8 +28,24 @@ class Link:
     url: str
 
 
-def people_search(keywords: str) -> str:
-    return f"{SEARCH_URL}?{urlencode({'keywords': ' '.join(keywords.split())})}"
+def people_search(keywords: str, *, network: str = "") -> str:
+    """LinkedIn's people search for `keywords`; `network` "F" keeps your 1st-degree
+    connections, "S" your 2nd (LinkedIn's own facet, as its filter buttons write it)."""
+    query = {"keywords": " ".join(keywords.split())}
+    if network:
+        query |= {"network": f'["{network}"]', "origin": "FACETED_SEARCH"}
+    return f"{SEARCH_URL}?{urlencode(query)}"
+
+
+def network_links(*, company: str) -> list[Link]:
+    """Who you already know at the company, then who your connections know there."""
+    if not company:
+        return []
+    name = search_name(company)
+    return [
+        Link(f"Your connections at {company}", people_search(name, network="F")),
+        Link(f"Friends of your connections at {company}", people_search(name, network="S")),
+    ]
 
 
 def city_of(location: str) -> str:

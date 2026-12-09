@@ -21,7 +21,7 @@ from shortlist.keys import services as keys
 from shortlist.keys.models import ApiCredential
 from shortlist.profiles.models import Profile, ProfileEntry
 from shortlist.profiles.services import get_profile
-from shortlist.referrers import exa, services
+from shortlist.referrers import exa, links, services
 from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 
 from .test_jobs import AI
@@ -162,6 +162,19 @@ def test_the_card_offers_free_people_search(signed_in: Client, user: User) -> No
     assert "Find people at Northwind Labs" in page
     assert "The best 20 people Shortlist can find at Northwind Labs, 10 a page" in page
     assert "Sample people" not in page
+
+
+def test_your_own_network_comes_before_the_people_search(signed_in: Client, user: User) -> None:
+    """Connections first (delta 2026-12-09): LinkedIn's own filters, above the search."""
+    job = job_for(user)
+    page = signed_in.get(f"/jobs/{job.id}").content.decode()
+    assert page.index("Start with people you know") < page.index("Find people at Northwind Labs")
+    for network in ("F", "S"):
+        url = escape(links.people_search("Northwind Labs", network=network))
+        link = f'href="{url}" class="btn btn-secondary" target="_blank" rel="noopener noreferrer"'
+        assert link in page
+    assert "Your connections at Northwind Labs" in page
+    assert "Friends of your connections at Northwind Labs" in page
 
 
 def test_exa_finds_everyone_who_works_there_now_ranked_with_reasons(
