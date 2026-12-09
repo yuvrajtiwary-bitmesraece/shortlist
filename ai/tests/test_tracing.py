@@ -210,6 +210,23 @@ def test_sentry_scrub_removes_request_data_and_masks_messages() -> None:
     assert out["breadcrumbs"]["values"][0] == {"message": "see [link]"}
 
 
+def test_sentry_scrub_masks_a_gemini_key_in_a_chained_error() -> None:
+    """Security audit, 2026-12-09: Google names a suspended key in its message, and
+    a route's HTTPException carries that error as its cause."""
+    key = "AI" + "za" + "Sy" + "k" * 33  # built here, so no key-shaped text in the source
+    event: dict[str, Any] = {
+        "exception": {
+            "values": [
+                {"type": "ClientError", "value": f"403 Consumer 'api_key:{key}' suspended"},
+                {"type": "HTTPException", "value": "502: Our AI couldn't finish this step."},
+            ]
+        }
+    }
+    out = observability.scrub(event, {})
+    assert key not in str(out)
+    assert out["exception"]["values"][0]["value"] == "403 Consumer 'api_key:[key]' suspended"
+
+
 def test_sentry_stays_off_without_a_dsn() -> None:
     assert observability.init_sentry(settings_with()) is False
 

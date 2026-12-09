@@ -21,8 +21,10 @@ from shortlist_ai.llm import (
     RateLimitHit,
     RetryingLLM,
     TransientError,
+    daily_quota_hit,
     get_llm,
     google_reason,
+    next_pacific_midnight,
     retry_delay_seconds,
 )
 from shortlist_ai.settings import Settings
@@ -50,6 +52,12 @@ def no_sleep(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     monkeypatch.setattr(llm_module.asyncio, "sleep", fake_sleep)
     monkeypatch.setattr(llm_module, "_now", lambda: sum(slept))
     return slept
+
+
+@pytest.fixture(autouse=True)
+def fresh_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No daily limit remembered from another test."""
+    monkeypatch.setattr(llm_module, "_SPENT_FOR_DAY", {})
 
 
 MAIN, FALLBACK = "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"
@@ -456,3 +464,119 @@ async def test_a_503_is_logged_with_googles_message_and_retried(
     assert result.model == "gemini-3.1-flash-lite"  # the next try goes to the other model
     logged = [r.getMessage() for r in caplog.records if "transient" in r.getMessage()]
     assert "UNAVAILABLE: The model is overloaded" in logged[0]
+
+
+# --- Daily quotas, spares the key can't use, reused clients ---
+
+PER_DAY = {
+    "error": {
+        "code": 429,
+        "message": "You exceeded your current quota.",
+        "status": "RESOURCE_EXHAUSTED",
+        "details": [
+            {
+                "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                "violations": [
+                    {
+                        "quotaMetric": "generativelanguage.googleapis.com/"
+                        "generate_content_free_tier_requests",
+                        "quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+                    }
+                ],
+            },
+            {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "7s"},
+        ],
+    }
+}
+
+
+def test_a_per_day_429_is_told_apart_from_a_per_minute_one() -> None:
+    assert daily_quota_hit(refused(429, PER_DAY))
+    per_minute = json.loads(json.dumps(PER_DAY).replace("PerDay", "PerMinute"))
+    assert not daily_quota_hit(refused(429, per_minute))
+
+
+async def test_a_model_out_for_the_day_is_skipped_until_googles_midnight(
+    router: ModelRouter, no_sleep: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [1_800_000_000.0]
+    monkeypatch.setattr(llm_module, "_wall", lambda: clock[0])
+    sdk = ScriptedSDK(router, [RateLimitHit(7.0, daily=True), "ok", "ok"])
+    assert (await call(sdk)).model == FALLBACK
+    assert no_sleep == []  # a 7 s wait wouldn't bring a daily quota back
+    assert (await call(sdk)).model == FALLBACK  # the main model isn't asked again today
+    assert sdk.models == [MAIN, FALLBACK, FALLBACK]
+
+    clock[0] = next_pacific_midnight(clock[0])
+    sdk.outcomes = ["ok"]
+    assert (await call(sdk)).model == MAIN  # a new day on Google's clock
+
+
+async def test_daily_limits_are_remembered_per_key(router: ModelRouter) -> None:
+    spent = ScriptedSDK(router, [RateLimitHit(None, daily=True), "ok"])
+    await call(spent)
+    other = ScriptedSDK(router, ["ok"])
+    other._key = "another key"
+    assert (await call(other)).model == MAIN
+
+
+async def test_main_and_fallback_out_for_the_day_say_busy(router: ModelRouter) -> None:
+    sdk = ScriptedSDK(router, [RateLimitHit(None, daily=True)] * 2 + [LLMBadOutput()] * 2)
+    with pytest.raises(LLMRateLimited):
+        await call(sdk)
+    sdk.outcomes = [LLMBadOutput()] * 2
+    with pytest.raises(LLMRateLimited):  # still busy, without asking either again
+        await call(sdk)
+    assert sdk.models[4:] == [SPARE_1, SPARE_2]
+
+
+async def test_a_403_on_a_spare_drops_that_model_and_keeps_the_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A preview model can be closed to a key that works fine on the others: that must
+    never mark the user's key as rejected."""
+    body = json.loads((FIXTURES / "error_403_denied.json").read_text("utf-8"))
+    outcomes: list[object] = [
+        TransientError("503"),
+        TransientError("503"),
+        refused(403, body),
+        "ok",
+    ]
+    client = gemini_answering(monkeypatch, outcomes)
+    result = await client.structured("extract_profile", Answer, "s", "u", max_output_tokens=10)
+    assert result.model == SPARE_2
+
+
+async def test_a_403_on_the_main_model_still_means_the_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    body = json.loads((FIXTURES / "error_403_denied.json").read_text("utf-8"))
+    outcomes: list[object] = [refused(403, body), "ok"]
+    client = gemini_answering(monkeypatch, outcomes)
+    with pytest.raises(LLMKeyInvalid):
+        await client.structured("extract_profile", Answer, "s", "u", max_output_tokens=10)
+    assert outcomes == ["ok"]  # not retried on another model
+
+
+async def test_a_daily_429_from_google_is_remembered(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = gemini_answering(monkeypatch, [refused(429, PER_DAY), "ok"])
+    result = await client.structured("extract_profile", Answer, "s", "u", max_output_tokens=10)
+    assert result.model == FALLBACK
+    assert (client._key, MAIN) in llm_module._SPENT_FOR_DAY
+
+
+async def test_chat_clients_are_reused_within_an_event_loop() -> None:
+    real = Settings(_env_file=None, ai_jwt_secret=SECRET, llm_mode="real", gemini_api_key="k")
+    client = GeminiLLM(real, "k")
+    built: list[tuple[str, int]] = []
+
+    def new_chat(model: str, tokens: int) -> Any:
+        built.append((model, tokens))
+        return object()
+
+    client._new_chat = new_chat  # type: ignore[method-assign]
+    first = client._chat(MAIN, 100)
+    assert client._chat(MAIN, 100) is first
+    client._chat(MAIN, 200)
+    client._chat(FALLBACK, 100)
+    assert built == [(MAIN, 100), (MAIN, 200), (FALLBACK, 100)]

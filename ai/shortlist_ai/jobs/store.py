@@ -58,22 +58,29 @@ async def profile_facts(db: Database, user_id: UUID) -> tuple[ProfileFacts, int]
 
 
 async def ensure_parsed(db: Database, llm: LLMClient, job: JobRow) -> tuple[ParsedJob, bool, str]:
-    """The job's parsed fields: from the row if parsed before, else one LLM call whose
-    result is saved on the job for everyone. Returns (parsed, was_cached, model)."""
+    """The job's parsed fields: from the row if parsed before, or from another row
+    with the same text, else one LLM call. The result is saved on the job for everyone.
+    Returns (parsed, was_cached, model)."""
     if job.parsed is not None:
         return ParsedJob.model_validate(job.parsed), True, job.parsed_model
-    generation = await parse_job(llm, job.description)
-    parsed = generation.value
+    async with db.connection() as conn:
+        cursor = await conn.execute(sql.PARSED_TWIN, {"job_id": job.id})
+        twin = await cursor.fetchone()
+    if twin is not None:
+        parsed, model, cached = ParsedJob.model_validate(twin["parsed"]), twin["parsed_model"], True
+    else:
+        generation = await parse_job(llm, job.description)
+        parsed, model, cached = generation.value, generation.model, False
     async with db.connection() as conn:
         await conn.execute(
             sql.SAVE_PARSED_JOB,
             {
                 "job_id": job.id,
                 "parsed": Jsonb(parsed.model_dump(mode="json")),
-                "model": generation.model[:100],
+                "model": model[:100],
                 "title": (parsed.title or "")[:300],
                 "company": (parsed.company or "")[:200],
                 "location": (parsed.location or "")[:300],
             },
         )
-    return parsed, False, generation.model
+    return parsed, cached, model

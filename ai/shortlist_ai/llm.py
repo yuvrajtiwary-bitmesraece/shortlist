@@ -8,13 +8,17 @@ turned off and this module does the retrying.)
 """
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
 import time
+import weakref
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from importlib.resources import files
 from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 
@@ -45,6 +49,26 @@ TRANSIENT_WAIT_S = 1.0
 MAX_TRANSIENT_WAIT_S = 8.0
 MIN_ATTEMPT_S = 8.0
 _now = time.monotonic  # tests replace it with a clock their fake sleep moves on
+_wall = time.time  # and this one, for "until Google's day ends"
+
+PACIFIC = ZoneInfo("America/Los_Angeles")  # Gemini's daily quotas reset at its midnight
+
+# (key tag, model) -> when Google's day ends (epoch seconds). A model whose daily quota
+# ran out on a key isn't asked again on that key until then: each ask would be one more
+# refused request and a few seconds of the user's wait. Per process, so a cold start
+# asks once more; that's the only cost of forgetting.
+_SPENT_FOR_DAY: dict[tuple[str, str], float] = {}
+
+
+def next_pacific_midnight(now: float) -> float:
+    today = datetime.fromtimestamp(now, PACIFIC).date()
+    midnight = datetime.combine(today + timedelta(days=1), datetime.min.time(), tzinfo=PACIFIC)
+    return midnight.timestamp()
+
+
+def key_tag(api_key: str) -> str:
+    """Which key a remembered daily limit belongs to, without keeping the key itself."""
+    return hashlib.sha256(api_key.encode()).hexdigest()[:16]
 
 
 class Backoff:
@@ -130,9 +154,16 @@ class LLMBadOutput(LLMError):
 
 
 class RateLimitHit(Exception):
-    def __init__(self, retry_after_s: float | None) -> None:
-        super().__init__(f"rate limited, retry after {retry_after_s}")
+    def __init__(self, retry_after_s: float | None, *, daily: bool = False) -> None:
+        super().__init__(f"rate limited, retry after {retry_after_s}, daily={daily}")
         self.retry_after_s = retry_after_s
+        self.daily = daily  # the model's requests-per-day quota, not a per-minute one
+
+
+class ModelDenied(Exception):
+    """403 on one model. On the main or fallback model the key itself is refused (the
+    API off in its project, a restriction, a suspension); on a spare it can just mean
+    that model (a preview, say) isn't open to this key, which says nothing about the key."""
 
 
 class TransientError(Exception):
@@ -180,6 +211,14 @@ def retry_delay_seconds(exc: BaseException) -> float | None:
     return None
 
 
+def daily_quota_hit(exc: BaseException) -> bool:
+    """A 429 for the model's requests-per-day quota (google.rpc.QuotaFailure names it,
+    e.g. GenerateRequestsPerDayPerProjectPerModel-FreeTier), which no short wait fixes."""
+    chain = [e for e in (exc, exc.__cause__) if e is not None]
+    text = " ".join(f"{e} {getattr(e, 'details', '')}" for e in chain)
+    return "PerDay" in text
+
+
 def key_rejected(exc: BaseException) -> bool:
     """Google answers a revoked or mistyped key with 400 INVALID_ARGUMENT and reason
     API_KEY_INVALID (seen 2026-12-07; web/tests/fixtures/gemini), not with 401/403."""
@@ -188,7 +227,7 @@ def key_rejected(exc: BaseException) -> bool:
 
 
 # Google names a suspended key in its message ("Consumer 'api_key:…'"): never log it.
-_KEY_TEXT = re.compile(r"AIza[0-9A-Za-z_\-]{20,}|AQ\.[0-9A-Za-z_.\-]{20,}")
+KEY_TEXT = re.compile(r"AIza[0-9A-Za-z_\-]{20,}|AQ\.[0-9A-Za-z_.\-]{20,}")
 
 
 def google_reason(exc: BaseException) -> str:
@@ -197,7 +236,7 @@ def google_reason(exc: BaseException) -> str:
     anything shaped like a key is blanked out."""
     cause = exc.__cause__ or exc
     status = getattr(cause, "status", None) or type(exc).__name__
-    message = _KEY_TEXT.sub("[key]", str(getattr(cause, "message", None) or cause))
+    message = KEY_TEXT.sub("[key]", str(getattr(cause, "message", None) or cause))
     return f"{status}: {message[:300]}"
 
 
@@ -205,9 +244,19 @@ class RetryingLLM:
     """The retry and fallback policy, independent of any SDK. Subclasses implement
     `_call_once` and translate their SDK's errors into RateLimitHit / TransientError."""
 
-    def __init__(self, router: ModelRouter, budget_s: float = 45.0) -> None:
+    def __init__(self, router: ModelRouter, budget_s: float = 45.0, key: str = "") -> None:
         self._router = router
         self._budget_s = budget_s  # web waits 55 s for its synchronous calls
+        self._key = key  # key_tag(): whose daily limits _SPENT_FOR_DAY remembers
+
+    def _spent_today(self, model: str) -> bool:
+        until = _SPENT_FOR_DAY.get((self._key, model))
+        if until is None:
+            return False
+        if _wall() >= until:
+            _SPENT_FOR_DAY.pop((self._key, model), None)
+            return False
+        return True
 
     async def _call_once[M: BaseModel](
         self, model: str, schema: type[M], system: str, user: str, max_output_tokens: int
@@ -223,12 +272,15 @@ class RetryingLLM:
         - rate limited: wait out a short retry delay once per model, else drop that model;
         - refused, or an answer that doesn't fit the schema: drop that model.
         Only the main and fallback models' rate limits make the call "busy": a spare's
-        small daily limit running out says nothing about the user's quota."""
-        models = self._router.models_for(task)
-        primary = set(models[:2])
+        small daily limit running out says nothing about the user's quota. A model whose
+        daily quota ran out isn't asked again on this key until Google's day ends."""
+        chain = self._router.models_for(task)
+        primary = set(chain[:2])
+        models = [m for m in chain if not self._spent_today(m)]
         backoff = Backoff(self._budget_s)
         waited: set[str] = set()
-        rate_limited = overloaded = bad_output = False
+        rate_limited = any(m not in models for m in primary)
+        overloaded = bad_output = False
         turn = tried = attempts = 0
         while models:
             if attempts and backoff.remaining() < MIN_ATTEMPT_S:
@@ -243,7 +295,12 @@ class RetryingLLM:
             except RateLimitHit as hit:
                 rate_limited = rate_limited or model in primary
                 wait = hit.retry_after_s
-                logger.info("llm rate limited task=%s model=%s retry_after=%s", task, model, wait)
+                logger.info("llm rate limited task=%s model=%s retry_after=%s daily=%s",
+                            task, model, wait, hit.daily)  # fmt: skip
+                if hit.daily:
+                    _SPENT_FOR_DAY[(self._key, model)] = next_pacific_midnight(_wall())
+                    models.remove(model)
+                    continue
                 if (
                     model not in waited
                     and wait is not None
@@ -266,6 +323,10 @@ class RetryingLLM:
             except RequestRefused as exc:
                 logger.warning("llm request refused task=%s model=%s %s", task, model, exc)
                 models.remove(model)  # the same model would refuse again
+            except ModelDenied as exc:
+                if model in primary:
+                    raise LLMKeyInvalid() from exc
+                models.remove(model)  # a spare this key can't use; the key is fine
             except LLMBadOutput:
                 bad_output = True
                 models.remove(model)  # another model may answer in the schema
@@ -284,11 +345,26 @@ class GeminiLLM(RetryingLLM):
     """Gemini through langchain-google-genai, with structured (JSON schema) output."""
 
     def __init__(self, settings: Settings, api_key: str) -> None:
-        super().__init__(ModelRouter(settings), budget_s=settings.llm_retry_budget_s)
+        super().__init__(
+            ModelRouter(settings), budget_s=settings.llm_retry_budget_s, key=key_tag(api_key)
+        )
         self._api_key = api_key
         self._timeout_s = settings.llm_call_timeout_s
+        # Chat clients by (model, max tokens), per event loop: a client keeps its HTTP
+        # connections open, so the next call skips the TLS handshake, but those
+        # connections belong to the loop that opened them.
+        self._chats: weakref.WeakKeyDictionary[
+            asyncio.AbstractEventLoop, dict[tuple[str, int], BaseChatModel]
+        ] = weakref.WeakKeyDictionary()
 
     def _chat(self, model: str, max_output_tokens: int) -> "BaseChatModel":
+        chats = self._chats.setdefault(asyncio.get_running_loop(), {})
+        chat = chats.get((model, max_output_tokens))
+        if chat is None:
+            chat = chats[(model, max_output_tokens)] = self._new_chat(model, max_output_tokens)
+        return chat
+
+    def _new_chat(self, model: str, max_output_tokens: int) -> "BaseChatModel":
         from langchain_google_genai import ChatGoogleGenerativeAI  # heavy: import lazily
 
         kwargs: dict[str, Any] = {}
@@ -322,12 +398,15 @@ class GeminiLLM(RetryingLLM):
         try:
             out = await runnable.ainvoke([("system", system), ("human", user)])
         except GoogleRateLimitError as exc:
-            raise RateLimitHit(retry_delay_seconds(exc)) from exc
-        except (GoogleAuthenticationError, GooglePermissionDeniedError) as exc:
-            # 401/403: a key Google knows but won't serve (the API off in its project,
-            # a key restriction, a suspended key). The reason says which.
+            raise RateLimitHit(retry_delay_seconds(exc), daily=daily_quota_hit(exc)) from exc
+        except GoogleAuthenticationError as exc:  # 401: Google doesn't know the key
             logger.warning("llm key refused model=%s %s", model, google_reason(exc))
             raise LLMKeyInvalid() from exc
+        except GooglePermissionDeniedError as exc:
+            # 403: a key Google knows but won't serve, at least not this model. The
+            # reason says which; RetryingLLM decides what it means for the key.
+            logger.warning("llm key refused model=%s %s", model, google_reason(exc))
+            raise ModelDenied(google_reason(exc)) from exc
         except (GoogleAPIError, TimeoutError) as exc:
             if key_rejected(exc):
                 logger.warning("llm key refused model=%s %s", model, google_reason(exc))
@@ -343,7 +422,10 @@ class GeminiLLM(RetryingLLM):
             raise RequestRefused(google_reason(exc)) from exc
         parsed = out.get("parsed") if isinstance(out, dict) else None
         if not isinstance(out, dict) or not isinstance(parsed, schema):
-            logger.warning("llm output failed validation model=%s", model)
+            raw = out.get("raw") if isinstance(out, dict) else None
+            meta = getattr(raw, "response_metadata", None) or {}
+            logger.warning("llm output failed validation model=%s finish_reason=%s max_tokens=%s",
+                           model, meta.get("finish_reason"), max_output_tokens)  # fmt: skip
             raise LLMBadOutput()
         usage = getattr(out.get("raw"), "usage_metadata", None) or {}
         return Generation(

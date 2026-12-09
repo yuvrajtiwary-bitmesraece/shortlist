@@ -250,7 +250,7 @@ def _bad_draft() -> dict[str, Any]:
     }
 
 
-async def test_unsupported_lines_are_redrafted_twice_then_reverted(
+async def test_an_unsupported_line_is_redrafted_until_a_redraft_fixes_nothing(
     world: World,  # noqa: F811
     resumes: Resumes,
 ) -> None:
@@ -261,11 +261,12 @@ async def test_unsupported_lines_are_redrafted_twice_then_reverted(
     graph = compile_graph(llm)
     state, config = start()
     events, interrupts = await drive(graph, state, config)
-    # The first draft and two redrafts; the deterministic check catches the claim, so
-    # the model check never runs.
-    assert tasks(llm) == ["parse_job", "fit_check", "draft_resume", "draft_resume", "draft_resume"]
+    # The first draft and one redraft, which came back with the same claim: a third
+    # draft isn't asked for. The deterministic check catches the claim, so the model
+    # check never runs.
+    assert tasks(llm) == ["parse_job", "fit_check", "draft_resume", "draft_resume"]
     redrafts = [e for e in events if e["message"].startswith("Rewriting the lines")]
-    assert len(redrafts) == 2
+    assert len(redrafts) == 1
     second_prompt = llm.calls[3][2]
     assert "<feedback>" in second_prompt
     assert '"60%" isn\'t in the evidence it cites.' in second_prompt
@@ -275,6 +276,27 @@ async def test_unsupported_lines_are_redrafted_twice_then_reverted(
     _, b2, _ = items(saved["content"], "experience")[0]["bullets"]  # e3 kept as written
     assert b2["text"] == b2["original_text"] and b2["change"] == "none"
     assert b2["note"].startswith('We kept your original line: "60%"')
+
+
+async def test_redrafts_go_on_while_each_one_fixes_something(
+    world: World,  # noqa: F811
+    resumes: Resumes,
+) -> None:
+    worse = _bad_draft()
+    worse["entries"][0]["bullets"][0]["text"] = "Built REST APIs in Rust for 9,000 merchants"
+    llm = FakeLLM(
+        {
+            "parse_job": [PARSED],
+            "fit_check": [FIT],
+            "draft_resume": [worse, _bad_draft(), _bad_draft()],
+        },
+        defaults=fake_defaults(),
+    )
+    graph = compile_graph(llm)
+    state, config = start()
+    await drive(graph, state, config)
+    # Two bad lines, then one: that redraft helped, so the last one allowed runs too.
+    assert tasks(llm).count("draft_resume") == graph_module.MAX_DRAFTS
 
 
 async def test_an_unproven_edit_is_asked_about_before_the_pdf(

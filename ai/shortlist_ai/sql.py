@@ -80,6 +80,16 @@ SET parsed = %(parsed)s, parsed_model = %(model)s, parsed_at = now(),
 WHERE id = %(job_id)s
 """
 
+# The same post, already parsed for someone else (pasted jobs are per user, so two
+# people pasting one post make two rows): its parse is reused instead of asked for again.
+PARSED_TWIN = """
+SELECT t.parsed, t.parsed_model
+FROM jobs AS j
+JOIN jobs AS t ON t.description_sha256 = j.description_sha256 AND t.id <> j.id
+WHERE j.id = %(job_id)s AND t.parsed IS NOT NULL
+LIMIT 1
+"""
+
 # What the deal-breaker rules and the fit check need from the profile.
 # One row even without a profile row (the facts are then null).
 PROFILE_FACTS = """
@@ -115,16 +125,22 @@ WHERE uj.user_id = %(user_id)s AND uj.job_id = %(job_id)s
 # (one active run per user), so old ones are closed before a new one starts. So is a
 # run that waited too long at the deal-breaker question. Either way a reserved trial
 # goes back.
+# A deal-breaker question left unanswered uses the trial once the fit report is out,
+# as answering "no" does (runner.settle_for); a stuck run gives it back.
 EXPIRE_STALE_RUNS = """
 WITH old AS (
-    SELECT id, status, trial_reserved
-    FROM runs
-    WHERE user_id = %(user_id)s
-      AND ((status IN ('queued', 'running')
-            AND coalesce(started_at, created_at) < now() - make_interval(secs => %(stale_s)s))
-        OR (status = 'awaiting_input' AND trial_reserved
-            AND coalesce(started_at, created_at) < now() - make_interval(secs => %(waiting_s)s)))
-    FOR UPDATE
+    SELECT run.id, run.status, run.trial_reserved,
+           (run.status = 'awaiting_input'
+            AND EXISTS (SELECT 1 FROM fit_reports AS f WHERE f.run_id = run.id)) AS reported
+    FROM runs AS run
+    WHERE run.user_id = %(user_id)s
+      AND ((run.status IN ('queued', 'running')
+            AND coalesce(run.started_at, run.created_at)
+                < now() - make_interval(secs => %(stale_s)s))
+        OR (run.status = 'awaiting_input' AND run.trial_reserved
+            AND coalesce(run.started_at, run.created_at)
+                < now() - make_interval(secs => %(waiting_s)s)))
+    FOR UPDATE OF run
 ), expired AS (
     UPDATE runs AS r
     SET status = CASE WHEN old.status = 'awaiting_input' THEN 'cancelled' ELSE 'failed' END,
@@ -134,7 +150,7 @@ WITH old AS (
         finished_at = now(), trial_reserved = false
     FROM old
     WHERE r.id = old.id
-    RETURNING old.trial_reserved AS refunded
+    RETURNING old.trial_reserved AND NOT old.reported AS refunded
 )
 UPDATE profiles
 SET trial_runs_left = trial_runs_left + (SELECT count(*) FROM expired WHERE refunded)
@@ -250,6 +266,11 @@ RETURNING id, user_id, job_id, billing
 
 RUN_STATUS = """
 SELECT status, error_message FROM runs WHERE id = %(run_id)s
+"""
+
+# Whether the run got as far as the fit check (its report is shown either way).
+FIT_REPORTED = """
+SELECT EXISTS (SELECT 1 FROM fit_reports WHERE run_id = %(run_id)s) AS reported
 """
 
 FINISH_SEGMENT = """
@@ -404,6 +425,7 @@ ALL_STATEMENTS = {
     "CLAIM_QUEUED_RUN": CLAIM_QUEUED_RUN,
     "RUN_STATUS": RUN_STATUS,
     "SAVE_PARSED_JOB": SAVE_PARSED_JOB,
+    "PARSED_TWIN": PARSED_TWIN,
     "PROFILE_FACTS": PROFILE_FACTS,
     "RUN_START_CHECK": RUN_START_CHECK,
     "USER_ACCESS": USER_ACCESS,
@@ -413,6 +435,7 @@ ALL_STATEMENTS = {
     "RESERVE_TRIAL": RESERVE_TRIAL,
     "SETTLE_TRIAL": SETTLE_TRIAL,
     "REFUND_TRIAL": REFUND_TRIAL,
+    "FIT_REPORTED": FIT_REPORTED,
     "INSERT_RUN": INSERT_RUN,
     "ADD_LLM_USAGE": ADD_LLM_USAGE,
     "APP_USAGE_TODAY": APP_USAGE_TODAY,
