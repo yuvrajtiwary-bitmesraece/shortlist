@@ -467,6 +467,10 @@ def test_onboarding_sends_people_to_their_step(signed_in: Client, ai: Any) -> No
     upload_row = uploaded(signed_in)
     assert signed_in.get("/onboarding/")["Location"] == f"/onboarding/confirm/{upload_row.id}"
     signed_in.post(f"/onboarding/confirm/{upload_row.id}", confirm_data())
+    # Set up: sign-in lands on their jobs, not the Evidence page.
+    assert signed_in.get("/onboarding/")["Location"] == "/jobs/"
+    # With no evidence left, the Evidence page, to add some.
+    EvidenceItem.objects.update(archived_at=timezone.now())
     assert signed_in.get("/onboarding/")["Location"] == "/onboarding/done"
 
 
