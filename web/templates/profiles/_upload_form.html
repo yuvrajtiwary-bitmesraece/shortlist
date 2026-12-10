@@ -1,4 +1,4 @@
-{# Works without JavaScript (a normal multipart POST); with HTMX it swaps itself on errors. #}
+{# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary · SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 #}{# Works without JavaScript (a normal multipart POST); with HTMX it swaps itself on errors. #}
 <form id="upload-form" method="post" enctype="multipart/form-data" action="{% url 'onboarding_resume' %}"
       hx-post="{% url 'onboarding_resume' %}" hx-encoding="multipart/form-data"
       hx-target="this" hx-swap="outerHTML" hx-indicator="#reading" hx-disabled-elt="find button"

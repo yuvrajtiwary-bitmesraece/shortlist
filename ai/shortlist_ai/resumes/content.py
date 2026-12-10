@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The tailored resume as plain JSON (resume_versions.content, spec 3.3).
 
     {"sections": [{"kind": "experience" | "projects" | "other", "items": [item, …]}],

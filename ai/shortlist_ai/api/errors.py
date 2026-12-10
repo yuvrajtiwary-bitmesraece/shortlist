@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """AI failures as HTTP errors with a user-safe `detail` (web shows it as is)."""
 
 from uuid import UUID

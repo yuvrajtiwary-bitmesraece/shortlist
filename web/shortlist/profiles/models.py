@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Profiles and evidence (spec 3.3, 3.4).
 
 Evidence items are the atoms every generated claim must trace back to: one per

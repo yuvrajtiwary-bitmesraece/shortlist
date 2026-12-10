@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """One eval case through the agent's own steps, in the graph's order (graph.py):
 parse → retrieve → fit check → knockouts → draft → verify → critic (redrafting at most
 twice) → settle for review → approve as drafted → render the PDF → the "why me" line

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The consumer's Kafka settings (the same variables and meanings as EarlyBird's), the
 Telegram deep link and the consumer's schedule."""
 

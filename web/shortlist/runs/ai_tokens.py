@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Short-lived tokens for calling the AI service (spec 3.2).
 
 - User tokens: the browser calls the AI service directly (run streams). 10 minutes,

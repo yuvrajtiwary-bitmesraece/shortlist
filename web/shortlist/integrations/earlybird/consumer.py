@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The EarlyBird consumer (spec 3.14): a task QStash starts every 15 minutes.
 
 Each tick reads EarlyBird's three topics as the consumer group `shortlist` for up to

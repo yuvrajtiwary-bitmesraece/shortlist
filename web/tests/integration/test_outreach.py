@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Messages (spec 3.8): the Settings page, the default brief, the job page's Messages
 card and application answers. Nobody sees another user's drafts. The AI service is
 mocked with respx. Needs Postgres (CI)."""

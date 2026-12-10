@@ -280,4 +280,10 @@ From the spec's "after v1" list, only when there's a need:
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+Shortlist is **source-available, not open source.** The code is under the [PolyForm Noncommercial License 1.0.0](LICENSE): you may read it, run it, change it and share it for noncommercial purposes, such as personal study, research, hobby projects, and use by schools, charities and public bodies. Selling it, running it as a commercial service, or any other commercial use needs a separate license from the author.
+
+Every copy and fork must keep the license and its `Required Notice:` lines, including the copyright line. Each source file starts with its copyright and license lines. The name "Shortlist", the logo and the wordmark are not licensed at all, so a fork must be renamed ([TRADEMARKS.md](TRADEMARKS.md)).
+
+**Third-party parts keep their own licenses:** htmx (`web/static/js/htmx.min.js`, Zero-Clause BSD), the Geist fonts (`web/static/fonts`, SIL Open Font License), XCharter (`ai/shortlist_ai/pdf/fonts`, its licence file is next to it), the Tailwind CSS base in the compiled stylesheet (MIT), and every Python dependency under its own license.
+
+For a commercial license or any other permission, contact Yuvraj Tiwary through [GitHub](https://github.com/yuvrajtiwary-bitmesraece).

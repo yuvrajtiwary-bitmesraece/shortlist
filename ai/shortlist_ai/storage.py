@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """PDF uploads to Supabase Storage through its S3 API (spec 3.7).
 
 Supabase's S3 endpoint expects AWS Signature Version 4, path-style URLs

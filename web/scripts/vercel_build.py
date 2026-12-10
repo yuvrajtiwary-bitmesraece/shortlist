@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Vercel build hook (pyproject.toml → [tool.vercel.scripts] build).
 
 Runs after Vercel installs dependencies and before it deploys:

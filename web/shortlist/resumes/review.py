@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What the review screen shows for a draft (spec 3.6 human_review).
 
 For each bullet: the tailored line with the words that changed marked against the

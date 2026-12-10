@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Performance (spec 3.17): list pages run the same number of queries for 1 row or many,
 and the inbox and applications queries can use their indexes. Uses the demo's sample data
 under an ordinary account. Needs Postgres (CI); the EXPLAIN plans go to the CI summary."""

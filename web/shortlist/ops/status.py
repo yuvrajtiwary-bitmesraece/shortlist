@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What /status shows (spec 3.18): for staff only, numbers only, no personal data.
 
 - Shortlist's own Gemini key today (Pacific day, when Google's free counts reset):

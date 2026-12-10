@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Message settings, the job page's Messages card and application answers (spec 3.8).
 
 Drafts are only ever shown: the user edits them on the page, copies them or opens the

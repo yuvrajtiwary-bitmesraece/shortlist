@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 from allauth.account.decorators import secure_admin_login
 from django.contrib import admin
 from django.urls import include, path

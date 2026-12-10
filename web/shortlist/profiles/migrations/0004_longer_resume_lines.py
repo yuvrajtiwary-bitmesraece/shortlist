@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A resume line is kept whole: 1000 characters for names, titles and schools.
 Widening a varchar is a catalogue change in Postgres; no table rewrite."""
 

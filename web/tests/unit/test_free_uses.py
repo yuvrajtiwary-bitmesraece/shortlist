@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The fingerprint a deleted account's free use is kept under (delta 2026-12-09)."""
 
 from shortlist.accounts import free_uses

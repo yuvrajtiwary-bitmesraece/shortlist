@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Server-to-server calls from web to the AI service (spec 3.1, 3.2).
 
 Every call carries a fresh 2-minute service token. Errors become AIServiceError with a

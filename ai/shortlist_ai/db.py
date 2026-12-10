@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Postgres access for the AI service (spec 3.1, 3.17): psycopg 3, async, plain SQL.
 
 Django owns the schema; every statement this service runs lives in `sql.py`, and a

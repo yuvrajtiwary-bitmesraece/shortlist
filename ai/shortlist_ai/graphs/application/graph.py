@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The application agent (spec 3.6):
 
     load_context → parse_job (only if not parsed yet) → retrieve_evidence → fit_check

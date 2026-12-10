@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tracing (Langfuse) and error reporting (Sentry): what leaves the service is masked."""
 
 import json

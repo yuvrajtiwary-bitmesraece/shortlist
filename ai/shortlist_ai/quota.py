@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Who pays for AI calls, and counting them (spec 3.12, 8).
 
 - A user with their own Gemini key (status ok): everything they ask for uses it, and

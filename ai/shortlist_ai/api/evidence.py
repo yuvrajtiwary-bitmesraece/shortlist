@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Embeddings and hybrid search over a user's evidence (spec 3.4).
 
 Service token only: the web service decides which user is asking. The browser never

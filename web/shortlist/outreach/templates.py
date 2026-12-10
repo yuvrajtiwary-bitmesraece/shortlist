@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Message templates for the Settings page (spec 3.8, Appendix C).
 
 The AI service fills the templates; web only stores and checks them. Both services

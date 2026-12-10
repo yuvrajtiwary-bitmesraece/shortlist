@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Pages anonymous visitors see. None of these touch the database."""
 
 from django.test import Client, RequestFactory

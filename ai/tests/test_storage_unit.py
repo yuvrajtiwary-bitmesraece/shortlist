@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """PDF storage over the S3 protocol, signed by hand (SigV4, no boto3).
 
 The signatures below are AWS's published examples for header-signed requests ("Signature

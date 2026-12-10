@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Reminders (tracker/webpush.py, tracker/reminders.py): Web Push encryption checked
 against RFC 8291's worked example, the VAPID signature, which push services may be
 called, what each push service reply means, when a reminder is due, and what the

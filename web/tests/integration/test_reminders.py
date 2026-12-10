@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Reminders (tracker/reminders.py, reminder_views.py): turning notifications on and off
 for a browser, the tests of each channel, email on and off, the one-click stop link, the
 service worker, and the daily pass (who gets reminded, when, and which subscriptions are

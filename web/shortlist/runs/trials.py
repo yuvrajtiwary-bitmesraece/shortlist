@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Who pays for a run, and what the job page says about it (spec 3.12, 8).
 
 The AI service decides and enforces this when a run starts (`shortlist_ai/quota.py`):

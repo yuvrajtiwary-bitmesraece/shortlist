@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """WSGI entrypoint. Vercel finds it through the WSGI_APPLICATION setting."""
 
 import os

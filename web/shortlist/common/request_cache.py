@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Rows read once per web request: the job page's cards each asked for the same profile
 and approved resume (five and four times). The middleware gives each request its own
 store and drops it at the end; outside a request (tasks, the shell, a test calling a

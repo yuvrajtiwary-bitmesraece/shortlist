@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Signing test requests the way QStash does: an HS256 JWT with issuer "Upstash",
 subject = the URL it calls, `body` = the body's SHA-256 (base64url), exp and nbf. The
 same shape as web's tests/qstash_sign.py. These keys are test-only."""

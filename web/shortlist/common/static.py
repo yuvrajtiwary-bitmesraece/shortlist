@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Static file URLs that browsers may keep for a year.
 
 Vercel serves STATIC_ROOT from its CDN with `max-age=0, must-revalidate`, so every page

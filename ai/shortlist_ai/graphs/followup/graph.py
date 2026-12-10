@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The follow-up agent (spec 3.11):
 
     load → decide ─┬─ draft (the model; falls back to the template) ─┬─ fill → END

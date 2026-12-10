@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """/status (spec 3.18): staff only, and the numbers add up."""
 
 from datetime import timedelta

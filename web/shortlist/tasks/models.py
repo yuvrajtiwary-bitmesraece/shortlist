@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Background work (spec 3.13): each queued task's row, and how many QStash messages
 were delivered each day (the shared free plan allows 1,000; Shortlist's budget is 250).
 """

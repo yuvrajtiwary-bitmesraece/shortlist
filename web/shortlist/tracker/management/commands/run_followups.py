@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Run the daily follow-up pass by hand (runbook): now, or as if it were another time.
 
 uv run python manage.py run_followups

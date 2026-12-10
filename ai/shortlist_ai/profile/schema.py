@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Structured output for profile extraction (spec 3.4).
 
 Field descriptions are sent to the model as part of the JSON schema, so they double as

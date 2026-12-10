@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Users, the admin allowlist and the Google sign-in start. Needs Postgres (CI)."""
 
 from urllib.parse import parse_qs, urlparse

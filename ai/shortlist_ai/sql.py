@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Every SQL statement the AI service runs (spec 3.1).
 
 Django owns the schema. Keeping the statements in one place lets the CI contract test

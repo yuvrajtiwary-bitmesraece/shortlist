@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Signing test requests the way QStash does (spec 9: QStash signature test vectors).
 
 QStash's `Upstash-Signature` is an HS256 JWT: issuer "Upstash", subject = the URL it

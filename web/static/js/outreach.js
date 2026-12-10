@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Messages and settings (spec 3.8, 3.10, 3.16): copy buttons with a toast, live
 // character and word counters, and the "Open in Gmail" link kept in step with edits to
 // the email (addressed to `data-email-to`, the address on the card). Everything is

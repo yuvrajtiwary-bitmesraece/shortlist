@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Application answers (spec 3.8, Appendix D; delta 2026-12-09).
 
 The user pastes up to 5 questions from an application form. Each question gets its

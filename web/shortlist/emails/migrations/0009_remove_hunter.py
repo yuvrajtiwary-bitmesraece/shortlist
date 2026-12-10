@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The last of Hunter (delta 2026-12-08). Addresses it found are kept, as the closest
 kind Shortlist still has: a person's address becomes "likely" (it can bounce, and the
 card asks whether it did), an HR one from its domain search an "inbox" on the Email HR

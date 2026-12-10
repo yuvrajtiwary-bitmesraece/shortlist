@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Deal-breakers ("knockouts", spec 3.5): plain rules, no AI.
 
 This is the only copy of the rules. The job page gets them from /v1/jobs/parse and

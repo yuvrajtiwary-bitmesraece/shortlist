@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Hybrid evidence search (spec 3.4): vector top 20 + full-text top 20, fused with
 reciprocal rank fusion (k = 60), top 3 per query. Scoped to one user; archived items
 never match. All queries run concurrently.

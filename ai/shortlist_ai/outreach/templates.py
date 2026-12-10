@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Outreach messages from the user's templates (spec 3.8, Appendix C).
 
 No model writes these. The only model-written piece is the cold email's "why me" line

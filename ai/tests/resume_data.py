@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A made-up candidate's resume material (resumes/store.py `material()` shape), shared by
 the Block 4 unit tests. It lines up with fake_replies/draft_resume.json: entries x1 and
 x2, evidence e1-e5 as their bullets. No real person's details."""

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Onboarding end to end: upload → masked AI call → confirm → entries + evidence → index.
 The AI service and GitHub are mocked with respx. Needs Postgres (CI)."""
 

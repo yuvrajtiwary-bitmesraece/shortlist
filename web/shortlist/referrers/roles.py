@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """From a job's role category (EarlyBird's list, spec 3.5) to a job-title role and
 sub-roles (spec 3.9), and the words of job titles in each.
 

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """SSRF-safe fetching (spec 3.5, 7, 9): private addresses, redirects to them, size and
 scheme limits, and that the connection goes to the address that was checked.
 

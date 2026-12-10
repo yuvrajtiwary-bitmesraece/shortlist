@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """EarlyBird's Kafka events, read the way EarlyBird writes them (spec 3.14).
 
 Checked against EarlyBird's code (events/EventEnvelope.java, EventJson.java and the

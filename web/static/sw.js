@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 /* Shortlist's service worker: shows reminder notifications (tracker/webpush.py) and
    opens the page they point to. It caches nothing. Served at /sw.js (scope "/"): on
    Vercel by a rewrite to this file on the CDN (vercel.json), elsewhere by Django. */

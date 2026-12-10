@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Jobs (spec 3.3, 3.5).
 
 A job holds the posting itself. Pasted jobs belong to one user (`owner`); EarlyBird

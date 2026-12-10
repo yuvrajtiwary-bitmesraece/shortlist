@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Claim verification (spec 3.6 node 7): deterministic checks first, then one batched
 LLM check of whether the cited evidence supports each reworded bullet.
 

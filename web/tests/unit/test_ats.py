@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Greenhouse / Lever / Ashby / ADP / Workday links and replies (spec 3.5, 9), on real
 responses saved 2026-12-06 (ADP 2026-12-08, Workday 2026-12-09) and trimmed
 (tests/fixtures/ats). Plus the job text helpers."""

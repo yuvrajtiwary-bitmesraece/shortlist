@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Re-encrypt every stored secret with the first key in FIELD_ENCRYPTION_KEYS (spec 3.12).
 
 Rotation: put the new key first in FIELD_ENCRYPTION_KEYS (keep the old one after it)

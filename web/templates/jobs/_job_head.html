@@ -1,4 +1,4 @@
-{# The job page's title lines. Sent again out of band by the details partial when the job was just read, so a pasted job's real title and company show without a reload. #}
+{# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary · SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 #}{# The job page's title lines. Sent again out of band by the details partial when the job was just read, so a pasted job's real title and company show without a reload. #}
 <div id="job-head"{% if oob %} hx-swap-oob="true"{% endif %}>
   {% if job.display_company or job.location_raw %}
     <p class="eyebrow">{{ job.display_company|default:"" }}{% if job.display_company and job.location_raw %} · {% endif %}{{ job.location_raw|default:"" }}</p>

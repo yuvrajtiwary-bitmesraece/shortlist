@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The resume review, the resume card, downloads and share links (spec 3.6, 3.7).
 
 PDFs live in a private bucket. Nobody gets a lasting link to one: the owner's download

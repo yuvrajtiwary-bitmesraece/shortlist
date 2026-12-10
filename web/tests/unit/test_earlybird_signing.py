@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """HMAC between EarlyBird and Shortlist (spec 3.2, 9): the shared test vectors, the
 300-second window and tampering."""
 

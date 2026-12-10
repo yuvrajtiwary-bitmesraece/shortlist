@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Follow-up messages (spec 3.11, Appendix C, Appendix D).
 
 Web decides when a follow-up is due and who gets one (the people the user emailed or

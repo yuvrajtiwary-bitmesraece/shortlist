@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """FastAPI dependencies for the shared clients the app keeps on `app.state`.
 
 Tests swap them by assigning `app.state.llm`, `app.state.embedder`, `app.state.db` or

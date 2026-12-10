@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Person addresses the finder gave out while it still read GitHub commits (2026-12-08,
 06:32 to 07:06 UTC) may have come from GitHub, whose policies forbid using its
 information for unsolicited email. They're deleted, with the unsent emails written to

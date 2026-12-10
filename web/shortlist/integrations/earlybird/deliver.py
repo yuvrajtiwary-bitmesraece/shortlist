@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Shortlist's notifications through EarlyBird's Telegram bot (spec 3.14).
 
 POST {EARLYBIRD_BASE_URL}/internal/shortlist/notify, HMAC-signed, with

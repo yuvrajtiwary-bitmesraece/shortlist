@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Checking a Gemini key on save (spec 3.12). Google's replies are real ones
 (tests/fixtures/gemini, December 2026), replayed with respx."""
 

@@ -1,4 +1,4 @@
-{# One form field: label, input, errors. Usage: {% include "profiles/_field.html" with field=form.x %} #}
+{# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary · SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 #}{# One form field: label, input, errors. Usage: {% include "profiles/_field.html" with field=form.x %} #}
 <div class="{{ wrap|default:'' }}">
   <label for="{{ field.id_for_label }}" class="block text-sm font-medium text-ink-300">{{ field.label }}{% if not field.field.required %} <span class="font-normal text-ink-400">(optional)</span>{% endif %}</label>
   {{ field }}

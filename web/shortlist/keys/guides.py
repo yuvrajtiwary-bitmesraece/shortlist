@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What each guided key screen says (spec 3.12): the same 4 steps for every provider,
 written out as text (delta 2026-12-09: the screenshots read as clutter on a phone).
 

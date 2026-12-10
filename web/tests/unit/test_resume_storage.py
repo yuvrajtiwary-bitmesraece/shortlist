@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """PDF storage: presigned links (SigV4 query signing) and deletes (SigV4 header
 signing), both by hand.
 

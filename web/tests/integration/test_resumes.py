@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The resume review, the resume card, downloads and share links (spec 3.6, 3.7): what
 the owner sees, short-lived links only, a revoked link stays dead, and nobody else can
 open any of it. Needs Postgres (CI)."""

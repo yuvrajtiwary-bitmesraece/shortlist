@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """GitHub import (spec 3.4): merged PRs and owned repos as evidence. Only public data,
 and only the user's own work (never used to find anyone's email).
 

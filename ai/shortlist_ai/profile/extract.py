@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Profile extraction: masked resume text → ProfileExtraction (spec 3.4, Appendix D).
 
 The model is told to copy bullets verbatim; `not_verbatim()` checks that it did, so the

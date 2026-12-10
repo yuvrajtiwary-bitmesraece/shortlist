@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Messages for named people (spec 3.8, 3.9, 3.10): a connection note and referral
 request for a referrer, and a cold email for someone whose work address was found.
 

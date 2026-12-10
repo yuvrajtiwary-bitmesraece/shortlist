@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Finding referrers (delta 2026-12-08): Shortlist's own Exa key searches
 public profiles, a few searches a day per user inside a monthly budget, and keeps
 everyone who works at the company now. Exa is mocked with respx; every person here is

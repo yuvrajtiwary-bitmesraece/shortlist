@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Browser notifications (Web Push) without any outside account.
 
 The browser hands Shortlist a subscription: an address at its own push service (Google's

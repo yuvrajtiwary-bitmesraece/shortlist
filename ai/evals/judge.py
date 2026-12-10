@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The eval judge (spec 9): a different model from the writer (Gemma 4, GEMINI_MODEL_JUDGE)
 reads each claim the writer made in its own words, next to the evidence it cites, and
 says whether the evidence supports it.

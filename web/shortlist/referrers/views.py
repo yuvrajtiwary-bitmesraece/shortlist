@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The job page's referrers card and its actions (spec 3.9, and 3.10's work emails).
 HTMX partials.
 

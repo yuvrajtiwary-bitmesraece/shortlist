@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Evidence storage and hybrid search against a real Postgres with web's schema.
 
 CI migrates the web service's schema into TEST_DATABASE_URL first (see ci.yml). Rows

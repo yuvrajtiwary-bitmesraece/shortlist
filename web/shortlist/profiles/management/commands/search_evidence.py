@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Check that hybrid search finds the right evidence for a user (Block 2 "done when").
 
     uv run python manage.py search_evidence --email you@example.com "Django REST APIs"

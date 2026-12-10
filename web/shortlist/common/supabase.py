@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Supabase hardening (spec 7).
 
 Supabase grants its API roles (`anon`, `authenticated`) access to new tables in `public`

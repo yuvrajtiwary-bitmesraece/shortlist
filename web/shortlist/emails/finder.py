@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Finding work emails without anyone's key (delta 2026-12-08).
 
 Shortlist finds addresses itself, only from public sources:

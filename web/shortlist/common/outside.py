@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """One switch for every call to an outside service (spec 3.2 demo): while a demo
 request runs, `guard()` raises before anything is sent. Each client calls it first."""
 

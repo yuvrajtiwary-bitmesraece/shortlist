@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Work emails without a key (spec 3.10, delta 2026-12-08): "Find their work emails" on the
 referrers card and "Find HR emails" on the Email HR card, what each address says about
 where it came from, the 7-day cache shared by everyone, the cold email to each address

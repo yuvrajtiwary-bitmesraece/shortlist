@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Eval reports: JSON (everything) and Markdown (the summary and one row per case). The
 Markdown also goes to the GitHub Actions job summary when it runs there."""
 

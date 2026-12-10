@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Work emails found for the user (spec 3.3, 3.10, delta 2026-12-08).
 
 Only what the card shows: the address, the person's name and position (so the email

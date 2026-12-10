@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Follow-ups (spec 3.11, Appendix C, Appendix D): the checks on a model-written
 follow-up, the template fallback, and the endpoint web's daily task calls."""
 

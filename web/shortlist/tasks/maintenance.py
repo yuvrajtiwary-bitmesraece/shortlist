@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The nightly clean-up (spec 3.3 retention, 3.13): 03:45 IST. Its queries also keep
 Supabase's free project from pausing for inactivity.
 

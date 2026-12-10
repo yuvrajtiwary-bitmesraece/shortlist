@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Keys (spec 3.12): the guided Exa and Gemini screens, the instant test, encryption at
 rest, deleting, rate limits, rotation and who can see what. Exa is mocked with respx.
 Needs Postgres (CI)."""

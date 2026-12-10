@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Free-tier hygiene in the deploy config (delta 2026-12-09): static files a browser can
 keep, the CDN answering /sw.js and friends, and builds only for the project that
 changed."""

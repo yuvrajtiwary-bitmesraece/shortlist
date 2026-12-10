@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The stats page (spec 3.11): applications and callbacks per channel, the callback rate,
 and the median days to a first reply. One query; the counting happens here.
 

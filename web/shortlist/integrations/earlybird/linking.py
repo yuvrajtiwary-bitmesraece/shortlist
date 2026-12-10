@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Linking a Shortlist account to EarlyBird (spec 3.14, Linking accounts).
 
 Settings → "Connect EarlyBird" makes an 8-character code that works once, for 10

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """When each follow-up step is due (spec 3.11). Pure functions: no database, no clock.
 
 Steps run in order: check (day 5), followup1 (day 7), followup2 (day 14), close (day

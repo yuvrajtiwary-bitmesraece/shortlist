@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """QStash signature checks on the AI service's internal endpoints (spec 3.13, 7)."""
 
 from typing import Any

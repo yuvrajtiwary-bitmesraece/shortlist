@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Embed a user's pending evidence and store the vectors (spec 3.4)."""
 
 from uuid import UUID

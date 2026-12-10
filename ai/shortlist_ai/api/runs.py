@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Interactive runs (spec 3.6): the browser calls these with its user token.
 
 POST /v1/runs starts a run and streams Server-Sent Events until the first interrupt or

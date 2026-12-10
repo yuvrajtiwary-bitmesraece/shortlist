@@ -1,4 +1,4 @@
-{# What one more email lookup costs: free while today's share lasts, then the user's own Exa key. `lookup` is a cards.Lookup. #}
+{# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary · SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 #}{# What one more email lookup costs: free while today's share lasts, then the user's own Exa key. `lookup` is a cards.Lookup. #}
 {% if lookup.looks_left is None or lookup.looks_left > 0 %}<span class="text-xs text-ink-400">Free{% if lookup.looks_left is not None %} · {{ lookup.looks_left }} left today{% endif %}</span>
 {% elif lookup.own_exa %}<span class="text-xs text-ink-400">Today's free lookups are used · this one uses your Exa key</span>
 {% else %}<span class="text-xs text-ink-400">Today's free lookups are used · <a href="{{ lookup.key_url }}" class="link">add your free Exa key</a> to keep going</span>{% endif %}

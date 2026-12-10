@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Evidence as its owner reads it (ADR 0004).
 
 Evidence is stored masked, because its lines go to the model in later steps: a link is

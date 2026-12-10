@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Structured output for job parsing (spec 3.5).
 
 The enums match EarlyBird's (RoleCategory, Seniority, WorkMode, EmploymentType in its

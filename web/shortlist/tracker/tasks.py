@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The tracker's background tasks (spec 3.11, 3.13): the 10:15 IST follow-up pass, and
 the 11:00 IST reminders (delta 2026-12-09)."""
 

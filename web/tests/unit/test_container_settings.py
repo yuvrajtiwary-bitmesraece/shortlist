@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """config/settings/container.py: the Docker image's settings for docker-compose (spec 10)."""
 
 import importlib

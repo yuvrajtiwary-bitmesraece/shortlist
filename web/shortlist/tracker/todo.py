@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What's waiting on the user right now, for the home page and the Jobs inbox.
 
 Worked out on each visit from the tables, so it needs no schedule: a resume waiting for

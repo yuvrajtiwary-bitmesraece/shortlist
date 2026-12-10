@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Links that open an email ready to send (spec 3.8). Nothing is sent from here: Gmail
 opens with the fields filled in and the user presses Send.
 

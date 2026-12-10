@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Fit check (spec 3.6 node 4): citations are checked in code and the score is computed
 in code. No AI, no database."""
 

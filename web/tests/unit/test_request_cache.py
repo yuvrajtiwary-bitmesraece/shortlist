@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Rows read once per web request (shortlist/common/request_cache.py), and signed-out
 HTMX requests sent to sign in as a whole page (ops/middleware.py)."""
 

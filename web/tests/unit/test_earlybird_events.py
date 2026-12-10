@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """EarlyBird's Kafka events (spec 3.14, 9: the envelope mapper on EarlyBird fixtures).
 The fixtures have EarlyBird's exact shape (its records, commit ef02fac), with made-up
 ids and an invented company."""

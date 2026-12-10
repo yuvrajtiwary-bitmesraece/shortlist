@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Resume template (spec 3.7). The data arrives as JSON in sys.inputs.data (see
 // pdf/renderer.py). Every value is a string, a list, a number or none, and Typst inserts
 // strings as plain text: a "#" or "*" in a bullet prints as itself, it's never markup.

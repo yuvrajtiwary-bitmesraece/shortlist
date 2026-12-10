@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The tracker's pages (spec 3.11, 3.16): "I applied" on the job page, /applications,
 /applications/<id>, the one-tap check, notifications and /stats.
 

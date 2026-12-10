@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Field decryption, shared with web (spec 7): MultiFernet over FIELD_ENCRYPTION_KEYS.
 
 The AI service only decrypts, and only for the PDF header (the phone number). The

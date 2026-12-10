@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Docker: docker-compose.yml and the CI smoke test (spec 10). Never used on Vercel.
 
 Production behaviour, with two differences that only make sense inside the compose network:

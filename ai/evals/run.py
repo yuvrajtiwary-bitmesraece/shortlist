@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Run the evals: `uv run python -m evals.run --suite quick|full` in ai/.
 
 Needs LLM_MODE=real and GEMINI_API_KEY (the dev key: billing off). The quick suite is 10

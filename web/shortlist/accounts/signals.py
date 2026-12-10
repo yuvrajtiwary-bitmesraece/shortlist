@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Admin allowlist: staff status follows ADMIN_EMAILS on every sign-in, for an email
 the sign-in provider verified (Google says so in its `email_verified` claim, which allauth
 keeps on the EmailAddress row). Security audit, 2026-12-09: the allowlist trusted the

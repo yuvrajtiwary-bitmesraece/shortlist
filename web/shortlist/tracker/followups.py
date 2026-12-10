@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The daily follow-up pass (spec 3.11), 10:15 IST.
 
 For each open application whose next step is due:

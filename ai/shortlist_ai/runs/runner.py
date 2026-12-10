@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Running the agent and streaming its progress (spec 3.6 Runtime, 8).
 
 A run goes in segments: start → (interrupt) → resume → … Each segment:

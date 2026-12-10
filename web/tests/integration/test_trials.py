@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Trials, today's budget and the user's own Gemini key, as the job page shows them
 (spec 3.12). The AI service enforces the same rules when a run starts
 (ai/tests/test_runs_db.py); this checks the page says the same before the click.

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """UUID v7 ids.
 
 They're time-ordered, so new rows land at the end of the primary-key index instead

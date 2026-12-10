@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Every page: when an HTMX request fails, say so (delta 2026-12-08).
 //
 // HTMX doesn't draw a 4xx or 5xx reply, so without this a server error, a timeout or a

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Split contact details out of resume text before any AI call (spec 3.4, 7).
 
 The AI only ever sees the masked text: the name becomes [NAME], emails [EMAIL], phone

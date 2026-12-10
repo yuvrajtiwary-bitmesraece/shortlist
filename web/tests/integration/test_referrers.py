@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Referrers (spec 3.9): the card for people already found, status buttons, Left, per-
 person notes from the AI service, sample cards when no people search is available, and
 who can see what. Finding people with Exa is in test_referrers_exa.py. The AI service is

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Guided key screens, /keys/<provider> (spec 3.12).
 
 The paste box is a password field: the key is never shown back, never logged and never

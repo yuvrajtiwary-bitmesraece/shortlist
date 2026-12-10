@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Reading people out of Exa's people search (delta 2026-12-08): who works at the
 company now, colleges and companies matched without guessing, and the cascade's order.
 All names and companies here are made up."""

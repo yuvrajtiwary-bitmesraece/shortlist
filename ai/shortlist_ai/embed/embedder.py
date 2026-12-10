@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Text embeddings (spec 3.4): gemini-embedding-2 at 768 dimensions.
 
 Verified 2026-12-06 (docs/spec-deltas.md):

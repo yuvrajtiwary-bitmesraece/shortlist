@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Outreach (spec 3.8, 3.9, 3.10): template filling and trimming, the "why me" line,
 application answers, messages for named people (notes and cold emails), and their
 endpoints. No database: data access is stubbed."""

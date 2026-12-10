@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Referrers (spec 3.9) without a database: the role lists, buckets, ranking and reasons,
 and the free LinkedIn links. Exa's people search has its own tests (test_exa_people.py,
 integration/test_referrers_exa.py)."""

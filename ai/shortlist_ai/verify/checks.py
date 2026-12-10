@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Deterministic claim checks (spec 3.6 node 7). No model is involved.
 
 - every bullet cites at least one of the user's evidence items;

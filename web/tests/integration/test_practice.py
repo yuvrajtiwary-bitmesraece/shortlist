@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The AI Mock Interview link (spec 3.15) on the job and application pages: hidden without
 a template, quiet until the application reaches "Interview", then a card of its own; the
 gaps come from this user's newest fit report. Needs Postgres (CI)."""

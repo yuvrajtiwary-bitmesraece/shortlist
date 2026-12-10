@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Messages for named people, stored as outreach drafts (spec 3.8, 3.9, 3.10).
 
 The AI service writes them from the user's templates with the person's first name: a

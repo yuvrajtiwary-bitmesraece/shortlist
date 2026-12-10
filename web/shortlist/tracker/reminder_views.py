@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Settings → Reminders: turning browser notifications on for a device, email on or off,
 a test of each, the one-click "stop these emails" link, and the service worker that
 shows notifications (served from the site's root so it can show them for any page)."""

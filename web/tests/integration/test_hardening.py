@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Supabase role revocation and database rate-limit counters. Needs Postgres (CI)."""
 
 from datetime import UTC, datetime, timedelta

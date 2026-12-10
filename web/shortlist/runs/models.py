@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Agent runs, their event timeline and fit reports (spec 3.3, 3.6).
 
 Django owns these tables; the AI service writes the rows (sql.py there), and web reads

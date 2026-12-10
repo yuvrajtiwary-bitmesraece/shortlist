@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The cold email's "why me" line (spec 3.8, Appendix D).
 
 One sentence of at most 25 words, citing only proven must-haves and their evidence.

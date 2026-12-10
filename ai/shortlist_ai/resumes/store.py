@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Reads and writes for tailored resumes (statements in sql.py).
 
 `material()` is what drafting may use: the user's active entries with their bullets,

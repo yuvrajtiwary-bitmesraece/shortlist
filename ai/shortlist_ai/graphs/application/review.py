@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Before and after the human review (spec 3.6 nodes 9-10).
 
 `settle()` runs when the draft/verify/critic loop is done: any bullet still unsupported

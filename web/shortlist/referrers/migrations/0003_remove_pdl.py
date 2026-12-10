@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """People Data Labs is no longer used (delta 2026-12-08): its credit count and
 "last verified" date go, and new searches are Exa's. People PDL found stay, and go with
 the usual clean-up like anyone else."""

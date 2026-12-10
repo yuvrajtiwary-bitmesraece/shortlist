@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Runs end to end against a real Postgres with web's schema and LangGraph's checkpoint
 tables (spec 9): parse once, stream a run, pause at the knockout gate, resume from a
 fresh app (a new process as far as the run can tell), retry a failure from its

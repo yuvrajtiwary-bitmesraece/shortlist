@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Work emails on the job page (spec 3.10, delta 2026-12-08): "Find work emails" on the
 referrers card and the Email HR card, "Search the web for their email" and "Guess their
 address" under one person, the emails to the company's inboxes, "I sent it", and
