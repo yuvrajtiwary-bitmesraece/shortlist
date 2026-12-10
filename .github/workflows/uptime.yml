@@ -1,0 +1,73 @@
+# Production health check for the live site, and a warm-up before a busy moment.
+#
+# Launch mode (Run workflow, with hours): checks every minute for that many hours, so
+# both services and their imports stay loaded while lots of people arrive at once.
+# Run it about 10 minutes before posting a link anywhere busy.
+#
+# Scheduled: one check every 3 hours. A failed run is GitHub's own "workflow failed"
+# email, so an outage is noticed without a paid monitor. It doesn't keep anything warm.
+#
+# Why not keep the site warm all the time: measured on 2026-12-11, an idle instance stays
+# loaded for 5 to 7 minutes (0.1 s answers), then the next request pays a cold start
+# (about 2.2 s each for web and ai). GitHub's schedules run at best every 5 minutes and
+# are often late, so round-the-clock pings would mostly land cold. Each cold start costs
+# Vercel Active CPU, and Hobby gives 4 hours a month for the whole account. Launch mode
+# pings warm instances (about 50 ms of CPU each): 5 hours of it is under a minute of CPU.
+name: uptime
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: "Launch mode: check every minute for this many hours (1 to 5)"
+        type: number
+        default: 3
+
+permissions: {}
+
+concurrency:
+  # A new launch-mode run replaces one already going; scheduled runs queue behind each other.
+  group: uptime-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+
+jobs:
+  check:
+    name: web and ai answer
+    runs-on: ubuntu-latest
+    timeout-minutes: 320
+    env:
+      WEB: https://tryshortlist.vercel.app
+      AI: https://tryshortlist-ai.vercel.app
+      HOURS: ${{ inputs.hours || 0 }}
+    steps:
+      - name: Check every minute until the time is up (once when scheduled)
+        run: |
+          hours=${HOURS%%.*}  # whole hours only
+          hours=$(( ${hours:-0} < 0 ? 0 : ${hours:-0} > 5 ? 5 : ${hours:-0} ))
+          end=$(( $(date +%s) + hours * 3600 ))
+          check() {  # name, url: one line per check, fails on anything but a 200
+            out=$(curl -sS -o /dev/null --max-time 30 -A "shortlist-uptime" \
+              -w '%{http_code} %{time_total}s' "$2" 2>&1) || true
+            echo "$(date -u +%H:%M:%S) $1 $out"
+            [ "${out%% *}" = 200 ]
+          }
+          round() {
+            local ok=0
+            check web "$WEB/healthz" || ok=1
+            check home "$WEB/" || ok=1
+            check ai "$AI/health?warm=1" || ok=1
+            return $ok
+          }
+          misses=0
+          while :; do
+            if round; then misses=0; else misses=$((misses + 1)); fi
+            # Three bad rounds in a row is an outage, not a blip: fail so GitHub emails.
+            if [ "$misses" -ge 3 ]; then
+              echo "::error::The site failed 3 checks in a row"
+              exit 1
+            fi
+            if [ "$(date +%s)" -ge "$end" ] && [ "$misses" -eq 0 ]; then break; fi
+            sleep $(( hours > 0 ? 60 : 20 ))
+          done

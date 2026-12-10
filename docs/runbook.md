@@ -1285,3 +1285,23 @@ Not used in production (so they can't run out): QStash, Sentry, Kafka, a GitHub 
 
 Without QStash, tasks run inside the request that starts them, so the daily follow-up and reminder passes don't hand what's left to a fresh task (it would share the same 300 s function): what they didn't reach waits for the next day's pass.
 
+
+## 21. Before a launch or a busy post
+
+The `uptime` workflow (`.github/workflows/uptime.yml`) checks the live site: `/healthz` (web and its database), the home page, and the AI service's `/health?warm=1`, which also loads the model code. On its own it runs every 3 hours. If three checks in a row fail, the run fails and GitHub emails you.
+
+Vercel keeps an idle instance loaded for 5 to 7 minutes (measured 2026-12-11). After that, the next visitor waits about 2 seconds for a cold start instead of 0.1 s. Keeping the site warm around the clock would mostly pay cold starts, because GitHub's schedules are often late, and would use up Hobby's 4 hours of CPU a month. So warm it up only for a busy moment:
+
+**About 10 minutes before posting a link somewhere busy (LinkedIn, a group, a talk):**
+
+1. GitHub → **Actions** → **uptime** → **Run workflow** → hours **3** → **Run workflow**. It checks every minute for that long, so both services stay loaded while people arrive. Running it again replaces the run already going.
+2. Open the run: each line is `time service status seconds`. Warm answers take well under a second.
+3. Open the home page once yourself and press **Try the demo**: that's what most visitors will do first.
+
+**What runs out first when lots of people try it on the same day:**
+
+- **Shortlist's Gemini key:** at most 2 runs at once (`APP_MAX_CONCURRENT_RUNS`). The third person to start a run sees "Busy, try again in a minute". The daily budget is 400 calls (`APP_DAILY_LLM_BUDGET`), about 40 runs. After that, new users are walked through making their own free key, and their runs aren't capped. The demo needs no AI, so it keeps working whatever happens.
+- **Exa people search:** today's share of the month's $9. After that, users see "used up for today" and still get the LinkedIn search links.
+- **Vercel:** see section 20. Check **Usage** the day after a busy post. A check on a warm instance costs about 50 ms of CPU, so 5 hours of launch mode is under a minute of the 4 hours a month; the 3-hourly check, which usually meets a cold start, is about 10 minutes a month.
+
+GitHub turns off scheduled workflows in a repository with no activity for 60 days. If that happens, **Actions** → **uptime** shows a button to turn it back on.
