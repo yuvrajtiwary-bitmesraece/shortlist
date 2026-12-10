@@ -4,6 +4,15 @@ Notable changes to Shortlist. The format follows [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+
+- **Link previews.** Sharing the site on LinkedIn, WhatsApp, X or Slack shows a card with the product picture, title and a one-line description (Open Graph tags).
+- **Uptime check and launch warm-up.** A GitHub Actions workflow checks both services every 10 minutes and fails, so GitHub emails, after 3 bad checks in a row. Run it by hand with a number of hours to check every minute before a busy moment.
+
+### Fixed
+
+- A resume link is read as your LinkedIn profile only when it's on linkedin.com or one of its subdomains, not any address that ends in "linkedin.com".
+
 ## [1.0.0] - 2026-12-11
 
 The first public release: live at [tryshortlist.vercel.app](https://tryshortlist.vercel.app), with a [30-minute walkthrough](https://youtu.be/1CuMwnNoHAo).

@@ -17,6 +17,14 @@ def test_home_offers_google_sign_in(client: Client) -> None:
     assert 'method="post"' in body
 
 
+def test_home_has_a_link_preview_with_an_absolute_image(client: Client) -> None:
+    body = client.get("/").content.decode()
+    assert '<meta property="og:title" content="Shortlist' in body
+    assert '<meta property="og:url" content="http://testserver/">' in body
+    assert '<meta property="og:image" content="http://testserver/static/img/og.png' in body
+    assert '<meta name="twitter:card" content="summary_large_image">' in body
+
+
 def test_login_page_has_no_password_field(client: Client) -> None:
     response = client.get("/accounts/login/")
     assert response.status_code == 200

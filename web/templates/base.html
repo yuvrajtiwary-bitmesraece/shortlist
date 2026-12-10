@@ -6,6 +6,19 @@
   <meta name="theme-color" content="#08070c">
   <title>{% block head_title %}Shortlist{% endblock head_title %}</title>
   <meta name="description" content="Turn a job post into an honest, tailored application in minutes, then track what gets you callbacks.">
+  {# Link previews (LinkedIn, WhatsApp, X, Slack). Image URLs must be absolute. #}
+  {% if request %}{% with origin=request.scheme|add:"://"|add:request.get_host %}
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Shortlist">
+  <meta property="og:url" content="{{ origin }}{{ request.path }}">
+  <meta property="og:title" content="Shortlist · every application, tailored and true">
+  <meta property="og:description" content="Paste a job. Shortlist checks your fit against your own resume, tailors a one-page resume from your own lines, and finds people who could refer you. Nothing invented, nothing sent for you.">
+  <meta property="og:image" content="{{ origin }}{% static 'img/og.png' %}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Shortlist, the AI job assistant that never makes things up, next to a job's fit check and tailored resume.">
+  <meta name="twitter:card" content="summary_large_image">
+  {% endwith %}{% endif %}
   <link rel="icon" href="{% static 'img/brand/mark.svg' %}" type="image/svg+xml">
   <link rel="icon" href="{% static 'img/brand/favicon-32.png' %}" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="{% static 'img/brand/apple-touch-icon.png' %}">
