@@ -28,6 +28,10 @@ The first public release: live at [tryshortlist.vercel.app](https://tryshortlist
 - Two services on Vercel in Mumbai: `web` (Django 6.1 + HTMX) and `ai` (FastAPI + LangGraph with Postgres checkpoints), sharing Supabase Postgres with pgvector.
 - CI on every pull request: ruff, mypy, unit and integration tests on Postgres, migration and CSS checks, `pip-audit`, CodeQL, a Docker smoke test, and evals on 30 labelled job posts.
 
+### Known issues
+
+- orjson 3.13.0, which LangGraph's Postgres checkpointer requires, has four advisories published on 2026-12-08 to 12-10 (PYSEC-2026-4403 to 4406) and no fixed release yet. CI's dependency audit skips exactly these four until a fix ships.
+
 ### License
 
 - Shortlist is under the PolyForm Noncommercial License 1.0.0. Code published before 2026-12-10 was under MIT, and those earlier versions keep that license.

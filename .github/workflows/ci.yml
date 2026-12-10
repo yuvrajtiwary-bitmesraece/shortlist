@@ -114,5 +114,12 @@ jobs:
           DJANGO_SETTINGS_MODULE: config.settings.test
       - name: Integration and contract tests (Postgres)
         run: uv run pytest -m integration -s --cov --cov-append --cov-report=term-missing
+      # Skipped advisories (each must name its reason and when it goes):
+      # orjson 3.13.0, PYSEC-2026-4403/4404/4405/4406 (published 2026-12-08 to 12-10). orjson is
+      # required by langgraph-checkpoint-postgres, and 3.13.0 is its newest release: no fixed
+      # version exists yet. Remove these four skips once Dependabot brings a fixed orjson.
       - name: Dependency audit
-        run: uv run pip-audit --skip-editable --progress-spinner off
+        run: >-
+          uv run pip-audit --skip-editable --progress-spinner off
+          --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404
+          --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
