@@ -1,5 +1,5 @@
-{# Application answers (spec 3.8): the form and the latest answers. Swapped into #answers. #}
-<h3 class="font-medium">Application answers</h3>
+{# Application answers (spec 3.8): the form and the latest answers. Swapped into #answers. Its own card, shown for every job: answers come from the user's evidence and the job post, so they don't wait for a fit check or an approved resume. #}
+<h2 id="answers-heading" class="text-lg font-semibold">Application answers</h2>
 <p class="mt-1 text-sm text-ink-400">Paste the questions from the application form, "Why do you want to join us?" included. Each answer is written from your own evidence and the job post, within the limit the question gives (80 words if it gives none). What only you know, like salary or notice period, is left for you.</p>
 <form class="mt-3" hx-post="{% url 'job_answers' job_id %}" hx-target="#answers" hx-swap="innerHTML" hx-disabled-elt="find button">
   <label for="{{ answers_form.questions.id_for_label }}" class="text-sm font-medium">{{ answers_form.questions.label }}</label>

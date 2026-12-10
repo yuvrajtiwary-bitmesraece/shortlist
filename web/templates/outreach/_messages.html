@@ -3,6 +3,7 @@
 <section class="card mt-6" aria-labelledby="messages-heading">
   <h2 id="messages-heading" class="text-lg font-semibold">Your messages</h2>
   <p class="mt-1 text-sm text-ink-400">Edit them here if you like, then copy them or open the email in Gmail. You send them yourself: nothing goes out from Shortlist. Edits here aren't saved; to change every future message, edit your <a href="{% url 'settings' %}" class="link">templates</a>.</p>
+  {% if unnamed %}<p class="mt-2 text-sm text-ink-400">These aren't written to anyone yet, so they start “Hi there”. Each person you find under <a href="#referrers" class="link">People who could refer you</a> gets their own copy, with their name.</p>{% endif %}
 
   {% if not note and not referral and not email %}
     <p class="mt-4 text-sm text-ink-400">This resume was approved before Shortlist wrote messages. Check your fit again and approve the new resume to get them.</p>
@@ -58,7 +59,5 @@
       </div>
     {% endif %}
   {% endif %}
-
-  <div id="answers" class="message">{% include "outreach/_answers.html" %}</div>
 </section>
 {% endif %}

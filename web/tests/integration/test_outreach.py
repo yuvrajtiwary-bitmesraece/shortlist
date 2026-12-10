@@ -195,6 +195,7 @@ def test_the_job_page_shows_the_messages(signed_in: Client, user: User) -> None:
     page = signed_in.get(reverse("job_detail", args=[user_job.job_id])).content.decode()
     assert "Your messages" in page
     assert "Hi there, I&#x27;ve applied for Northwind Labs&#x27;s Backend Engineer" in page
+    assert "These aren't written to anyone yet, so they start “Hi there”." in page
     assert "To fit 200 characters, we left out the location and shortened your brief." in page
     assert "Free LinkedIn allows only 5 notes a month." in page
     assert 'value="Backend Engineer application — Asha Verma"' in page
@@ -234,6 +235,23 @@ def test_no_approved_resume_means_no_card(signed_in: Client, user: User) -> None
     user_job, _, _ = _resume(user)  # still a draft
     body = signed_in.get(reverse("job_messages", args=[user_job.job_id])).content.decode()
     assert body.strip() == ""
+
+
+def test_answers_dont_wait_for_an_approved_resume(signed_in: Client, user: User) -> None:
+    """Answers come from the evidence and the job post, so a fit check that stopped
+    (or a resume not approved yet) doesn't hide them."""
+    user_job, _, _ = _resume(user)  # still a draft
+    page = signed_in.get(reverse("job_detail", args=[user_job.job_id])).content.decode()
+    assert "Your messages" not in page
+    assert 'id="answers-heading"' in page and "Draft answers" in page
+
+
+def test_messages_with_a_name_dont_explain_hi_there(signed_in: Client, user: User) -> None:
+    user_job, run, _ = _approved(user)
+    _drafts(user, run)
+    OutreachDraft.objects.filter(user=user).update(body="Hello team, I've applied.")
+    body = signed_in.get(reverse("job_messages", args=[user_job.job_id])).content.decode()
+    assert "Your messages" in body and "aren't written to anyone yet" not in body
 
 
 def test_nobody_else_sees_the_messages(client: Client, user: User, other: User) -> None:
