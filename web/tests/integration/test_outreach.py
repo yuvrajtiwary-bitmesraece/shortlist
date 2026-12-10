@@ -244,6 +244,9 @@ def test_answers_dont_wait_for_an_approved_resume(signed_in: Client, user: User)
     page = signed_in.get(reverse("job_detail", args=[user_job.job_id])).content.decode()
     assert "Your messages" not in page
     assert 'id="answers-heading"' in page and "Draft answers" in page
+    # The card a button was pressed in keeps its place when one above is redrawn.
+    for card in ("referrers", "emails"):
+        assert f'<div id="{card}" data-keep-place>' in page
 
 
 def test_messages_with_a_name_dont_explain_hi_there(signed_in: Client, user: User) -> None:

@@ -72,19 +72,19 @@
   <div id="fit" class="mt-6 empty:hidden">{% if fit %}{% include "jobs/_fit.html" with report=fit.report recommendation=fit.recommendation must=fit.must nice=fit.nice knockouts=fit.knockouts contact=fit.contact only %}{% endif %}</div>
 </section>
 
-<div id="resume">{% include "resumes/_card.html" %}</div>
+<div id="resume" data-keep-place>{% include "resumes/_card.html" %}</div>
 
-<div id="messages" class="scroll-mt-32 md:scroll-mt-24">{% include "outreach/_messages.html" %}</div>
+<div id="messages" class="scroll-mt-32 md:scroll-mt-24" data-keep-place>{% include "outreach/_messages.html" %}</div>
 
-<section class="card mt-6 scroll-mt-32 md:scroll-mt-24" aria-labelledby="answers-heading">
+<section class="card mt-6 scroll-mt-32 md:scroll-mt-24" aria-labelledby="answers-heading" data-keep-place>
   <div id="answers">{% include "outreach/_answers.html" %}</div>
 </section>
 
-<div id="referrers">{% include "referrers/_card.html" %}</div>
+<div id="referrers" data-keep-place>{% include "referrers/_card.html" %}</div>
 
-<div id="emails">{% include "emails/_hr_card.html" %}</div>
+<div id="emails" data-keep-place>{% include "emails/_hr_card.html" %}</div>
 
-<div id="tracker">{% include "tracker/_card.html" %}</div>
+<div id="tracker" data-keep-place>{% include "tracker/_card.html" %}</div>
 
 <details class="card card-fold mt-6" {% if not has_report %}open{% endif %}>
   <summary><h2 id="details-heading" class="text-base font-semibold">What the job asks for</h2></summary>
