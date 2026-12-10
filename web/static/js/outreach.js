@@ -130,3 +130,56 @@
     if (button && !window.confirm(button.dataset.confirm)) event.preventDefault();
   });
 })();
+
+// The job page: the card you pressed something in stays where it is on screen when a
+// card above it is redrawn. "Find HR emails" also redraws the people card above it
+// (their likely addresses come from the same look), and that card's own notes and
+// emails load right after; each can grow it by a screen or more. The browser's own
+// scroll anchoring can't help when its anchor is inside the card being replaced, so the
+// page jumped up to the people. Cards carry `data-keep-place`.
+(() => {
+  "use strict";
+
+  let working = null; // the card the user last pressed a button in
+  let saved = null; // {top} while a card above `working` is swapped
+
+  function cardOf(element) {
+    return element?.closest?.("[data-keep-place]") || null;
+  }
+
+  // Only what the user pressed picks the card; parts that load by themselves don't.
+  document.addEventListener("htmx:beforeRequest", (event) => {
+    const how = event.detail.requestConfig?.triggeringEvent?.type;
+    if (how === "click" || how === "submit") working = cardOf(event.detail.elt);
+  });
+
+  function above(target) {
+    if (!working?.isConnected || !target || target === working) return false;
+    if (target.contains(working) || working.contains(target)) return false;
+    return Boolean(target.compareDocumentPosition(working) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+
+  function before(event) {
+    if (event.detail.shouldSwap === false || !above(event.detail.target)) return;
+    saved = { top: working.getBoundingClientRect().top };
+    // Ours alone: the browser's anchoring would move the page a second time.
+    document.documentElement.style.overflowAnchor = "none";
+  }
+
+  function after() {
+    if (!saved) return;
+    const moved = working.getBoundingClientRect().top - saved.top;
+    saved = null;
+    if (moved) window.scrollBy({ top: moved, behavior: "instant" });
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (!saved) document.documentElement.style.overflowAnchor = "";
+      }),
+    );
+  }
+
+  document.addEventListener("htmx:oobBeforeSwap", before);
+  document.addEventListener("htmx:oobAfterSwap", after);
+  document.addEventListener("htmx:beforeSwap", before);
+  document.addEventListener("htmx:afterSwap", after);
+})();
