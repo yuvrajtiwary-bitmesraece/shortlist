@@ -36,10 +36,13 @@ def _go(request: HttpRequest, url: str) -> HttpResponse:
 
 @login_required
 def onboarding(request: HttpRequest) -> HttpResponse:
-    """Send people to the step they're on."""
+    """Send people to the step they're on: where sign-in lands. Once set up, that's their
+    jobs; with no evidence left, the Evidence page, to add some."""
     user = _user(request)
     profile = services.get_profile(user)
     if profile.onboarding_state == Profile.Onboarding.DONE:
+        if EvidenceItem.objects.filter(user=user, archived_at__isnull=True).exists():
+            return redirect("jobs")
         return redirect("onboarding_done")
     upload = (
         ResumeUpload.objects.filter(user=user, extraction__isnull=False)

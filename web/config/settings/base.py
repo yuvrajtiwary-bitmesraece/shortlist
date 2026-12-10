@@ -142,7 +142,7 @@ AUTHENTICATION_BACKENDS = [
     "allauth.account.auth_backends.AuthenticationBackend",
 ]
 LOGIN_URL = "account_login"
-LOGIN_REDIRECT_URL = "onboarding"  # sends finished users on to their home page
+LOGIN_REDIRECT_URL = "onboarding"  # the next setup step; once set up, Jobs
 ACCOUNT_LOGOUT_REDIRECT_URL = "home"
 
 SOCIALACCOUNT_ADAPTER = "shortlist.accounts.adapters.SocialAccountAdapter"
