@@ -134,12 +134,16 @@ def messages_context(user: User, job_id: UUID) -> dict[str, Any]:
     email = drafts.get(OutreachDraft.Kind.COLD_EMAIL)
     gmail_link, email_cut = gmail.fit_gmail("", email.subject, email.body) if email else ("", False)
     note = drafts.get(OutreachDraft.Kind.CONNECTION_NOTE)
+    referral = drafts.get(OutreachDraft.Kind.REFERRAL_REQUEST)
     return {
         "approved": version,
         "job_id": job_id,
+        # Written to nobody yet ({first_name} is "there"): the card says where the
+        # named copies are.
+        "unnamed": any(d is not None and "Hi there" in d.body for d in (note, referral, email)),
         "note": note,
         "note_shortened": in_words(list((note.meta or {}).get("shortened") or [])) if note else "",
-        "referral": drafts.get(OutreachDraft.Kind.REFERRAL_REQUEST),
+        "referral": referral,
         "email": email,
         "gmail_url": gmail_link,
         "gmail_cut": email_cut,
