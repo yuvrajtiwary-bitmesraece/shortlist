@@ -1013,7 +1013,7 @@ The spec asks for a cold-start check on the deployed site, which I can't reach.
 
 ### E. Send me
 
-- the three timings and the Observability numbers, for the README's performance table;
+- the three timings and the Observability numbers, for the numbers table in [engineering notes](engineering.md#numbers-measured-with-dates);
 - anything the demo shows that looks wrong or made up in a way that could mislead.
 
 ---

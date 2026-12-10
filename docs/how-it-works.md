@@ -1,6 +1,6 @@
 # How it works, step by step
 
-The README has the short version. This is each part in detail: what runs where, what's checked, and what's stored. The decisions behind them are in [`adr/`](adr/README.md); where the build differs from the spec, [`spec-deltas.md`](spec-deltas.md) says why.
+The [README](../README.md) has the short version, and the [engineering notes](engineering.md) the tests, evals and measured numbers. This is each part in detail: what runs where, what's checked, and what's stored. The decisions behind them are in [`adr/`](adr/README.md); where the build differs from the spec, [`spec-deltas.md`](spec-deltas.md) says why.
 
 ## How a resume becomes evidence
 

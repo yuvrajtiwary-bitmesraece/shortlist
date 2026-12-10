@@ -1,0 +1,29 @@
+name: Feature idea
+description: Suggest something Shortlist should do, or do better.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the moment in your job search where Shortlist falls short.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Shortlist to do?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you do today instead?
+  - type: checkboxes
+    id: promises
+    attributes:
+      label: Shortlist's promises
+      description: Ideas that break one of these can't be built.
+      options:
+        - label: It invents nothing, sends nothing for the user, uses only what sites allow, and runs on free tiers.
+          required: true

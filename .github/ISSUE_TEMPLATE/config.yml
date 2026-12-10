@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/yuvrajtiwary-bitmesraece/shortlist/security/advisories/new
+    about: Please don't open a public issue for security problems.
+  - name: Try Shortlist
+    url: https://tryshortlist.vercel.app
+    about: The live site, with a read-only demo that needs no sign-in.
