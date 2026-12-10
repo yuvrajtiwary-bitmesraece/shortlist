@@ -204,9 +204,9 @@ Ideas for after v1, built only when there's a need:
 - One-click Gmail sending with the PDF attached, if the project gets its own domain (it needs Google's review).
 - Gemini context caching for long job posts, if quotas get tight.
 
-## Contributing
+## Feedback
 
-Bug reports, fixes, docs and new job-board readers are all welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), look for issues labelled [`good first issue`](https://github.com/yuvrajtiwary-bitmesraece/shortlist/labels/good%20first%20issue), and please read the [Code of Conduct](CODE_OF_CONDUCT.md). Found a security problem? Report it privately ([SECURITY.md](SECURITY.md)).
+Shortlist is a personal project and doesn't take code contributions, so every line of it is mine. Bug reports and ideas are very welcome, though: open an [issue](https://github.com/yuvrajtiwary-bitmesraece/shortlist/issues/new/choose), and please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Found a security problem? Report it privately ([SECURITY.md](SECURITY.md)). More in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Release history is in [CHANGELOG.md](CHANGELOG.md).
 

@@ -1,13 +1,13 @@
 # Code of Conduct
 
-Shortlist is built for people looking for work, which is often a stressful time. The project should feel like the opposite: patient, kind and useful. That goes for issues, pull requests, reviews, discussions and anywhere else the project shows up.
+Shortlist is built for people looking for work, which is often a stressful time. The project should feel like the opposite: patient, kind and useful. That goes for issues, comments and anywhere else the project shows up.
 
 ## What we expect
 
-- Be kind and assume good intent. Most people here are students or early in their careers, and plenty are new to open collaboration.
+- Be kind and assume good intent. Most people here are students or early in their careers.
 - Disagree with ideas, not people. Explain your reasoning, and be willing to change your mind.
 - Give feedback you'd be glad to receive: specific, actionable, and about the work.
-- Respect people's time. Search before you ask, and say so when you stop working on something.
+- Respect people's time. Search the existing issues before you open a new one.
 - Respect privacy. Never post someone else's personal details, resume, email address or messages, and don't paste your own keys or personal data into public threads.
 
 ## What isn't acceptable
