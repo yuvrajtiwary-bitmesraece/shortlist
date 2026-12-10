@@ -245,7 +245,8 @@ def _classify_links(contact: ContactDetails, header_tokens: list[str], hidden: l
         parts = urlsplit(url)
         host = parts.netloc.lower().removeprefix("www.")
         segments = [s for s in parts.path.split("/") if s]
-        if host.endswith("linkedin.com") and segments[:1] == ["in"] and not contact.linkedin:
+        linkedin = host == "linkedin.com" or host.endswith(".linkedin.com")  # in.linkedin.com too
+        if linkedin and segments[:1] == ["in"] and not contact.linkedin:
             contact.linkedin = url
         elif (
             host == "github.com"

@@ -162,6 +162,15 @@ def test_hidden_pdf_links_are_recorded_and_classified() -> None:
     assert contact.phone == "+919876543210"
 
 
+def test_only_linkedin_itself_counts_as_the_linkedin_profile() -> None:
+    text = "ASHA VERMA\nLinkedIn | Profile\nEXPERIENCE\n- Built things"
+    # The look-alike comes first, so a suffix match would have taken it.
+    result = split_contact(
+        text, ["https://notlinkedin.com/in/asha", "https://in.linkedin.com/in/asha-verma"]
+    )
+    assert result.contact.linkedin == "https://in.linkedin.com/in/asha-verma"
+
+
 def test_a_hidden_personal_site_written_in_the_body_is_masked() -> None:
     text = "ASHA VERMA\nPortfolio\nPROJECTS\n- Blog at ashaverma.dev/blog.\n"
     result = split_contact(text, ["https://ashaverma.dev/"])
