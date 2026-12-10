@@ -1,0 +1,36 @@
+# Changelog
+
+Notable changes to Shortlist. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-11
+
+The first public release: live at [tryshortlist.vercel.app](https://tryshortlist.vercel.app), with a [30-minute walkthrough](https://youtu.be/1CuMwnNoHAo).
+
+### Added
+
+- **Resume to evidence.** Upload a PDF; names, emails, phone numbers and links are masked before any model call. Confirm what was read, and import your public GitHub work.
+- **Jobs.** Paste a job post or a link. Greenhouse, Lever, Ashby, Workday and ADP links are read from their public job data; LinkedIn and Naukri posts are pasted as text.
+- **Fit check.** Each requirement is marked proven, partial or missing with the evidence it rests on. The score is computed in code, and deal-breakers pause the run and ask first.
+- **Tailored resume.** Only your own lines, reworded and checked: numbers and tools against the cited evidence, then a model check. Review every change, then get a one-page Typst PDF with a private share link.
+- **Application answers** to form questions, from the job post and your evidence, inside the form's word limit.
+- **People who could refer you.** Your own LinkedIn network first, then up to 20 people found on the public web with Exa, grouped by why they could help.
+- **Emails.** The hiring inboxes a company publishes, and likely work addresses from public pages. Address patterns are learned from what bounces and what gets through.
+- **Messages.** A LinkedIn note, a referral request and a cold email from your templates. Open in Gmail fills in a draft; you send it.
+- **Tracking.** I applied starts a reply check on day 5, follow-ups on days 7 and 14 and a close on day 21. *Waiting on you* lists what's next, reminders come by Web Push or a daily email, and Stats shows callbacks by channel.
+- **Free tiers.** 2 free runs on Shortlist's key, then your own free Gemini and Exa keys, encrypted at rest.
+- **A read-only demo account** that needs no sign-in.
+- **Privacy controls.** Download everything as JSON, or delete everything.
+
+### Engineering
+
+- Two services on Vercel in Mumbai: `web` (Django 6.1 + HTMX) and `ai` (FastAPI + LangGraph with Postgres checkpoints), sharing Supabase Postgres with pgvector.
+- CI on every pull request: ruff, mypy, unit and integration tests on Postgres, migration and CSS checks, `pip-audit`, CodeQL, a Docker smoke test, and evals on 30 labelled job posts.
+
+### License
+
+- Shortlist is under the PolyForm Noncommercial License 1.0.0. Code published before 2026-12-10 was under MIT, and those earlier versions keep that license.
+
+[Unreleased]: https://github.com/yuvrajtiwary-bitmesraece/shortlist/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/yuvrajtiwary-bitmesraece/shortlist/releases/tag/v1.0.0

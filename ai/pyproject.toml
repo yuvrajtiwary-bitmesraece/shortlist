@@ -1,6 +1,6 @@
 [project]
 name = "shortlist-ai"
-version = "0.1.0"
+version = "1.0.0"
 description = "Shortlist AI service: every LLM call, the LangGraph agent, PDF rendering"
 requires-python = ">=3.13,<3.14"
 dependencies = [
