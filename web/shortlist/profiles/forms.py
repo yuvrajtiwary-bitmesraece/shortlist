@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Forms for onboarding: the resume upload and the editable confirm screen (spec 1.1, 3.4).
 
 The confirm screen is one profile form plus a formset per section (education,

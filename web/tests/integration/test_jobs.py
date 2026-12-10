@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Jobs and the job page (spec 3.5, 3.6, 3.16): adding a job, its parsed details, the
 fit report, the polling fallback, and that nobody can open another user's job or run.
 The AI service and job sites are mocked with respx. Needs Postgres (CI)."""

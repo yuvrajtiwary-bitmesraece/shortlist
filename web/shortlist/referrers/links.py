@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Free LinkedIn search links (spec 3.9): no credits, always shown, opened by the user.
 
 These are plain search URLs the user opens in their own browser. Shortlist never

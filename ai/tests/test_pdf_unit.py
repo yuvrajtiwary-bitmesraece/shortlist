@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The one-page resume PDF (spec 3.7), compiled for real with the XCharter fonts."""
 
 import io

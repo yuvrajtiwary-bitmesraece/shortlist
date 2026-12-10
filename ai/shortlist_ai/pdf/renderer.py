@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Resume PDF with Typst (spec 3.7).
 
 `typst` compiles in-process to PDF bytes; the data goes in as JSON (sys.inputs.data).

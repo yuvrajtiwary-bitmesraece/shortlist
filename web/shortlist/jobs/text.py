@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Job text helpers: HTML fragments and whole pages → plain text, and the length cap."""
 
 import unicodedata

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The EarlyBird consumer against a real Kafka broker (spec 9): CI starts one (the
 apache/kafka image, PLAINTEXT); without KAFKA_TEST_BOOTSTRAP these are skipped. Each
 test gets its own topics and consumer group."""

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The CI smoke test's user (docker.yml, spec 9): run inside the web container.
 
     docker compose exec -T web python scripts/smoke_seed.py

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Contact-detail splitting (spec 3.4, 9): synthetic resumes, a table of cases."""
 
 import pytest

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 from shortlist.jobs.forms import JobForm
 from shortlist.jobs.models import DESCRIPTION_MAX
 

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Application answers (spec 3.8). Called by the web service only (service token).
 
 Web saves what comes back. Answers don't use a trial run: they use the user's own

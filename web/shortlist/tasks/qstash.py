@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """QStash: publishing, checking signatures and counting messages (spec 3.13, 7).
 
 Checked against the `qstash` SDK 3.5 source and Upstash's docs (December 2026):

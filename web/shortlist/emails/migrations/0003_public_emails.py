@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Work emails from public sources instead of Hunter (delta 2026-12-08).
 
 from django.db import migrations, models

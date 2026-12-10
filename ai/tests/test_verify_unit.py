@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Deterministic claim checks and the critic (spec 3.6 nodes 7-8)."""
 
 from typing import Any

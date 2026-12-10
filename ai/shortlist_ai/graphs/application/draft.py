@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Resume drafting (spec 3.6 node 6, Appendix D).
 
 The model sees short ids: entries x1, x2, … and evidence e1, e2, …. It returns the

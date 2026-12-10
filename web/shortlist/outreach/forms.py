@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The Settings page's message settings (spec 3.8, 3.16) and the answers form."""
 
 from typing import Any

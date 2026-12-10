@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The eval datasets: synthetic candidates (resumes.yaml) and job posts with hand labels
 (jobs.yaml). A private folder with the same two files (gitignored) can be passed
 instead, for testing with a real resume that never enters the public repo."""

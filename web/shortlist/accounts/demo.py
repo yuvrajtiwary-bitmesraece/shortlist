@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The demo (spec 3.2, 11): "Try the demo" signs a visitor in as one shared, read-only
 sample account. No Google sign-in, no keys, no API calls.
 

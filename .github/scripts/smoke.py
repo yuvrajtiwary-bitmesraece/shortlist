@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The docker-compose smoke test (spec 9), run by .github/workflows/docker.yml after
 `docker compose up --wait`. Standard library only, so the runner needs nothing installed.
 

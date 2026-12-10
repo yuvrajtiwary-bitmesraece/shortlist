@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Onboarding pages (spec 1.1, 3.4, 3.16): upload → confirm → done (evidence + GitHub)."""
 
 from typing import cast

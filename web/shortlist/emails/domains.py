@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A job's company website, from what costs nothing (delta 2026-12-09).
 
 Find people and Find work emails both need it: people's profiles often name a company

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The critic (spec 3.6 node 8): plain code, no model.
 
 - coverage = proven must-haves the resume mentions ÷ proven must-haves (target ≥ 0.9);

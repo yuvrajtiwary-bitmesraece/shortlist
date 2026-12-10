@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The "Practice for this interview ↗" link to AI Mock Interview (spec 3.15).
 
 Built from `PREP_LINK_TEMPLATE`, the same template EarlyBird's alerts use (its

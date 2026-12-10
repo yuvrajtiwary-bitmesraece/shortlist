@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Exa client (delta 2026-12-08): people search on Shortlist's own key, and the web and
 company searches that find work emails (emails/finder.py).
 

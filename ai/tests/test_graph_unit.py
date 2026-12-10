@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The agent graph with an in-memory checkpointer and stubbed data access: the node
 order, progress events, the knockout interrupt and both answers to it. The Postgres
 version of the same flow is in test_runs_db.py (CI)."""

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The eval harness (spec 9): datasets, retrieval, one case end to end with a scripted
 model, the metrics catching what they should, the judge's reply parsing, thresholds
 and reports. No network: the real suites run in evals.yml with the dev key."""

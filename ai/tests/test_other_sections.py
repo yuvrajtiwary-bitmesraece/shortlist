@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Other resume sections (open source, publications, leadership, …): read, drafted,
 checked and printed under the resume's own heading, never left out."""
 

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The "Practice for this interview ↗" link (spec 3.15): EarlyBird's template filled the
 way EarlyBird fills it, plus the fit check's gaps and `source=shortlist`."""
 

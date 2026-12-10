@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Who a referrer search looks for, and what a found person's record shows (spec 3.9).
 
 The buckets order the people found: alumni of the user's college, people long in the

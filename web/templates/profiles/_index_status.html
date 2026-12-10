@@ -1,4 +1,4 @@
-{# The search index line on the done page. HTMX posts here once on load if anything is pending. #}
+{# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary · SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 #}{# The search index line on the done page. HTMX posts here once on load if anything is pending. #}
 <div id="index-status" role="status" class="text-sm"
      {% if pending and not error %}hx-post="{% url 'onboarding_index' %}" hx-trigger="load" hx-swap="outerHTML"{% endif %}>
   {% if error %}

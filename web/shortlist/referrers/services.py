@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Finding referrers for one job (spec 3.9, delta 2026-12-08).
 
 Exa searches public profiles: five searches at once (alumni, the same role, founders and

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Settings → Reminders → "Notifications on this device" (shortlist/tracker/webpush.py).
 // Turning it on asks the browser for permission, registers /sw.js, subscribes with
 // Shortlist's public key and sends the subscription to the server; turning it off

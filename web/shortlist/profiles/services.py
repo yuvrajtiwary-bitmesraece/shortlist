@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Onboarding work behind the views (spec 3.4): read an upload, save the confirmed
 profile as entries + evidence, import GitHub, and ask the AI service to embed.
 

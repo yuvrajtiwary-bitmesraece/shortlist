@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Per-user rate limits backed by one atomic UPSERT (spec 7).
 
 `hit()` counts an attempt and says whether it's allowed. The UPSERT makes concurrent

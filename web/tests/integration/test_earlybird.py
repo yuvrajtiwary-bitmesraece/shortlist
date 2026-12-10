@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """EarlyBird integration (spec 3.14, 9): the consumer's mapping (with a stand-in Kafka
 consumer), pending alerts, dead letters, failures in a row, linking through the bot,
 the Settings card, the alert button, notifications through the bot, auto-prepare and

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The Exa client (delta 2026-12-08): the request, errors as kinds with safe messages,
 and logs that carry the shape of an answer but nobody's details."""
 

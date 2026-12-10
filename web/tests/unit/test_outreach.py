@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Outreach on the web side (spec 3.8): the template defaults match the AI service's,
 placeholder checks, the Gmail link's length rule, the brief's parts, and the forms.
 No database."""

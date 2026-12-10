@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Profile extraction (spec 3.4). Called by the web service only (service token).
 
 It runs on the user's own Gemini key if they saved one (delta 2026-12-08), else on

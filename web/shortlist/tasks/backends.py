@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Django Tasks on QStash (spec 3.13).
 
 Django 6.1's Tasks framework only enqueues; something else has to run the work. Here

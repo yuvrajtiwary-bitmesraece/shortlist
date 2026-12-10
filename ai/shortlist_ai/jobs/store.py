@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Jobs and profile facts: reads and writes (statements in sql.py), and parse-once."""
 
 from dataclasses import dataclass

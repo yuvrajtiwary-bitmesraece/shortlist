@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The messages for one approved resume (spec 3.6 nodes 12 and 13, 3.8).
 
 `compose()` fills the user's templates (no model); the only model-written piece is the

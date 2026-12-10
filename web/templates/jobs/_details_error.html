@@ -1,4 +1,4 @@
-{# Swapped into #details on the job page, under its "What the job asks for" header. #}
+{# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary · SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 #}{# Swapped into #details on the job page, under its "What the job asks for" header. #}
 <p class="alert-error" role="alert">{{ error }}{% if "Gemini key" in error %}
   <a href="{% url 'key_page' 'gemini' %}?next={% url 'job_detail' job.id %}" class="link ml-1">Add your free Gemini key →</a>{% endif %}</p>
 <button type="button" class="btn btn-secondary mt-3"

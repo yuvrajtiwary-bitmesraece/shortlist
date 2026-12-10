@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """How the Evidence page groups resume lines: one fold per entry, in resume order.
 
 An item's source_ref says where it came from: "Experience › Acme › bullet 2",

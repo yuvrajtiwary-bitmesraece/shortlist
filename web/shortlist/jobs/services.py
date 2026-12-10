@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Adding a job and reading its parsed details (spec 3.5).
 
 Saving a job never waits on the AI: the job page loads the parsed details afterwards.

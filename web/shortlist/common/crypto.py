@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Encryption at rest for small secrets: phone numbers now, users' API keys later.
 
 MultiFernet over FIELD_ENCRYPTION_KEYS (comma-separated). The first key encrypts and

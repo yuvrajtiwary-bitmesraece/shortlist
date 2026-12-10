@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Keys (spec 3.12) without a database: the paste box's light checks, the key never
 shown back, and the guides' content."""
 

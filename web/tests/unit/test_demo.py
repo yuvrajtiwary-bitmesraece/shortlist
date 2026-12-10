@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Demo mode (spec 3.2): the outside-call switch, who counts as the demo, and the note a
 refused request gets. The database parts are in tests/integration/test_demo.py."""
 

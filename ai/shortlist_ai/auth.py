@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Checks the tokens the web service issues (spec 3.2).
 
 Every request needs `Authorization: Bearer <JWT>` (never a query parameter):

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The referrers card (delta 2026-12-08): five searches at once, the best 20 people
 with the headings taking turns, and each page under headings. All names are made up."""
 

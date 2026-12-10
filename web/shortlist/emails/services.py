@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Work emails for a job, from public sources (spec 3.10, delta 2026-12-08).
 
 "Find work emails" (on the referrers card or the Email HR card) looks at what the public

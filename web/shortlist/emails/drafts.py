@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The cold email to each address on the Email HR card (spec 3.10): the company's hiring
 inboxes ("Hi there").
 

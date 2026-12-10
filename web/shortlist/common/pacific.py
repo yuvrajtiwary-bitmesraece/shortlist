@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Gemini's free daily limits reset at midnight Pacific time (spec 2, 3.12); Shortlist
 shows that moment in IST. America/Los_Angeles moves between UTC-8 and UTC-7, so the
 reset is 1:30 pm IST in winter and 12:30 pm IST during US daylight time.

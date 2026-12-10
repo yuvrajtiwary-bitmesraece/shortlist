@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Demo mode (spec 3.2): "Try the demo" signs in as the sample account, every page opens,
 nothing can be changed or sent, and the account is rebuilt after a week. Needs Postgres
 (CI)."""

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What the job page says about the next run (spec 3.12), without the database: the
 reset time in both US seasons and the messages, word for word the AI service's
 (ai/shortlist_ai/quota.py), so the page and a refused start agree."""

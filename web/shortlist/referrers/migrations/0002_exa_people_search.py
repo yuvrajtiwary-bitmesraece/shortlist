@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """People search with Exa on Shortlist's key: which provider ran a search, what it
 cost, and a profile link for people whose public profile isn't on LinkedIn."""
 

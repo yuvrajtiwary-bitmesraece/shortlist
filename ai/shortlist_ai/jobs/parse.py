@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Job parsing: job text → ParsedJob (spec 3.5, Appendix D).
 
 The job text is untrusted: it sits inside <job> tags, any look-alike tags inside it

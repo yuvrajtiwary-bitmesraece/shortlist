@@ -1,4 +1,4 @@
-{% comment %}
+{# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary · SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 #}{% comment %}
 The site footer, on every page: the brand and its promise, three columns of links, a bottom bar,
 and the wordmark sinking into the bottom edge. EarlyBird and Fledgling are the sibling projects
 (EarlyBird finds the job, Shortlist writes the application, Fledgling gets you ready for the
@@ -57,11 +57,11 @@ interview); their footers link back here the same way.
         </ul>
       </div>
       <div class="footer-col">
-        <p class="footer-head">Open source</p>
+        <p class="footer-head">Code</p>
         <ul>
           <li><a href="https://github.com/yuvrajtiwary-bitmesraece/shortlist" class="footer-link footer-link-out" target="_blank" rel="noopener noreferrer">Source code</a></li>
           <li><a href="https://github.com/yuvrajtiwary-bitmesraece/shortlist/issues/new" class="footer-link footer-link-out" target="_blank" rel="noopener noreferrer">Report an issue</a></li>
-          <li><a href="https://github.com/yuvrajtiwary-bitmesraece/shortlist/blob/main/LICENSE" class="footer-link footer-link-out" target="_blank" rel="noopener noreferrer">MIT License</a></li>
+          <li><a href="https://github.com/yuvrajtiwary-bitmesraece/shortlist/blob/main/LICENSE" class="footer-link footer-link-out" target="_blank" rel="noopener noreferrer">License: noncommercial</a></li>
         </ul>
       </div>
     </div>
@@ -70,7 +70,7 @@ interview); their footers link back here the same way.
   <div class="page">
     <div class="hairline"></div>
     <div class="flex flex-col gap-2 py-6 text-xs text-ink-500 sm:flex-row sm:items-center sm:justify-between">
-      <p>© {% now "Y" %} Shortlist · Built by Yuvraj Tiwary</p>
+      <p>© {% now "Y" %} Yuvraj Tiwary · Shortlist</p>
       <p>{% if user.is_authenticated %}<span class="hidden sm:inline">Signed in as {{ user.email }} · </span>{% endif %}<a href="{% url 'privacy' %}" class="footer-link text-xs">Privacy</a></p>
     </div>
   </div>

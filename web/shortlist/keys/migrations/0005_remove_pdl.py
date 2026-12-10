@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """People Data Labs is no longer used (delta 2026-12-08): PDL keys saved on Shortlist are
 deleted, like Hunter's in 0002 (run again here, in case one was saved since), and so are
 the PDL credit counts in provider_usage, which nothing else used. The keys still work at

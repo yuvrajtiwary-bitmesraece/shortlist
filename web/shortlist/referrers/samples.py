@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Sample cards for when no people search is available: Shortlist has no Exa key and
 the user hasn't saved one (spec 3.9). Made-up people at a made-up company, always shown
 under a "Sample people" banner, with their buttons turned off."""

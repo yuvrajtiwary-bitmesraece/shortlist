@@ -1,4 +1,4 @@
-{# Polling response: everything is an out-of-band swap; the poller itself swaps nothing. #}
+{# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary · SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 #}{# Polling response: everything is an out-of-band swap; the poller itself swaps nothing. #}
 {% if events %}<ol hx-swap-oob="beforeend:#timeline">{% for event in events %}{% include "runs/_event.html" %}{% endfor %}</ol>{% endif %}
 <div id="question" hx-swap-oob="innerHTML">{% if question %}{% include "runs/_question.html" %}{% endif %}</div>
 {% if polling %}

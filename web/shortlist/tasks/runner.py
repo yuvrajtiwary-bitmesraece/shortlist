@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Running one task row (spec 3.13), for `/internal/tasks/run` and the schedules.
 
 Idempotent: a row that already succeeded isn't run again, and a second delivery of a

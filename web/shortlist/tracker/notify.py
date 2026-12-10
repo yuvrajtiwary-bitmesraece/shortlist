@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Notifications (spec 3.11, 3.14): the in-app list, and EarlyBird's Telegram bot for
 users who linked it (sent after the row commits; a failure there never stops the
 in-app one). Each notification links back into Shortlist."""

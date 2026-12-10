@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The instant test on each key screen (spec 3.12 step 4). Gemini's model list is free;
 Exa has nothing free to ask, so its test is one "lite" search for one result ($0.004 of
 the user's credit)."""

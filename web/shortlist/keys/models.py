@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Users' own API keys and the security log (spec 3.3, 3.12).
 
 A key is stored only encrypted (MultiFernet over FIELD_ENCRYPTION_KEYS), with its last

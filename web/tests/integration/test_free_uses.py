@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Free use outlasts a deleted account (security audit finding 4, delta 2026-12-09):
 "Delete everything" and signing up again doesn't hand out new free runs or a new day of
 free searches."""

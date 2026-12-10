@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests: never reads web/.env, so tests can't touch real resources.
 
 Database tests use TEST_DATABASE_URL (CI: a pgvector Postgres service container).

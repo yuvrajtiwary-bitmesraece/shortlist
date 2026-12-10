@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Who pays for AI calls (spec 3.12): the reset time in both US seasons, metering, the
 choice between the user's key and Shortlist's budget, settling trials, and Google's
 answer to a key it doesn't accept. The database parts run in test_runs_db.py."""

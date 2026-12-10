@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Postgres advisory locks that stop a double click from spending credits twice.
 
 `try_xact_lock()` takes a transaction-level lock, so it must run inside

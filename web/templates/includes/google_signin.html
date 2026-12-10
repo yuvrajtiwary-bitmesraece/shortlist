@@ -1,4 +1,4 @@
-{% load socialaccount %}
+{# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary · SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 #}{% load socialaccount %}
 {# A POST form, not a link: signing in is CSRF-protected (SOCIALACCOUNT_LOGIN_ON_GET = False). #}
 {# provider_login_url carries any ?next= from the current page. `quiet` leaves out the note under it. #}
 <form method="post" action="{% provider_login_url 'google' %}">

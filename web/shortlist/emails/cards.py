@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What the job page's cards show about work emails (spec 3.10, delta 2026-12-08): each
 address with where it came from, its email and "Open in Gmail" link, and the button
 that looks for them.

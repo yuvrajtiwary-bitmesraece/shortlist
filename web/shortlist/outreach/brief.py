@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The default one-line brief (spec Appendix C), from the user's own profile.
 
 For example "Ex-SDE Intern @UKG | Open-source contributor @Apple, @NestJS":

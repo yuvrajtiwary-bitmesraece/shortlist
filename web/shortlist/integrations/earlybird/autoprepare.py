@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Auto-prepare (spec 3.14): strong EarlyBird matches prepared in the background.
 
 Who: linked users with their own working Gemini key who turned it on. When: an alert

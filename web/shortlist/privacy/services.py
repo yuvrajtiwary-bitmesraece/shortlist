@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Export my data, and delete everything (spec 7).
 
 Export: one JSON file with everything Shortlist keeps about the user, in their own

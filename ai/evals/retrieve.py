@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Evidence retrieval for the evals, in memory: the same two lists the database search
 uses (vector top 20 and full-text top 20), fused with the same `rrf()`, top 3 per
 requirement. The evals measure what the model does with its evidence, so they run

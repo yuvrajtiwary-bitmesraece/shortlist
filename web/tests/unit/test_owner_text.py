@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Evidence as its owner reads it: real links back in, grouped by entry (ADR 0004)."""
 
 from types import SimpleNamespace

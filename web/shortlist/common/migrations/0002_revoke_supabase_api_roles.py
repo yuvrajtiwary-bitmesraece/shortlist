@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 from django.db import migrations
 
 from shortlist.common.supabase import REVOKE_API_ROLES_SQL

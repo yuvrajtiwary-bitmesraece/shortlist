@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Read text out of an uploaded resume PDF (spec 3.4: PDF only, ≤ 3 MB, ≤ 5 pages, 15 s).
 
 Nothing here is stored: callers get the text and the link targets, mask the contact

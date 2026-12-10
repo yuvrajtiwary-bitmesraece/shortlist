@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Eval metrics (spec 9) per case, then for the suite, against thresholds.yaml.
 
 - Unsupported claims: every bullet on the final page, every Skills entry and the

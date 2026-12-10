@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Outreach drafts (spec 3.3, 3.8).
 
 The AI service writes a run's connection note, referral request and cold email when

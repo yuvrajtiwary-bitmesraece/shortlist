@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Job parsing (spec 3.5). Called by the web service only (service token).
 
 Returns the parsed job (parsed once, then cached on the job for everyone) and this

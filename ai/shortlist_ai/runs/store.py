@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Runs, run events and fit reports: reads and writes (statements in sql.py).
 
 Trials (spec 3.12): a trial run reserves one when it starts (in the same transaction as

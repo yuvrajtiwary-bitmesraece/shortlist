@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Work emails without a key (spec 3.10, delta 2026-12-08), without a database: finding
 addresses in pages (Cloudflare's hidden ones too) and the name written next to each, what
 each address is for, names and the company's pattern, matching people to addresses, the

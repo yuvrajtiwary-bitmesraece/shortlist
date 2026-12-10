@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Referrer searches and the people they found (spec 3.3, 3.9).
 
 Only what the card shows is stored: name, current title, levels, role, the company

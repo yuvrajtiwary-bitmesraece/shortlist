@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Shortlist's QStash schedules (spec 3.13), created by `manage.py setup_schedules`.
 
 Times are IST through QStash's `CRON_TZ=` prefix. The free plan allows 10 active

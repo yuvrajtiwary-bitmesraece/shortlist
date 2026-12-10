@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Synthetic resume PDFs for tests (fictional people only; never real resumes here).
 
 Core PDF fonts are Latin-1, so these use plain ASCII bullets and dashes.

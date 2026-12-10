@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Live run progress on the job page (spec 3.6, 3.16).
 //
 // The browser gets a 10-minute token from /ai/token, then reads the AI service's

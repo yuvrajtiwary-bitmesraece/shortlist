@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """SSRF-safe URL fetching for job posts (spec 3.5, 7).
 
 A URL typed by a user must never make this server talk to itself, the cloud metadata

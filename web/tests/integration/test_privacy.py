@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Privacy (spec 7): the public privacy page, export my data, and delete everything
 (rows, Storage objects, LangGraph checkpoints, usage counts, then sign-out). Storage
 is mocked with respx. Needs Postgres (CI)."""

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The daily passes hand what's left to a fresh task only through QStash (delta
 2026-12-09): the immediate backend runs an enqueued task inside the one enqueuing it, so
 the hand-on shared one function and could run past Vercel's 300 s."""

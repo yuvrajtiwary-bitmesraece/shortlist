@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Fit check (spec 3.6 node 4): the model marks each requirement proven / partial /
 missing and cites evidence; code checks the citations and computes the score.
 

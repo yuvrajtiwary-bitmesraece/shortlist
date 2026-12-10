@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Local development on the laptop: reads web/.env, debug on, talks to the dev Supabase."""
 
 from pathlib import Path

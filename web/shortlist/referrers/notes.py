@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Each person's connection note, referral request and, once "Find work emails" gave them
 an address, cold email (spec 3.8, 3.9, 3.10).
 

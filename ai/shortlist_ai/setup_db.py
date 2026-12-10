@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """LangGraph checkpoint tables (spec 3.6 Runtime, 10): `python -m shortlist_ai.setup_db`.
 
 Runs from the Vercel build hook (pyproject.toml → [tool.vercel.scripts] build), never on

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tailored resume versions (spec 3.3, 3.6, 3.7).
 
 The AI service writes a `draft` when the review starts and turns it `approved` once

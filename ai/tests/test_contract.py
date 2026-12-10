@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Contract test (spec 9): every SQL statement in the AI service is valid against the
 web service's migrated schema. CI runs `manage.py migrate` into TEST_DATABASE_URL
 first. EXPLAIN plans a statement without running it, so nothing is written."""

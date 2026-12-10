@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Background work on QStash (spec 3.13): Django Tasks enqueued as `task_results` rows
 and published after commit, the signed internal endpoints QStash calls (idempotent,
 with the right reply codes), the daily message count and its warning, and the nightly

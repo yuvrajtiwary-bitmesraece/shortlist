@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What the agent's nodes need, kept free of LangGraph imports so the app can import
 it at start-up without loading LangGraph (spec 3.17: heavy modules load lazily)."""
 

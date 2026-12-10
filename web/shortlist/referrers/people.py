@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """People at a company, read from Exa's people search (delta 2026-12-08).
 
 Someone is kept only if what Exa returned says they work at the company now: a current

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tracker and background work without a database: follow-up dates (spec 9: day
 5/7/14/21), QStash signature checks (test vectors), what may run as a task, the
 schedules, and the stats arithmetic."""

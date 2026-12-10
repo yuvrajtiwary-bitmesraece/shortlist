@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Job pages (spec 3.16): inbox, add a job, the job page and its HTMX partials.
 
 Every lookup goes through the user's own `user_jobs` row, so one user can never open

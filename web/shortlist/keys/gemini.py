@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Checking a user's Gemini key (spec 3.12: "On save: validate with a tiny call").
 
 The check lists one model (`GET /v1beta/models?pageSize=1`): it needs a working key,

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Daily reminders (delta 2026-12-09): when something is waiting on the user (the
 "Waiting on you" list, todo.py), a notification on each browser that turned them on and
 one email, once a day around 11:00 IST, after the follow-up pass has written that day's

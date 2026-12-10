@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The college's PDL name and LinkedIn page, which only People Data Labs filled in
 (delta 2026-12-08: PDL is no longer used)."""
 

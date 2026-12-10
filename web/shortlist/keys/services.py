@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Saving, reading and removing users' API keys.
 
 Only `reveal()` ever decrypts a key, and only to call that provider. Nothing here logs

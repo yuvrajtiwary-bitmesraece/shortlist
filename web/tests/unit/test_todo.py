@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The "Waiting on you" list (tracker/_todo.html): each kind gets its own icon and link, the count
 shows how many there are past the six shown, and "all caught up" only where asked."""
 

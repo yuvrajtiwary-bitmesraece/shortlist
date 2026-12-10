@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The agent past the knockout gate (spec 3.6 nodes 6-13), with an in-memory checkpointer
 and stubbed data access: who may tailor, the draft → verify → critic loop, the review
 interrupt, unproven edits, the PDF upload and a retry after a failed upload, and the

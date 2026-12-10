@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """GitHub import against real responses saved on 2026-12-06 (GraphQL) and 2026-12-09 (REST,
 without a token), in tests/fixtures/github/."""
 

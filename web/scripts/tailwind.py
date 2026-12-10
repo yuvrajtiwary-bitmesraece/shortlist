@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Build the site's CSS with Tailwind's standalone CLI (no Node.js needed).
 
     uv run python scripts/tailwind.py build   # writes static/css/app.css (minified)

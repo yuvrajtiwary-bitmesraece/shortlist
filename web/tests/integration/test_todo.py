@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The "Waiting on you" list (tracker/todo.py): what's waiting on the user, worked out on each
 visit: a resume to review, an approved resume not yet sent, and tracked applications
 whose next step is due. Oldest first, only the user's own, on the home page and the

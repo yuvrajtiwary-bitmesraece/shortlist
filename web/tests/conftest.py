@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import pytest
 
 _DB_FIXTURES = {"db", "transactional_db", "django_db_setup"}

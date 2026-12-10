@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The tracker (spec 3.11, flow 7): "I applied" with the channels already used ticked,
 the day 5/7/14/21 plan walked on a controlled clock, the one-tap check, statuses,
 follow-ups marked sent, notifications, stats, and who can see what. The AI service is

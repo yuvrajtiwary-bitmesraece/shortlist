@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Endpoints only QStash calls (spec 3.13). Each request must carry a valid
 `Upstash-Signature` for this exact URL and body; anything else gets 401.
 

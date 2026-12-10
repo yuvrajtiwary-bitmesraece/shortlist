@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tech terms and numbers in a line of text (spec 3.6 verify_claims).
 
 A tailored bullet may only use numbers and tech terms that its cited evidence also

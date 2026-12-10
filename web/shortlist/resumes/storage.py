@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """PDFs in the private bucket (spec 3.7, 7): short-lived download links, and deleting
 a user's files when they delete everything.
 
