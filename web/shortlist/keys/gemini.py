@@ -91,7 +91,7 @@ def check_key(key: str) -> None:
     """Raise GeminiError unless Google accepts `key`."""
     outside.guard("Gemini")
     try:
-        response = httpx.get(
+        response = outside.client().get(
             f"{BASE_URL}/models",
             params={"pageSize": 1},
             headers={"x-goog-api-key": key},

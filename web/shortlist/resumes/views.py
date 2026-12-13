@@ -114,6 +114,9 @@ def latest_approved(user: User, job_id: UUID) -> ResumeVersion | None:
                 user=user, job_id=job_id, status=ResumeVersion.Status.APPROVED
             )
             .order_by("-approved_at", "-created_at")
+            # The cards need its links and run, never the resume itself or its checks
+            # (tens of KB of JSON, read by every card of the job page).
+            .defer("content", "verification", "critic")
             .first()
         )
 

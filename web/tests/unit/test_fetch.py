@@ -14,6 +14,7 @@ import httpx
 import pytest
 import respx
 
+from shortlist.common import outside
 from shortlist.jobs import fetch
 
 PUBLIC = "93.184.216.34"
@@ -238,3 +239,22 @@ def test_a_size_in_other_digits_is_ignored_not_a_crash(dns: dict[str, list[str]]
         200, content=b"<p>ok</p>", headers={b"content-length": "²".encode()}
     )
     assert fetch.fetch("https://jobs.example.com/x").body == b"<p>ok</p>"
+
+
+@respx.mock
+def test_the_ca_bundle_is_loaded_once_not_for_every_page(
+    dns: dict[str, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built: list[int] = []
+    real = httpx.create_ssl_context
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        built.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "create_ssl_context", counted)
+    outside.ssl_context.cache_clear()
+    for page in ("a", "b", "c"):
+        respx.get(f"https://jobs.example.com/{page}").respond(200, content=b"ok")
+        fetch.fetch(f"https://jobs.example.com/{page}")
+    assert len(built) == 1  # ~15 ms of CPU each

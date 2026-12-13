@@ -13,7 +13,6 @@ The AI service checks issuer, audience, expiry and scope on every request.
 import uuid
 from datetime import UTC, datetime, timedelta
 
-import jwt
 from django.conf import settings
 
 ISSUER = "shortlist-web"
@@ -41,6 +40,8 @@ def _encode(subject: str, scope: str, ttl: timedelta, now: datetime | None) -> s
         "iat": int(issued.timestamp()),
         "exp": int((issued + ttl).timestamp()),
     }
+    import jwt  # here: ~70 ms that a cold start needn't pay for pages that make no token
+
     return jwt.encode(claims, secret, algorithm=ALGORITHM)
 
 

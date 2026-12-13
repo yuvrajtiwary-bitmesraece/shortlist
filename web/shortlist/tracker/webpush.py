@@ -26,7 +26,6 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -135,6 +134,8 @@ def vapid_header(endpoint: str, now: float | None = None) -> str:
         "exp": int((now or time.time()) + 12 * 3600),  # at most 24 h (RFC 8292)
         "sub": settings.WEB_BASE_URL,
     }
+    import jwt  # here: see runs/ai_tokens.py
+
     token = jwt.encode(claims, key, algorithm="ES256")
     return f"vapid t={token}, k={b64encode(_raw_public(key.public_key()))}"
 

@@ -101,7 +101,7 @@ def fetch(username: str, token: str) -> dict[str, Any]:
     if not token:
         raise GitHubError(NOT_CONFIGURED)
     try:
-        response = httpx.post(
+        response = outside.client().post(
             GRAPHQL_URL,
             json={
                 "query": QUERY,
@@ -171,7 +171,7 @@ def _not_found(username: str) -> GitHubError:
 def _get(url: str, params: dict[str, Any], username: str) -> Any:
     """One REST request without a token; GitHubError with a message for the user."""
     try:
-        response = httpx.get(url, params=params, headers=REST_HEADERS, timeout=TIMEOUT_S)
+        response = outside.client().get(url, params=params, headers=REST_HEADERS, timeout=TIMEOUT_S)
     except httpx.HTTPError as exc:
         logger.warning("github public import failed: %s", type(exc).__name__)
         raise GitHubError(UNREACHABLE) from exc
