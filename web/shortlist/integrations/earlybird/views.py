@@ -55,7 +55,11 @@ def link(request: HttpRequest) -> HttpResponse:
         earlybird_user_id = data["earlybirdUserId"]
     except (ValueError, KeyError, TypeError):
         return JsonResponse({"error": "send code and earlybirdUserId"}, status=400)
-    if isinstance(earlybird_user_id, str) and earlybird_user_id.isdigit():
+    if (
+        isinstance(earlybird_user_id, str)
+        and earlybird_user_id.isascii()
+        and earlybird_user_id.isdigit()
+    ):
         earlybird_user_id = int(earlybird_user_id)
     valid = (
         isinstance(code, str)
@@ -142,13 +146,13 @@ def card(request: HttpRequest) -> HttpResponse:
             error = _save_auto_prepare(user, request.POST)
         else:
             return HttpResponse(status=400)
-    status = 400 if error else 200
+    status = 422 if error else 200  # 422: base.html has HTMX draw it, so the card shows why
     return render(request, "earlybird/_card.html", card_context(user, error), status=status)
 
 
 def _save_auto_prepare(user: User, data: Any) -> str:
     raw = str(data.get("min_score", "")).strip()
-    if not raw.isdigit() or not 0 <= int(raw) <= 100:
+    if not (raw.isascii() and raw.isdigit()) or not 0 <= int(raw) <= 100:
         return BAD_SCORE
     profile = get_profile(user)
     profile.auto_prepare = data.get("auto_prepare") == "on"

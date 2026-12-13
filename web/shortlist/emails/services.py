@@ -604,6 +604,10 @@ def find(user: User, job: Job, now: datetime | None = None) -> Result:
         if cost:
             domain, counts = (mail.domain, mail.counts) if mail else ("", {})
             _record(user, job, domain, cost, counts, paid=paid)
+        else:
+            # Exa wasn't asked (the domain and its addresses were known from the last 7
+            # days, or there was no budget) or it failed: not one of today's free searches.
+            own.give_back(user, ratelimit.EMAIL_SEARCHES, paid, when)
         if mail is None:
             return Result(error=trouble or NO_DOMAIN.format(company=company))
         given = _give(user, job, mail)

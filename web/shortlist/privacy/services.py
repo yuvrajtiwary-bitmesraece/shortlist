@@ -42,7 +42,7 @@ from shortlist.integrations.earlybird.models import EarlyBirdLink
 from shortlist.jobs.models import UserJob
 from shortlist.keys.models import ApiCredential, SecurityEvent
 from shortlist.outreach.models import OutreachDraft
-from shortlist.profiles.models import EvidenceItem, Profile, ProfileEntry
+from shortlist.profiles.models import EvidenceItem, Profile, ProfileEntry, ResumeUpload
 from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 from shortlist.resumes import storage
 from shortlist.resumes.models import ResumeVersion
@@ -122,6 +122,10 @@ def export_data(user: User, now: datetime) -> dict[str, Any]:
             EvidenceItem.objects.filter(user=user).order_by("created_at"),
             exclude=("embedding",),
         ),
+        # Each resume's reading by the AI (masked) and the links found in it.
+        "resume_uploads": _rows(
+            ResumeUpload.objects.filter(user=user).order_by("created_at"), exclude=("user",)
+        ),
         "jobs": [
             {
                 **_fields(item, exclude=("user",)),
@@ -145,6 +149,9 @@ def export_data(user: User, now: datetime) -> dict[str, Any]:
         ),
         "referrers": _rows(
             ReferrerCandidate.objects.filter(user=user).order_by("created_at"), exclude=("user",)
+        ),
+        "searches": _rows(
+            ReferrerSearch.objects.filter(user=user).order_by("created_at"), exclude=("user",)
         ),
         "email_contacts": _rows(
             EmailContact.objects.filter(user=user).order_by("created_at"), exclude=("user",)
@@ -233,6 +240,9 @@ def delete_everything(user: User, now: datetime | None = None) -> None:
         free_uses.remember(user, now or timezone.now())
         _delete_checkpoints(run_ids)
         LlmUsageDaily.objects.filter(key_owner=str(user_id)).delete()
+        # The Exa ledger outlives the account (referrers.models.ReferrerSearch.user), with
+        # nothing but the domain, cost and time.
+        ReferrerSearch.objects.filter(user=user).update(job=None, steps={})
         user.delete()
     logger.info("deleted everything user_id=%s", user_id)
 
@@ -262,13 +272,13 @@ def delete_job(user: User, user_job: UserJob, now: datetime) -> None:
         # report is what it pays for (security audit, 2026-12-09).
         held = runs.filter(trial_reserved=True, fit_report__isnull=True).count()
         applications = Application.objects.filter(user=user, job=job).values_list("id", flat=True)
-        page = f"/jobs/{job.id}"
-        Notification.objects.filter(user=user).filter(
-            Q(url=page)
-            | Q(url__startswith=f"{page}/")
-            | Q(url__startswith=f"{page}#")
-            | Q(url__in=[f"/applications/{a}" for a in applications])
-        ).delete()
+        # Every notification that opens this job or its application: the page itself,
+        # its parts (/check, #followups) included, or it would open a 404 afterwards.
+        pages = [f"/jobs/{job.id}", *(f"/applications/{a}" for a in applications)]
+        about = Q()
+        for page in pages:
+            about |= Q(url=page) | Q(url__startswith=f"{page}/") | Q(url__startswith=f"{page}#")
+        Notification.objects.filter(user=user).filter(about).delete()
         _delete_checkpoints(run_ids)
         # The month's Exa ledger: kept, without the job.
         ReferrerSearch.objects.filter(user=user, job=job).update(job=None)

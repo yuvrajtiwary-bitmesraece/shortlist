@@ -22,8 +22,16 @@ class ReferrerSearch(models.Model):
         FIND = "find"  # the first search, or "Find more people"
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    # Kept, without its user, when the user deletes everything: like `job` below, the row
+    # is the ledger of what Shortlist's Exa key spent, and an account deleted and made
+    # again mustn't take its spend off this month's budget. Delete everything leaves only
+    # the domain, cost and time; maintenance removes such rows after two months.
     user = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="referrer_searches"
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="referrer_searches",
     )
     # Kept when the user deletes the job (delta 2026-12-09): the row is also the ledger of
     # what Shortlist's Exa key spent this month (services.exa_spent_micros), so deleting a

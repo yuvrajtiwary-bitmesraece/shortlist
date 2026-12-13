@@ -38,7 +38,9 @@ def verify(header: str, body: bytes, secret: str, now: int) -> bool:
         if sep and key not in fields:
             fields[key] = value.strip()
     timestamp, given = fields.get("t", ""), fields.get("v1", "")
-    if not (timestamp.isdigit() and len(timestamp) <= MAX_TIMESTAMP_DIGITS and given):
+    if not (timestamp.isascii() and timestamp.isdigit()) or len(timestamp) > MAX_TIMESTAMP_DIGITS:
+        return False
+    if not given:
         return False
     if abs(now - int(timestamp)) > TOLERANCE_S:
         return False

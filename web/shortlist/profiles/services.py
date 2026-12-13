@@ -115,10 +115,26 @@ def _save_contact(profile: Profile, found: ContactDetails, github_username: str)
         if value := getattr(found, key):
             links[key] = value[:500]
     profile.links = links
-    username = github_username or found.github_username
+    # A link in the resume can be any github.com path ("github.com/asha-verma-portfolio
+    # -2024" is a 46-character "username"): only a valid username is kept.
+    username = github_username or github.clean_username(found.github_username)
     if username:
         profile.github_username = username
         links["github"] = f"https://github.com/{username}"
+
+
+# What reading a resume changes on the profile. The upload takes up to a minute (the AI
+# reads it), and a full save would write back what the profile held when it began: a
+# free run used in another tab meanwhile, or settings saved meanwhile, would be undone.
+_CONTACT_FIELDS = [
+    "full_name",
+    "contact_email",
+    "phone_enc",
+    "links",
+    "github_username",
+    "onboarding_state",
+    "updated_at",
+]
 
 
 def process_upload(user: User, data: bytes, github_username: str = "") -> UploadResult:
@@ -142,24 +158,32 @@ def process_upload(user: User, data: bytes, github_username: str = "") -> Upload
         # another resume may have replaced them since, and the confirm screen shows them.
         _save_contact(profile, masked.contact, github_username)
         profile.onboarding_state = Profile.Onboarding.CONFIRM
-        profile.save()
+        profile.save(update_fields=_CONTACT_FIELDS)
+        # The newest reading is the one setup goes back to (profiles.views.onboarding).
+        ResumeUpload.objects.filter(pk=existing.pk).update(extracted_at=timezone.now())
         return UploadResult(existing, reused=True)
 
     if len(masked.text) > MAX_MASKED_CHARS:
         raise pdf.ResumeFileError(TOO_LONG)
     # The user's own Gemini key reads it with no daily cap (delta 2026-12-08).
     mine = own.has_own(user, ApiCredential.Provider.GEMINI)
-    if not mine and not ratelimit.hit(user, ratelimit.RESUME_UPLOADS):
+    now = timezone.now()
+    if not mine and not ratelimit.hit(user, ratelimit.RESUME_UPLOADS, now):
         raise UploadLimitReached()
 
     # Only the masked text leaves this service. The PDF and raw text are dropped here.
-    reading = ai_client.extract_profile(masked.text, user.pk)
+    try:
+        reading = ai_client.extract_profile(masked.text, user.pk)
+    except ai_client.AIServiceError:
+        if not mine:  # nothing was read: Google overloaded or a timeout isn't a try
+            ratelimit.refund(user, ratelimit.RESUME_UPLOADS, now)
+        raise
     extraction = {**reading, "reader": READER_VERSION}
 
     with transaction.atomic():
         _save_contact(profile, masked.contact, github_username)
         profile.onboarding_state = Profile.Onboarding.CONFIRM
-        profile.save()
+        profile.save(update_fields=_CONTACT_FIELDS)
         upload, _ = ResumeUpload.objects.update_or_create(
             user=user,
             sha256=sha256,

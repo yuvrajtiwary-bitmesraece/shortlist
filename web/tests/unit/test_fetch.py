@@ -222,3 +222,19 @@ def test_dns_rebinding_is_caught_at_connect_time(monkeypatch: pytest.MonkeyPatch
     with pytest.raises(fetch.FetchError) as caught:
         fetch.fetch("https://jobs.example.com/")
     assert caught.value.message == fetch.BLOCKED
+
+
+@respx.mock
+def test_a_host_httpx_refuses_is_a_failed_fetch(dns: dict[str, list[str]]) -> None:
+    dns["☃.example"] = [PUBLIC]  # resolves, but isn't a valid IDNA name
+    with pytest.raises(fetch.FetchError) as caught:
+        fetch.fetch("https://☃.example/jobs/1")
+    assert caught.value.message == fetch.FAILED
+
+
+@respx.mock
+def test_a_size_in_other_digits_is_ignored_not_a_crash(dns: dict[str, list[str]]) -> None:
+    respx.get("https://jobs.example.com/x").respond(
+        200, content=b"<p>ok</p>", headers={b"content-length": "²".encode()}
+    )
+    assert fetch.fetch("https://jobs.example.com/x").body == b"<p>ok</p>"

@@ -15,6 +15,7 @@ import respx
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import CommandError, call_command
 from django.db import connection
+from django.db.models import F
 from django.test import Client
 from django.utils import timezone
 
@@ -303,6 +304,29 @@ def test_ai_busy_is_a_plain_message_and_saves_nothing(signed_in: Client, ai: Any
     assert response.status_code == 200
     assert ai_client.BUSY.replace("'", "&#x27;") in response.content.decode()
     assert not ResumeUpload.objects.exists()
+
+
+def test_a_reading_that_failed_isnt_counted(signed_in: Client, user: User, ai: Any) -> None:
+    ai["extract"].respond(status_code=429, json={})
+    upload(signed_in)
+    counted = RateCounter.objects.filter(user=user, bucket=ratelimit.RESUME_UPLOADS.bucket)
+    assert not counted.filter(count__gt=0).exists()  # the 10 a day are for real readings
+
+
+def test_a_free_run_used_while_the_resume_is_read_stays_used(
+    signed_in: Client, user: User, ai: Any
+) -> None:
+    before = Profile.objects.get_or_create(user=user)[0].trial_runs_left
+
+    def another_tab_starts_a_run(request: httpx.Request) -> httpx.Response:
+        Profile.objects.filter(user=user).update(trial_runs_left=F("trial_runs_left") - 1)
+        return httpx.Response(200, json=EXTRACTION)
+
+    ai["extract"].mock(side_effect=another_tab_starts_a_run)
+    assert upload(signed_in).status_code == 302
+    profile = Profile.objects.get(user=user)
+    assert profile.trial_runs_left == before - 1  # saving the contact details kept it
+    assert profile.onboarding_state == Profile.Onboarding.CONFIRM
 
 
 # --- Confirm ---

@@ -221,6 +221,12 @@ def _candidates() -> Any:
     )
 
 
+def _claim(state: Reminders, previous: datetime | None, now: datetime) -> bool:
+    """Take this person's reminder for this pass: only if nobody sent one since we read."""
+    taken = Reminders.objects.filter(pk=state.pk, last_sent_at=previous).update(last_sent_at=now)
+    return taken == 1
+
+
 def _hang_up(mail: BaseEmailBackend) -> None:
     try:
         mail.close()
@@ -251,6 +257,11 @@ def run_daily(now: datetime, deadline: float) -> Pass:
                 items = todo.waiting(user, now)
                 if not should_send(items, state.last_keys, state.last_sent_at, now):
                     continue
+                # A second pass running alongside this one (a cron delivered twice, a
+                # re-run) finds the row already taken and moves on: one reminder each.
+                previous = state.last_sent_at
+                if not _claim(state, previous, now):
+                    continue
                 reached = 0
                 if by_push:
                     count = push_to(user, push_message(items), client, now)
@@ -276,6 +287,10 @@ def run_daily(now: datetime, deadline: float) -> Pass:
                     state.last_sent_at = now
                     state.last_keys = [t.key for t in items]
                     state.save(update_fields=["last_sent_at", "last_keys", "updated_at"])
+                else:  # nothing went out: the next pass may try again
+                    Reminders.objects.filter(pk=state.pk, last_sent_at=now).update(
+                        last_sent_at=previous
+                    )
     finally:
         if mail is not None:
             _hang_up(mail)

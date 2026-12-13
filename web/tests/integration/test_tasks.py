@@ -26,7 +26,7 @@ from shortlist.emails.models import CompanyMail, EmailContact, MailForm
 from shortlist.outreach.models import OutreachDraft
 from shortlist.profiles.models import EvidenceItem
 from shortlist.profiles.services import get_profile
-from shortlist.referrers.models import ReferrerCandidate
+from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 from shortlist.runs.models import FitReport, LlmUsageDaily, Run, RunEvent
 from shortlist.tasks import qstash
 from shortlist.tasks.maintenance import maintenance
@@ -371,6 +371,24 @@ def test_the_nightly_clean_up(user: User) -> None:
     assert fresh.pk and asked.pk
     # Safe to run twice.
     assert maintenance.call()["referrer_candidates"] == 0
+
+
+def test_searches_left_by_deleted_accounts_go_after_two_months(user: User) -> None:
+    for domain, owner, age in [
+        ("old.example", None, 63),  # a deleted account's, past this month's budget
+        ("new.example", None, 30),  # still counts this month
+        ("mine.example", user, 63),  # a live account's: kept like its other searches
+    ]:
+        search = ReferrerSearch.objects.create(
+            user=owner, company_domain=domain, cost_usd_micros=35_000
+        )
+        _age(ReferrerSearch, search.pk, age)
+
+    assert maintenance.call()["deleted_users_searches"] == 1
+    assert set(ReferrerSearch.objects.values_list("company_domain", flat=True)) == {
+        "new.example",
+        "mine.example",
+    }
 
 
 def test_the_nightly_clean_up_closes_runs_nobody_will_finish(user: User) -> None:

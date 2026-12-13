@@ -47,7 +47,7 @@ from shortlist.jobs.models import Job, UserJob
 from shortlist.ops.models import ProviderErrorDay
 from shortlist.outreach.models import OutreachDraft
 from shortlist.profiles.models import EvidenceItem
-from shortlist.referrers.models import ReferrerCandidate
+from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 from shortlist.runs import stale
 from shortlist.runs.models import LlmUsageDaily, RunEvent
 from shortlist.tracker.models import Application, Notification
@@ -152,6 +152,10 @@ def maintenance() -> dict[str, int]:
         "referrer_candidates": _people(now - 30 * days),
         "email_contacts": _emails(now - 30 * days),
         "company_mail": CompanyMail.objects.filter(checked_at__lt=now - 30 * days).delete()[0],
+        # Exa spend of deleted accounts: only this month's counts against the budget.
+        "deleted_users_searches": ReferrerSearch.objects.filter(
+            user__isnull=True, created_at__lt=now - 62 * days
+        ).delete()[0],
         "mail_forms": MailForm.objects.filter(updated_at__lt=now - 365 * days).delete()[0],
         "notifications": Notification.objects.filter(read_at__lt=now - 60 * days).delete()[0],
         "archived_embeddings": EvidenceItem.objects.filter(

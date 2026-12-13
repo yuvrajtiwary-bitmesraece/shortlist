@@ -142,7 +142,7 @@ def _costs(user: User, source: str, company: str) -> dict[str, Any]:
 def page_of(request: HttpRequest) -> int:
     """The page of people the card is on (sent back by every button on it)."""
     raw = request.POST.get("page") or request.GET.get("page") or "1"
-    return int(raw) if raw.isdigit() and 0 < int(raw) < 100 else 1
+    return int(raw) if raw.isascii() and raw.isdigit() and 0 < int(raw) < 100 else 1
 
 
 def card_context(
