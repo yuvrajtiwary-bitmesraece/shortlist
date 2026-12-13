@@ -38,6 +38,7 @@ import contextvars
 import html
 import logging
 import re
+import time
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
@@ -520,6 +521,11 @@ SITE_MAX_PAGES = 30  # pages read on the company's site, besides robots.txt and 
 SITE_MAX_BYTES = 1_000_000
 SITEMAP_MAX_BYTES = 5_000_000
 SITEMAPS_AT_ONCE = 3  # sitemaps read from an index, or that robots.txt lists, per round
+# The whole crawl, all three rounds (robots.txt and the home page, sitemaps, pages): each
+# fetch gets what's left of it, and none starts with less than MIN_FETCH_S. Without it a
+# slow site took up to ~40 s (8 s a fetch, a round after another).
+SITE_BUDGET_S = 15.0
+MIN_FETCH_S = 1.0
 SITE_THREADS = 16
 AGENT = "Shortlist"  # our name in robots.txt rules (fetch.USER_AGENT has it)
 _XML = "application/xml,text/xml,text/plain"
@@ -535,6 +541,10 @@ _PEOPLE_WORDS = {
     "author": 6, "authors": 6, "media": 5, "jobs": 5, "news": 4, "speakers": 4,
     "legal": 3, "investors": 3, "blog": 2,
 }  # fmt: skip
+# A quick first look at each link: one that doesn't contain any of the words above as
+# text can't score, so it's dropped before the slower scoring. A shop's sitemaps list tens
+# of thousands of pages, and scoring 50,000 took 2 s of CPU (measured 2026-12-13).
+_MAYBE_PEOPLE = re.compile("|".join(sorted(map(re.escape, _PEOPLE_WORDS), key=len, reverse=True)))
 SHORT_PART = 2  # words in a path part whose single words count ("our-people")
 LEVEL_COST = 3
 _ENGLISH = frozenset({"en", "en-us", "en-gb", "en-in", "us", "in", "uk"})
@@ -555,11 +565,21 @@ def _in_threads(jobs: Sequence[Callable[[], Any]], workers: int) -> list[Any]:
 
 
 def _page(
-    url: str, *, accept: str = "text/html,text/plain", max_bytes: int = SITE_MAX_BYTES
+    url: str,
+    *,
+    accept: str = "text/html,text/plain",
+    max_bytes: int = SITE_MAX_BYTES,
+    deadline: float | None = None,
 ) -> tuple[str, str]:
-    """(where it ended up, its text), or (url, "") if it couldn't be read."""
+    """(where it ended up, its text), or (url, "") if it couldn't be read, or the crawl's
+    time (`deadline`, time.monotonic()) is nearly up."""
+    timeout = fetch.TIMEOUT_S
+    if deadline is not None:
+        timeout = min(timeout, deadline - time.monotonic())
+        if timeout < MIN_FETCH_S:
+            return url, ""
     try:
-        got = fetch.fetch(url, max_bytes=max_bytes, accept=accept)
+        got = fetch.fetch(url, max_bytes=max_bytes, accept=accept, timeout=timeout)
     except fetch.FetchError:
         return url, ""
     return got.url, got.body.decode(got.encoding or "utf-8", "ignore")
@@ -603,6 +623,8 @@ def pick(urls: Iterable[str], domain: str, skip: Iterable[str], limit: int) -> l
     done = set(skip)
     best: dict[str, tuple[int, str]] = {}
     for url in urls:
+        if not _MAYBE_PEOPLE.search(url.lower()):
+            continue
         key = _key(url)
         if key in done or key in best:
             continue
@@ -621,6 +643,12 @@ def _locs(xml: str) -> list[str]:
     return [html.unescape(u) for u in _LOC.findall(xml)][:50_000]
 
 
+def _people_locs(xml: str) -> list[str]:
+    """The pages a sitemap lists that might name people: all of them are looked at, not
+    only the first 50,000 (a team page listed after a shop's products was never read)."""
+    return [html.unescape(u) for u in _LOC.findall(xml) if _MAYBE_PEOPLE.search(u.lower())]
+
+
 def _rules(robots_txt: str) -> RobotFileParser | None:
     if not robots_txt.strip() or "<html" in robots_txt[:500].lower():
         return None
@@ -633,7 +661,9 @@ def _allowed(rules: RobotFileParser | None, url: str) -> bool:
     return rules is None or rules.can_fetch(AGENT, url)
 
 
-def _sitemap_pages(first: str, listed: Sequence[str], domain: str) -> list[str]:
+def _sitemap_pages(
+    first: str, listed: Sequence[str], domain: str, deadline: float | None = None
+) -> list[str]:
     """Page addresses from the site's sitemaps: /sitemap.xml (already read), those its
     robots.txt lists, and a few an index points to (pages and team ones first), two
     levels deep at most."""
@@ -645,13 +675,16 @@ def _sitemap_pages(first: str, listed: Sequence[str], domain: str) -> list[str]:
                 maps = _locs(doc)
                 queue += sorted(maps, key=lambda u: not any(w in u.lower() for w in _GOOD_MAPS))
             else:
-                pages += _locs(doc)
+                pages += _people_locs(doc)
         queue = [u for u in dict.fromkeys(queue) if u not in read and _on_site(u, domain)]
         queue = queue[:SITEMAPS_AT_ONCE]
         if not queue or depth == 2:
             break
         read.update(queue)
-        jobs = [partial(_page, u, accept=_XML, max_bytes=SITEMAP_MAX_BYTES) for u in queue]
+        jobs = [
+            partial(_page, u, accept=_XML, max_bytes=SITEMAP_MAX_BYTES, deadline=deadline)
+            for u in queue
+        ]
         docs = [text for _, text in _in_threads(jobs, len(jobs))]
         queue = []
     return pages
@@ -661,23 +694,31 @@ def site(domain: str) -> list[Seen]:
     """Addresses on the company's own pages: the usual ones, and the ones its home page
     and sitemap link to that are likely to name people, as robots.txt allows."""
     home = f"https://{domain}/"
+    deadline = time.monotonic() + SITE_BUDGET_S
     first = [
-        partial(_page, f"https://{domain}/robots.txt", accept="text/plain"),
-        partial(_page, f"https://{domain}/sitemap.xml", accept=_XML, max_bytes=SITEMAP_MAX_BYTES),
-        partial(_page, home),
+        partial(_page, f"https://{domain}/robots.txt", accept="text/plain", deadline=deadline),
+        partial(
+            _page,
+            f"https://{domain}/sitemap.xml",
+            accept=_XML,
+            max_bytes=SITEMAP_MAX_BYTES,
+            deadline=deadline,
+        ),
+        partial(_page, home, deadline=deadline),
     ]
     (_, robots_txt), (_, sitemap), (home_url, home_page) = _in_threads(first, 3)
     rules = _rules(robots_txt)
     if not _allowed(rules, home):
         return []  # the site asks not to be read
     listed = [u for u in (rules.site_maps() or []) if _on_site(u, domain)] if rules else []
-    mapped = _sitemap_pages(sitemap, listed, domain)
+    mapped = _sitemap_pages(sitemap, listed, domain, deadline)
     usual = [f"https://{domain}/{path}" for path in SITE_PAGES if path]
     skip = {_key(home), _key(home_url), *(_key(u) for u in usual)}
     room = SITE_MAX_PAGES - len(usual)
     linked = pick([*_links(home_page, home_url), *mapped], domain, skip, room)
     urls = [u for u in [*usual, *linked] if _allowed(rules, u)]
-    pages = [(home_url, home_page), *_in_threads([partial(_page, u) for u in urls], SITE_THREADS)]
+    reads = [partial(_page, u, deadline=deadline) for u in urls]
+    pages = [(home_url, home_page), *_in_threads(reads, SITE_THREADS)]
     logger.info(
         "email site pages=%d read=%d linked=%d sitemap=%d robots=%s",
         len(urls) + 1, sum(1 for _, text in pages if text), len(linked), len(mapped),

@@ -8,6 +8,7 @@ robots.txt and sitemap, DNS and Exa mocked with respx; never GitHub or LinkedIn)
 search for one person, and the Gmail links and which messages need writing."""
 
 import json
+import time
 import uuid
 from collections import Counter
 from typing import Any
@@ -499,6 +500,26 @@ def test_the_site_its_sitemap_and_home_page_lead_to_as_robots_txt_allows() -> No
         ("meera.iyer@northwind.example", "Meera Iyer", f"https://{DOMAIN}/leadership"),
         ("arjun.rao@northwind.example", "Arjun Rao", f"https://{DOMAIN}/press"),
     }
+
+
+def test_a_team_page_listed_after_a_shops_products_is_found() -> None:
+    """Only the first 50,000 of a sitemap's pages were looked at, all of them scored (2 s
+    of CPU): a team page listed after them was never read."""
+    products = "".join(
+        f"<url><loc>https://{DOMAIN}/products/item-{n}-blue-widget</loc></url>"
+        for n in range(60_000)
+    )
+    team = f"<url><loc>https://{DOMAIN}/about/our-team</loc></url>"
+    pages = finder._sitemap_pages(f"<urlset>{products}{team}</urlset>", [], DOMAIN)
+    assert pages == [f"https://{DOMAIN}/about/our-team"]  # the products never reach scoring
+
+
+def test_no_page_is_fetched_once_the_crawls_time_is_up() -> None:
+    with respx.mock(assert_all_called=False) as mock:
+        route = mock.get(host=DOMAIN).respond(200, html=f"<p>asha@{DOMAIN}</p>")
+        url = f"https://{DOMAIN}/team"
+        assert finder._page(url, deadline=time.monotonic() + finder.MIN_FETCH_S / 2) == (url, "")
+    assert not route.called
 
 
 @pytest.mark.usefixtures("public_ip")

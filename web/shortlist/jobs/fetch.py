@@ -135,9 +135,16 @@ def client() -> httpx.Client:
     return httpx.Client(transport=transport, follow_redirects=False, trust_env=False)
 
 
-def fetch(url: str, *, max_bytes: int = MAX_HTML_BYTES, accept: str = "text/html") -> Fetched:
+def fetch(
+    url: str,
+    *,
+    max_bytes: int = MAX_HTML_BYTES,
+    accept: str = "text/html",
+    timeout: float = TIMEOUT_S,
+) -> Fetched:
+    """`timeout` (at most TIMEOUT_S) covers the whole fetch, redirects included."""
     outside.guard("a job link")
-    deadline = time.monotonic() + TIMEOUT_S
+    deadline = time.monotonic() + min(TIMEOUT_S, timeout)
     current = url
     headers = {"User-Agent": USER_AGENT, "Accept": accept}
     with client() as http:
