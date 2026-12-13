@@ -17,9 +17,8 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
 from django.conf import settings
 from django.core import signing
 from django.core.mail import EmailMultiAlternatives, get_connection
@@ -35,6 +34,9 @@ from shortlist.profiles.models import Profile
 from . import todo, webpush
 from .models import PushSubscription, Reminders
 from .todo import Todo
+
+if TYPE_CHECKING:
+    import httpx
 
 logger = logging.getLogger(__name__)
 
@@ -168,7 +170,7 @@ def connection() -> BaseEmailBackend:
 # --- Sending ---
 
 
-def push_to(user: Any, message: webpush.Message, client: httpx.Client, now: datetime) -> int:
+def push_to(user: Any, message: webpush.Message, client: "httpx.Client", now: datetime) -> int:
     """Send to each of the user's browsers; drop the ones that are gone."""
     sent = 0
     for sub in PushSubscription.objects.filter(user=user):
@@ -184,6 +186,8 @@ def push_to(user: Any, message: webpush.Message, client: httpx.Client, now: date
 
 
 def send_test_push(user: Any) -> int:
+    import httpx
+
     message = webpush.Message(
         "Shortlist: notifications are on",
         "This is how a reminder looks. You'll get one when something new is waiting on you.",
@@ -238,6 +242,8 @@ def run_daily(now: datetime, deadline: float) -> Pass:
     """One pass over everyone with a job (delta 2026-12-09): one sign-in to Gmail for
     the whole pass, not one per email (a dropped connection is opened again for the
     next one), and nothing is worked out for someone with nowhere to send it."""
+    import httpx
+
     reminded = pushed = emailed = failed = 0
     can_push, can_email = webpush.available(), email_available()
     email_cap = int(settings.REMINDER_EMAILS_PER_DAY)

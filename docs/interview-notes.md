@@ -624,7 +624,7 @@ One entry per build block: what was built, why, the alternatives, what breaks fi
 - **Thresholds** in a YAML file: zero unsupported claims, zero injected skills, every citation real, at least 90% of proven must-haves covered, one-page PDFs, deal-breakers found correctly, messages within limits. `evals.yml` runs the quick suite (every trap) on PRs touching `ai/` and the full suite weekly; the table lands in the job summary.
 - **Langfuse:** one trace per run (trace id = the run's UUID as 32 hex characters), a span per segment, and LangChain's callback handler under it for node spans and generations with tokens. The SDK's own `mask` hook rewrites every input and output before export.
 - **Sentry** in both services, with sentry-sdk 3's new `data_collection` turned all the way down and a `before_send` scrubber. ERROR log lines become events (so a poison Kafka message alerts), and nothing goes to Sentry's Logs product.
-- **JSON logs** through structlog's formatter on the standard library's logging, with Vercel's request id bound per request and echoed in `X-Request-Id`.
+- **JSON logs** on the standard library's logging (web: its own small JSON formatter, since structlog cost 20 to 40 ms of each cold start; AI: structlog's formatter), with Vercel's request id bound per request and echoed in `X-Request-Id`.
 - **`/status`** for staff: today's budgets as meters, EarlyBird's consumer (last poll, the lag it now measures, failures, pending alerts, dead letters), the run failure rate and p50/p95 wait to the first stop, failed and stuck tasks, and PDL/Hunter errors by kind (a new counts-only table).
 
 ### Alternatives considered

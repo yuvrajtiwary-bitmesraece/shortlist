@@ -6,15 +6,18 @@ Every call carries a fresh 2-minute service token. Errors become AIServiceError 
 message that's safe to show; the details go to the log, never to the user.
 """
 
+import functools
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
 from django.conf import settings
 
 from shortlist.common import outside
 
 from .ai_tokens import issue_service_token
+
+if TYPE_CHECKING:
+    import httpx
 
 logger = logging.getLogger(__name__)
 
@@ -27,10 +30,17 @@ OVERLOADED = (
 )
 # Longer than the AI service's retry budget (45 s), so web hears its answer.
 TIMEOUT_S = 55
+
+
 # One client per instance: a warm function reuses its connection to the AI service
 # instead of a new TLS handshake for every call. A connection idle for 20 s is dropped,
-# so one that sat in a frozen instance is never tried again.
-_client = httpx.Client(limits=httpx.Limits(keepalive_expiry=20))
+# so one that sat in a frozen instance is never tried again. Made on the first call, so
+# a page that doesn't call the AI service doesn't load httpx.
+@functools.cache
+def _client() -> "httpx.Client":
+    import httpx
+
+    return httpx.Client(limits=httpx.Limits(keepalive_expiry=20))
 
 
 class AIServiceError(Exception):
@@ -41,11 +51,13 @@ class AIServiceError(Exception):
 
 
 def _post(path: str, payload: dict[str, Any], timeout_s: float) -> dict[str, Any]:
+    import httpx
+
     outside.guard("the AI service")
     url = f"{settings.AI_BASE_URL}{path}"
     headers = {"Authorization": f"Bearer {issue_service_token()}"}
     try:
-        response = _client.post(url, json=payload, headers=headers, timeout=timeout_s)
+        response = _client().post(url, json=payload, headers=headers, timeout=timeout_s)
     except httpx.HTTPError as exc:
         logger.warning("ai call failed path=%s error=%s", path, type(exc).__name__)
         raise AIServiceError() from exc

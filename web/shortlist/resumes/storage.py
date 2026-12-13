@@ -21,7 +21,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import quote, urlsplit
 
-import httpx
 from django.conf import settings
 
 from shortlist.common import outside
@@ -183,6 +182,8 @@ def sign_headers(
 def delete_objects(keys: list[str], now: datetime | None = None) -> None:
     """Delete each object in the PDF bucket. One that's already gone is fine. Raises
     StorageError on the first one Storage won't delete (the rest can be retried)."""
+    import httpx
+
     outside.guard("Storage")
     if not keys:
         return

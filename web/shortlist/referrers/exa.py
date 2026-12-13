@@ -26,17 +26,19 @@ import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-import httpx
-
 from shortlist.common import outside
+
+if TYPE_CHECKING:
+    import httpx
 
 logger = logging.getLogger(__name__)
 
 URL = "https://api.exa.ai/search"
-TIMEOUT = httpx.Timeout(15.0, connect=4.0)
+TIMEOUT_S = 15.0
+CONNECT_TIMEOUT_S = 4.0
 MAX_RESULTS = 25
 
 INVALID = "invalid"
@@ -83,6 +85,8 @@ def search(
     also return up to this much of each page's text. `search_type`: "auto", or "lite"
     ($0.004, for the email searches). `exclude_domains`: sites to leave out (not with
     people search, which refuses it). Raises ExaError."""
+    import httpx
+
     if not 1 <= num_results <= MAX_RESULTS:
         raise ValueError(f"num_results must be from 1 to {MAX_RESULTS}")
     outside.guard("Exa")
@@ -103,7 +107,7 @@ def search(
             URL,
             json=body,
             headers={"x-api-key": key, "Accept": "application/json"},
-            timeout=TIMEOUT,
+            timeout=httpx.Timeout(TIMEOUT_S, connect=CONNECT_TIMEOUT_S),
         )
     except httpx.HTTPError as exc:
         logger.warning("exa search failed error=%s", type(exc).__name__)
@@ -137,7 +141,7 @@ def search(
     return SearchResult(results=results, cost_usd=spent)
 
 
-def _reason(response: httpx.Response) -> str:
+def _reason(response: "httpx.Response") -> str:
     """Exa's error text, short and with anything key-like blanked out."""
     try:
         body = response.json()

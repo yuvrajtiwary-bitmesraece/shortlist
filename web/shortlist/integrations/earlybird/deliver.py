@@ -16,7 +16,6 @@ import logging
 import time
 from collections.abc import Callable
 
-import httpx
 from django.conf import settings
 
 from shortlist.common import outside
@@ -64,6 +63,8 @@ def deliver(
 ) -> str:
     """Send one notification through the bot if the user linked EarlyBird. Returns what
     happened: off, not_linked, paused, sent, unlinked, refused or failed."""
+    import httpx
+
     outside.guard("EarlyBird")
     global _paused_until
     if not configured():

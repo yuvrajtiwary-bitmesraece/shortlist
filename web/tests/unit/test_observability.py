@@ -6,7 +6,6 @@ import json
 import logging
 from typing import Any
 
-import structlog
 from django.http import HttpRequest, HttpResponse
 from django.test import RequestFactory
 
@@ -17,14 +16,14 @@ def test_requests_get_an_id_in_the_header_and_the_logs(rf: RequestFactory) -> No
     seen: dict[str, Any] = {}
 
     def view(request: HttpRequest) -> HttpResponse:
-        seen.update(structlog.contextvars.get_contextvars())
+        seen.update(observability.bound())
         return HttpResponse("ok")
 
     middleware = observability.RequestIdMiddleware(view)
     response = middleware(rf.get("/", HTTP_X_VERCEL_ID="bom1::abcde-1765000000000-f00"))
     assert response["X-Request-Id"] == "bom1::abcde-1765000000000-f00"
     assert seen["request_id"] == "bom1::abcde-1765000000000-f00"
-    assert "request_id" not in structlog.contextvars.get_contextvars()  # reset afterwards
+    assert "request_id" not in observability.bound()  # reset afterwards
 
     fresh = middleware(rf.get("/", HTTP_X_VERCEL_ID="no spaces allowed"))
     assert len(fresh["X-Request-Id"]) == 32
@@ -35,14 +34,28 @@ def test_log_lines_are_json() -> None:
     record = logging.LogRecord(
         "shortlist.requests", logging.INFO, __file__, 1, "GET %s %s", ("jobs/", 200), None
     )
-    tokens = structlog.contextvars.bind_contextvars(request_id="rid-9")
+    token = observability.bind(request_id="rid-9")
     try:
         line = json.loads(formatter.format(record))
     finally:
-        structlog.contextvars.reset_contextvars(**tokens)
+        observability.unbind(token)
     assert line["event"] == "GET jobs/ 200" and line["request_id"] == "rid-9"
     assert line["level"] == "info" and line["logger"] == "shortlist.requests"
-    assert "timestamp" in line
+    assert line["timestamp"].endswith("Z") and "T" in line["timestamp"]
+
+
+def test_a_logged_exception_keeps_its_traceback() -> None:
+    formatter = observability.json_formatter()
+    try:
+        raise ValueError("boom")
+    except ValueError:
+        import sys
+
+        record = logging.LogRecord(
+            "shortlist", logging.ERROR, __file__, 1, "failed", (), sys.exc_info()
+        )
+    line = json.loads(formatter.format(record))
+    assert line["level"] == "error" and "ValueError: boom" in line["exception"]
 
 
 def test_sentry_events_lose_personal_data() -> None:

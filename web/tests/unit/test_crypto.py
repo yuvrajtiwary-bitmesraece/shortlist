@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import pytest
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
 
@@ -25,7 +25,7 @@ def test_rotation_keeps_old_values_readable_and_rotate_moves_them_to_the_new_key
         rotated = crypto.rotate(old_token)
     with override_settings(FIELD_ENCRYPTION_KEYS=NEW):
         assert crypto.decrypt(rotated) == "secret"  # the old key can now be dropped
-        with pytest.raises(crypto.InvalidToken):
+        with pytest.raises(InvalidToken):
             crypto.decrypt(old_token)
 
 

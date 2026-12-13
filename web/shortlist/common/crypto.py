@@ -8,16 +8,23 @@ re-encrypt with `rotate()`, then drop the old key.
 """
 
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
-from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
-__all__ = ["InvalidToken", "decrypt", "encrypt", "rotate"]
+# cryptography (~50 ms to import) is loaded by the first secret, not by every new
+# instance: the profile models import this module.
+if TYPE_CHECKING:
+    from cryptography.fernet import MultiFernet
+
+__all__ = ["decrypt", "encrypt", "rotate"]
 
 
 @lru_cache(maxsize=4)
-def _fernet(keys: str) -> MultiFernet:
+def _fernet(keys: str) -> "MultiFernet":
+    from cryptography.fernet import Fernet, MultiFernet
+
     parts = [key.strip() for key in keys.split(",") if key.strip()]
     if not parts:
         raise ImproperlyConfigured("FIELD_ENCRYPTION_KEYS is not set.")

@@ -49,8 +49,6 @@ from typing import Any
 from urllib.parse import unquote, urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
-import httpx
-
 from shortlist.common import outside
 from shortlist.jobs import fetch
 from shortlist.referrers import exa
@@ -807,6 +805,8 @@ def provider_of(hosts: Iterable[str]) -> str:
 def mail_server(domain: str) -> tuple[bool | None, str]:
     """Whether the domain takes email (it has an MX record), and who runs it, by Google's
     public DNS. (None, "") if that couldn't be checked."""
+    import httpx
+
     outside.guard("DNS")
     try:
         response = outside.client().get(

@@ -12,8 +12,12 @@ between threads."""
 import functools
 import ssl
 from contextvars import ContextVar, Token
+from typing import TYPE_CHECKING
 
-import httpx
+# httpx is imported where it's used: a request that calls nobody outside doesn't pay
+# for loading it when a new instance starts.
+if TYPE_CHECKING:
+    import httpx
 
 _DEMO: ContextVar[bool] = ContextVar("shortlist_demo_request", default=False)
 
@@ -41,11 +45,15 @@ def guard(what: str) -> None:
 
 @functools.cache
 def ssl_context() -> ssl.SSLContext:
+    import httpx
+
     return httpx.create_ssl_context()
 
 
 @functools.cache
-def client() -> httpx.Client:
+def client() -> "httpx.Client":
+    import httpx
+
     # A connection idle for 20 s is dropped, so one that sat in a frozen instance is
     # never tried again.
     return httpx.Client(verify=ssl_context(), limits=httpx.Limits(keepalive_expiry=20))

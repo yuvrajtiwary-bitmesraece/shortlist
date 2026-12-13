@@ -19,16 +19,18 @@ this project...") and one waiting for a phone check (reason
 
 import logging
 from dataclasses import dataclass
-from typing import Any
-
-import httpx
+from typing import TYPE_CHECKING, Any
 
 from shortlist.common import outside
+
+if TYPE_CHECKING:
+    import httpx
 
 logger = logging.getLogger(__name__)
 
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-TIMEOUT = httpx.Timeout(8.0, connect=4.0)
+TIMEOUT_S = 8.0
+CONNECT_TIMEOUT_S = 4.0
 
 INVALID = "invalid"
 NO_FREE_TIER = "no_free_tier"
@@ -61,7 +63,7 @@ class GeminiError(Exception):
         return REFUSED if self.kind == INVALID else MESSAGES[self.kind]
 
 
-def _error(response: httpx.Response) -> dict[str, Any]:
+def _error(response: "httpx.Response") -> dict[str, Any]:
     try:
         body = response.json()
     except ValueError:
@@ -70,7 +72,7 @@ def _error(response: httpx.Response) -> dict[str, Any]:
     return error if isinstance(error, dict) else {}
 
 
-def _reason(response: httpx.Response) -> str:
+def _reason(response: "httpx.Response") -> str:
     details = _error(response).get("details", [])
     for item in details if isinstance(details, list) else []:
         if isinstance(item, dict) and item.get("reason"):
@@ -78,7 +80,7 @@ def _reason(response: httpx.Response) -> str:
     return ""
 
 
-def _refusal(response: httpx.Response) -> str:
+def _refusal(response: "httpx.Response") -> str:
     """Which kind of 403 this is."""
     if _reason(response) == "FREE_TIER_VERIFICATION_REQUIRED":
         return VERIFY
@@ -89,13 +91,15 @@ def _refusal(response: httpx.Response) -> str:
 
 def check_key(key: str) -> None:
     """Raise GeminiError unless Google accepts `key`."""
+    import httpx
+
     outside.guard("Gemini")
     try:
         response = outside.client().get(
             f"{BASE_URL}/models",
             params={"pageSize": 1},
             headers={"x-goog-api-key": key},
-            timeout=TIMEOUT,
+            timeout=httpx.Timeout(TIMEOUT_S, connect=CONNECT_TIMEOUT_S),
         )
     except httpx.HTTPError as exc:
         logger.warning("gemini key check failed error=%s", type(exc).__name__)
