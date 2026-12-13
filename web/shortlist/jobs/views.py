@@ -188,7 +188,7 @@ def delete(request: HttpRequest, job_id: UUID) -> HttpResponse:
             messages.error(request, exc.message)
             return redirect("job_detail", job_id=job_id)
         response = HttpResponse(format_html('<p class="toast-error">{}</p>', exc.message))
-        response["HX-Retarget"] = "#demo-notice"  # the page's notice line, under the header
+        response["HX-Retarget"] = "#demo-notice"  # the floating notice (base.html)
         response["HX-Reswap"] = "innerHTML"
         return response
     if htmx and request.POST.get("from") == "list":

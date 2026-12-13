@@ -499,13 +499,22 @@
   }
   /* static/js/app.js shows it when an HTMX request fails. */
   .request-error {
-    @apply fixed bottom-4 left-1/2 z-50 flex w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 items-start justify-between gap-3 rounded-xl border border-red-500/40 bg-red-950 px-4 py-3 text-sm text-red-100 shadow-lg shadow-black/40;
+    @apply fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 items-start justify-between gap-3 rounded-xl border border-red-500/40 bg-red-950 px-4 py-3 text-sm text-red-100 shadow-lg shadow-black/40;
   }
   .request-error-close {
     @apply -m-1 shrink-0 rounded p-1 text-red-200 hover:bg-red-500/20 hover:text-white focus-visible:outline-red-300;
   }
   .toast-float {
-    @apply fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink-100 px-4 py-2 text-sm font-medium text-ink-950 shadow-lg;
+    @apply fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink-100 px-4 py-2 text-sm font-medium text-ink-950 shadow-lg;
+  }
+  /* The demo's "read-only" notice (base.html #demo-notice): floats near what was tapped,
+     on a solid base so the tinted toast inside stays readable over the page. */
+  .demo-notice {
+    @apply fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-50 w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 rounded-xl bg-ink-950 shadow-lg shadow-black/40;
+  }
+  /* Sign-in inside an app's built-in browser (includes/google_signin.html). */
+  .inapp-note {
+    @apply rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-left;
   }
   .skip-link {
     @apply sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:rounded-full focus:bg-ink-900 focus:px-4 focus:py-2 focus:text-white focus:shadow;
