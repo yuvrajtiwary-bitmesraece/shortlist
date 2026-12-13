@@ -45,6 +45,10 @@ class Run(models.Model):
     status = models.CharField(max_length=20, choices=Status.choices)
     thread_id = models.CharField(max_length=100)  # LangGraph checkpoint thread (= run id)
     trial_reserved = models.BooleanField(default=False)
+    # The free run this run reserved was used (the fit report or the review screen came
+    # out), so retrying it takes no other. The AI service sets it; the database default
+    # covers its inserts, which don't name the column.
+    trial_used = models.BooleanField(default=False, db_default=False)
     llm_calls = models.PositiveIntegerField(default=0)
     input_tokens = models.PositiveIntegerField(default=0)
     output_tokens = models.PositiveIntegerField(default=0)
