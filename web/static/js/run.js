@@ -66,8 +66,14 @@
     // A run started or resumed on this page: the page follows it (to the review, back
     // to the stages after Approve, to the result at the end). A run found on load isn't.
     following: false,
+    // Polling gave up (offline, say): it starts again when the connection is back.
+    lost: false,
   };
   const MAX_EDIT_CHARS = 300;
+  // The AI service sends a keep-alive every 10 s (runner.HEARTBEAT_S): this long with
+  // nothing at all means the stream is dead (a phone that changed networks keeps a
+  // dead connection open), so the page follows the run from the database instead.
+  const STREAM_QUIET_MS = 30_000;
 
   // --- Moving the page with the run ------------------------------------------
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -625,15 +631,24 @@
     scheduleSteps();
     state.reviewing = Boolean(body && body.review);
     let ended = false;
+    const controller = new AbortController();
+    let quietTimer = 0;
+    const heard = () => {
+      window.clearTimeout(quietTimer);
+      quietTimer = window.setTimeout(() => controller.abort(), STREAM_QUIET_MS);
+    };
     try {
+      const authorization = "Bearer " + (await token());
+      heard();
       const response = await fetch(root.dataset.aiUrl + path, {
         method: "POST",
         headers: {
-          Authorization: "Bearer " + (await token()),
+          Authorization: authorization,
           "Content-Type": "application/json",
           Accept: "text/event-stream",
         },
         body: JSON.stringify(body),
+        signal: controller.signal,
       });
       if (!response.ok) {
         let message = "Something went wrong. Please try again.";
@@ -650,6 +665,7 @@
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
+        heard();
         buffer += value.replace(/\r\n?/g, "\n");
         let cut;
         while ((cut = buffer.indexOf("\n\n")) >= 0) {
@@ -680,6 +696,8 @@
           error instanceof RunError ? error.message : "We couldn't reach our AI service. Please try again.",
         );
       }
+    } finally {
+      window.clearTimeout(quietTimer);
     }
   }
 
@@ -719,13 +737,14 @@
   });
 
   // The polling fallback costs a server call each time (delta 2026-12-09): none while
-  // the tab is hidden (the next tick after it's back catches up), and it gives up after
-  // a few failures in a row instead of retrying forever.
+  // the tab is hidden or the device offline (the next tick after it's back catches up),
+  // and it gives up after a few failures in a row instead of retrying forever, until
+  // the connection or the tab comes back.
   const MAX_POLL_FAILURES = 5;
   let pollFailures = 0;
   const isPoller = (event) => event.detail?.elt?.id === "poller";
   document.body.addEventListener("htmx:beforeRequest", (event) => {
-    if (isPoller(event) && document.hidden) event.preventDefault();
+    if (isPoller(event) && (document.hidden || !navigator.onLine)) event.preventDefault();
   });
   document.body.addEventListener("htmx:afterRequest", (event) => {
     if (isPoller(event) && event.detail.successful) pollFailures = 0;
@@ -737,10 +756,23 @@
     pollFailures = 0;
     stopPolling();
     state.busy = false;
-    showError("We lost touch with this run. Reload the page to see where it got to.");
+    state.lost = true;
+    showError(
+      "We lost touch with this run. It carries on: this page catches up when you're back online or come back to this tab, or reload it.",
+    );
   };
   document.body.addEventListener("htmx:responseError", pollFailed);
   document.body.addEventListener("htmx:sendError", pollFailed);
+  const comeBack = () => {
+    if (!state.lost || !state.runId || document.hidden || !navigator.onLine) return;
+    state.lost = false;
+    clearError();
+    state.busy = true;
+    syncSeq();
+    startPolling(); // from the last event on the page: nothing is missed or shown twice
+  };
+  window.addEventListener("online", comeBack);
+  document.addEventListener("visibilitychange", comeBack);
 
   // A run still going (another tab, or a reload): follow it.
   if (["queued", "running"].includes(root.dataset.runStatus)) {
