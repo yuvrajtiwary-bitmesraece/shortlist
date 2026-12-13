@@ -136,7 +136,14 @@ class LLMError(Exception):
 
 
 class LLMRateLimited(LLMError):
+    """`daily`: the main models' requests-per-day quota ran out (until Google's
+    midnight); otherwise a per-minute limit, which passes in a minute or so."""
+
     message = "Our AI is busy right now. Please try again in a few minutes."
+
+    def __init__(self, detail: str = "", *, daily: bool = False) -> None:
+        super().__init__(detail)
+        self.daily = daily
 
 
 class LLMOverloaded(LLMError):
@@ -170,7 +177,24 @@ class ModelDenied(Exception):
 
 
 class TransientError(Exception):
-    """A timeout or 5xx: worth one more try on the same model."""
+    """A timeout, a 5xx or a dropped connection: worth one more try on the same model."""
+
+
+def network_errors() -> tuple[type[BaseException], ...]:
+    """What Google's SDK raises when the connection itself fails (refused, reset, cut
+    off mid-answer): httpx's errors, or those of its own copy, httpx2. With our single
+    attempt the SDK passes them on as they are; they aren't Google's answer, so they're
+    tried again like a 5xx."""
+    import httpx
+
+    found: list[type[BaseException]] = [httpx.TransportError]
+    try:
+        import httpx2  # type: ignore[import-not-found,unused-ignore]
+
+        found.append(httpx2.TransportError)
+    except ImportError:
+        pass
+    return tuple(found)
 
 
 class RequestRefused(Exception):
@@ -283,6 +307,7 @@ class RetryingLLM:
         backoff = Backoff(self._budget_s)
         waited: set[str] = set()
         rate_limited = any(m not in models for m in primary)
+        daily = {m for m in primary if m not in models}  # main models out until midnight
         overloaded = bad_output = False
         turn = tried = attempts = 0
         while models:
@@ -302,6 +327,8 @@ class RetryingLLM:
                             task, model, wait, hit.daily)  # fmt: skip
                 if hit.daily:
                     _SPENT_FOR_DAY[(self._key, model)] = next_pacific_midnight(_wall())
+                    if model in primary:
+                        daily.add(model)
                     models.remove(model)
                     continue
                 if (
@@ -334,7 +361,7 @@ class RetryingLLM:
                 bad_output = True
                 models.remove(model)  # another model may answer in the schema
         if rate_limited:
-            raise LLMRateLimited()
+            raise LLMRateLimited(daily=primary <= daily)
         if overloaded:
             logger.warning("llm gave up task=%s after %.0f s of overloaded answers", task,
                            self._budget_s - backoff.remaining())  # fmt: skip
@@ -395,6 +422,7 @@ class GeminiLLM(RetryingLLM):
             GoogleRateLimitError,
         )
 
+        dropped = network_errors()
         runnable = self._chat(model, max_output_tokens).with_structured_output(
             schema, method="json_schema", include_raw=True
         )
@@ -423,6 +451,8 @@ class GeminiLLM(RetryingLLM):
                 logger.warning("llm key refused model=%s %s", model, google_reason(exc))
                 raise LLMKeyInvalid() from exc
             raise RequestRefused(google_reason(exc)) from exc
+        except dropped as exc:
+            raise TransientError(f"connection: {type(exc).__name__}") from exc
         parsed = out.get("parsed") if isinstance(out, dict) else None
         if not isinstance(out, dict) or not isinstance(parsed, schema):
             raw = out.get("raw") if isinstance(out, dict) else None

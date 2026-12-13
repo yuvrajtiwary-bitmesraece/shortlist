@@ -282,9 +282,11 @@ def test_after_the_fit_report_only_failures_outside_the_users_hands_refund(
 def test_own_key_failures_get_their_own_words() -> None:
     now = utc(2026, 12, 7, 4, 30)
     assert quota.own_key_message("own_key", LLMKeyInvalid(), now) == quota.KEY_INVALID
-    assert quota.own_key_message("own_key", LLMRateLimited(), now) == quota.daily_limit(
+    assert quota.own_key_message("own_key", LLMRateLimited(daily=True), now) == quota.daily_limit(
         "1:30 pm IST"
     )
+    # A per-minute limit passes in a minute: no talk of a day's limit and its reset.
+    assert quota.own_key_message("own_key", LLMRateLimited(), now) == quota.KEY_BUSY
     assert quota.own_key_message("own_key", LLMError(), now) is None
     assert quota.own_key_message("trial", LLMRateLimited(), now) is None  # Shortlist's limit
 
@@ -399,7 +401,7 @@ async def test_a_key_at_its_limit_says_so_instead_of_using_shortlists(
 
     async def run(payer: quota.Payer | None) -> str:
         tried.append(payer.billing if payer else "app")
-        raise LLMRateLimited()
+        raise LLMRateLimited(daily=True)
 
     with pytest.raises(LLMRateLimited) as caught:
         await quota.own_first(cast(Database, db), USER, own, run)
