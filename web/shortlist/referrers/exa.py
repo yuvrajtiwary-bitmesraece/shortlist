@@ -99,7 +99,7 @@ def search(
     if contents:
         body["contents"] = contents
     try:
-        response = httpx.post(
+        response = outside.client().post(
             URL,
             json=body,
             headers={"x-api-key": key, "Accept": "application/json"},

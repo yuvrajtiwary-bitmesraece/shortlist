@@ -13,17 +13,19 @@ Checked against the `qstash` SDK 3.5 source and Upstash's docs (December 2026):
 
 import logging
 from datetime import UTC, date, datetime, timedelta
+from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.db import connection, transaction
 from django.http import HttpRequest
 from django.utils import timezone
-from qstash import QStash, Receiver
-from qstash.errors import SignatureError
 
 from shortlist.common import outside
 
 from .models import QStashDay
+
+if TYPE_CHECKING:
+    from qstash import QStash
 
 logger = logging.getLogger(__name__)
 
@@ -33,9 +35,11 @@ CLOCK_TOLERANCE_S = 5
 SIGNATURE_HEADER = "Upstash-Signature"
 
 
-def client() -> QStash:
+def client() -> "QStash":
     """Publishing retries twice, quickly: a web request is waiting."""
     outside.guard("QStash")
+    from qstash import QStash  # here: ~60 ms that most cold starts needn't pay
+
     return QStash(
         settings.QSTASH_TOKEN,
         base_url=settings.QSTASH_URL or None,
@@ -60,6 +64,9 @@ def verify(request: HttpRequest) -> bool:
         body = request.body.decode("utf-8")
     except UnicodeDecodeError:
         return False
+    from qstash import Receiver
+    from qstash.errors import SignatureError
+
     try:
         Receiver(current, upcoming).verify(
             signature=signature,

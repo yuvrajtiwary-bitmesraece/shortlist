@@ -11,10 +11,10 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from pypdf import PageObject, PdfReader
-from pypdf.errors import PdfReadError
+if TYPE_CHECKING:
+    from pypdf import PageObject
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ Rect = tuple[float, float, float, float]  # x1, y1, x2, y2 with x1 <= x2 and y1 
 Anchor = tuple[int, str]  # offset just after the linked words, link target
 
 
-def _page_text(page: PageObject) -> tuple[str, list[Chunk]]:
+def _page_text(page: "PageObject") -> tuple[str, list[Chunk]]:
     """The page's text, and each piece of it with its position on the page."""
     chunks: list[Chunk] = []
 
@@ -66,7 +66,7 @@ def _page_text(page: PageObject) -> tuple[str, list[Chunk]]:
     return page.extract_text(visitor_text=visit) or "", chunks
 
 
-def _link_rects(page: PageObject) -> list[tuple[str, Rect | None]]:
+def _link_rects(page: "PageObject") -> list[tuple[str, Rect | None]]:
     """Each hyperlink's target and the box of the words it sits on."""
     found: list[tuple[str, Rect | None]] = []
     for annot_ref in page.get("/Annots") or []:
@@ -144,6 +144,10 @@ def check_upload(data: bytes) -> None:
 
 
 def _read(data: bytes) -> PdfText:
+    # Imported here: ~170 ms that every other request would pay at a cold start.
+    from pypdf import PdfReader
+    from pypdf.errors import PdfReadError
+
     try:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted:

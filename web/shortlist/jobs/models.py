@@ -59,15 +59,15 @@ class Job(models.Model):
     def __str__(self) -> str:
         return self.display_title
 
+    # The column first: lists defer `parsed` (what the parser read from the whole post),
+    # and touching it on one row loads it for every row (Django 6.1 FETCH_PEERS).
     @property
     def display_title(self) -> str:
-        parsed = self.parsed or {}
-        return self.title or parsed.get("title") or "Untitled job"
+        return self.title or (self.parsed or {}).get("title") or "Untitled job"
 
     @property
     def display_company(self) -> str:
-        parsed = self.parsed or {}
-        return self.company or parsed.get("company") or ""
+        return self.company or (self.parsed or {}).get("company") or ""
 
 
 class UserJob(models.Model):

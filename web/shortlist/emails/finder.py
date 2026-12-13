@@ -768,7 +768,7 @@ def mail_server(domain: str) -> tuple[bool | None, str]:
     public DNS. (None, "") if that couldn't be checked."""
     outside.guard("DNS")
     try:
-        response = httpx.get(
+        response = outside.client().get(
             "https://dns.google/resolve",
             params={"name": domain, "type": "MX"},
             timeout=httpx.Timeout(4.0, connect=2.0),

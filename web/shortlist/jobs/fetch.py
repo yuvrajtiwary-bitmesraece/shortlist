@@ -128,7 +128,7 @@ def client() -> httpx.Client:
     # httpx has no DNS hook; its transport wraps an httpcore pool, which accepts a
     # network backend. test_fetch.py checks this wiring stays in place.
     transport._pool = httpcore.ConnectionPool(
-        ssl_context=httpx.create_ssl_context(),
+        ssl_context=outside.ssl_context(),  # built once: see common/outside.py
         max_connections=4,
         network_backend=_PublicOnlyBackend(),
     )

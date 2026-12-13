@@ -15,7 +15,7 @@ from django.utils import timezone
 
 from shortlist.accounts import demo
 from shortlist.accounts.models import User
-from shortlist.jobs.models import UserJob
+from shortlist.jobs.models import Job, UserJob
 from shortlist.tracker.models import Application, Notification
 
 pytestmark = pytest.mark.django_db
@@ -110,3 +110,20 @@ def test_the_job_page_reads_little(client: Client, sample: User) -> None:
         f"{n}: {q['sql'][:220]}" for n, q in enumerate(captured.captured_queries, 1)
     )
     assert len(captured.captured_queries) <= JOB_PAGE_QUERIES, listing
+
+
+@pytest.mark.parametrize("path", ["/jobs/", "/applications"])
+def test_lists_leave_the_posts_in_the_database(client: Client, sample: User, path: str) -> None:
+    """The lists show titles and companies, never the post (up to 12 KB) or what the
+    parser read from it: with both columns filled, neither is read."""
+    Job.objects.filter(title="").update(title="Backend Engineer")
+    Job.objects.filter(company="").update(company="Northwind Labs")
+    queries(client, path)  # warm
+    with CaptureQueriesContext(connection) as captured:
+        assert client.get(path).status_code == 200
+    posts = [
+        q["sql"]
+        for q in captured.captured_queries
+        if '"jobs"."parsed"' in q["sql"] or '"jobs"."description"' in q["sql"]
+    ]
+    assert not posts, posts
