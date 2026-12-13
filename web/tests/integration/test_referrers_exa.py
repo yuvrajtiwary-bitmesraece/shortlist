@@ -12,12 +12,13 @@ from typing import Any
 import httpx
 import pytest
 import respx
+from django.db import connection
 from django.test import Client
 from django.utils import timezone
 from django.utils.html import escape
 
 from shortlist.accounts.models import User
-from shortlist.common import ratelimit
+from shortlist.common import locks, ratelimit
 from shortlist.jobs.models import Job
 from shortlist.keys import services as keys
 from shortlist.keys.models import ApiCredential
@@ -583,3 +584,31 @@ def test_shortlists_budget_is_shared_out_day_by_day(user: User) -> None:
     assert services.exa_spent_out(now + timedelta(days=1)) == services.MONTH_SPENT
     # A new month starts afresh.
     assert services.exa_spent_out(datetime(2027, 1, 1, 1, tzinfo=UTC)) == ""
+
+
+def test_a_second_click_while_searching_waits(signed_in: Client, user: User) -> None:
+    job = job_for(user)
+    fake = FakeExa()
+    with locks.held("referrers", user.pk, job.pk):  # the first click's search
+        page = find(signed_in, job, fake)
+    assert escape(services.ALREADY_RUNNING) in page
+    assert not fake.bodies and services.exa_left_today(user) == 5
+
+
+def test_no_transaction_is_open_while_exa_answers(
+    signed_in: Client, user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A transaction holds a pooled connection; Exa takes seconds. The test's own
+    transaction is the baseline: the search opens none of its own around the asks."""
+    job = job_for(user)
+    baseline, depths = len(connection.savepoint_ids), []
+    real = services._run_asks
+
+    def asks(*args: Any, **kwargs: Any) -> Any:
+        depths.append(len(connection.savepoint_ids))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(services, "_run_asks", asks)
+    find(signed_in, job, FakeExa())
+    assert depths == [baseline]
+    assert ReferrerCandidate.objects.filter(user=user, job=job).exists()  # still saved

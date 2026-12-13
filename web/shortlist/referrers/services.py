@@ -436,8 +436,10 @@ def _find_exa(user: User, job: Job, *, search: ExaSearch) -> Result:
         if paid.why == own.DAILY:
             return Result(error=EXA_DAILY)
         return Result(error=exa_spent_message(now, month=EXA_MONTH, today=EXA_TODAY))
-    with transaction.atomic():
-        if not locks.try_xact_lock("referrers", user.pk, job.pk):
+    # Claimed, not locked in a transaction: Exa takes seconds to answer, and nothing
+    # here holds a database connection meanwhile. Only the writes share a transaction.
+    with locks.held("referrers", user.pk, job.pk) as ours:
+        if not ours:
             own.give_back(user, ratelimit.EXA_PEOPLE, paid, now)
             return Result(error=ALREADY_RUNNING)
         # Profiles often name the company by its website ("Parsewave" for Parsewave.ai),
@@ -490,19 +492,6 @@ def _find_exa(user: User, job: Job, *, search: ExaSearch) -> Result:
             )
 
         picks = people.choose(found, t)
-        search_row = ReferrerSearch.objects.create(
-            user=user,
-            job=job,
-            company_domain=job.company_domain[:200],
-            steps={
-                "kind": ReferrerSearch.Kind.FIND,
-                "steps": steps,
-                "stopped": "error" if errors else "",
-            },
-            provider=exa_ledger(paid),
-            cost_usd_micros=round(cost * 1_000_000),
-        )
-        forget_exa_spent()
         mine = _my_companies(user)
         rows = []
         for pick in picks:
@@ -518,7 +507,6 @@ def _find_exa(user: User, job: Job, *, search: ExaSearch) -> Result:
                 linkedin = ""
             rows.append(
                 ReferrerCandidate(
-                    search=search_row,
                     user=user,
                     job=job,
                     provider=EXA,
@@ -539,7 +527,23 @@ def _find_exa(user: User, job: Job, *, search: ExaSearch) -> Result:
         rows.sort(key=_order)
         for n, row in enumerate(rows):
             row.rank = n
-        ReferrerCandidate.objects.bulk_create(rows)
+        with transaction.atomic():
+            search_row = ReferrerSearch.objects.create(
+                user=user,
+                job=job,
+                company_domain=job.company_domain[:200],
+                steps={
+                    "kind": ReferrerSearch.Kind.FIND,
+                    "steps": steps,
+                    "stopped": "error" if errors else "",
+                },
+                provider=exa_ledger(paid),
+                cost_usd_micros=round(cost * 1_000_000),
+            )
+            for row in rows:
+                row.search = search_row
+            ReferrerCandidate.objects.bulk_create(rows)
+        forget_exa_spent()
     # Nobody at all on a job's first search: Shortlist's free search goes back, once.
     not_counted = not rows and not again and not looked and paid.counted
     if not_counted:

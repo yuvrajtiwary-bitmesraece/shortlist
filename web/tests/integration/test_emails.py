@@ -27,7 +27,7 @@ from django.utils import timezone
 from django.utils.html import escape
 
 from shortlist.accounts.models import User
-from shortlist.common import ratelimit, request_cache
+from shortlist.common import locks, ratelimit, request_cache
 from shortlist.emails import finder, services
 from shortlist.emails.finder import Seen
 from shortlist.emails.models import CompanyMail, EmailContact, MailForm
@@ -1078,3 +1078,28 @@ def test_in_a_request_the_domain_and_budget_are_read_once_and_never_stale(
 
     assert request_cache.RequestCacheMiddleware(view)(rf.get("/")).status_code == 200
     assert seen["reads"] == 2
+
+
+def test_a_second_click_while_looking_waits(
+    signed_in: Client, user: User, lookup: FakeLookup
+) -> None:
+    job, _, _ = people(signed_in, user)
+    with locks.held("emails", user.pk, job.pk):  # the first click's look
+        page = for_people(signed_in, job)
+    assert escape(services.ALREADY_RUNNING) in page and lookup.calls == []
+
+
+def test_no_transaction_is_open_while_the_sources_answer(
+    signed_in: Client, user: User, lookup: FakeLookup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job, _, _ = people(signed_in, user)
+    baseline, depths = len(connection.savepoint_ids), []
+
+    def discover(*args: Any, **kwargs: Any) -> finder.Found:
+        depths.append(len(connection.savepoint_ids))
+        return lookup(*args, **kwargs)
+
+    monkeypatch.setattr(finder, "discover", discover)
+    for_people(signed_in, job)
+    assert depths == [baseline]
+    assert EmailContact.objects.filter(user=user, job=job).exists()  # still saved
