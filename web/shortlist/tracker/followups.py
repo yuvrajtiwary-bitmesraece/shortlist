@@ -14,6 +14,12 @@ These rules ("collect due items → decide by rules") live here, next to the tra
 tables; the AI service's follow-up graph writes the words (`/v1/followups/draft`). One
 step per application per pass, so a site that missed a few days catches up gently. A
 step whose follow-ups couldn't be written stays due and is tried again the next pass.
+
+The AI service takes seconds to write them, so they're asked for under a claim
+(common/locks.py) with no transaction open: the application's row isn't locked
+meanwhile, so the user's own changes don't wait, and no pooled connection is held. The
+step itself is then taken in one short transaction, if the application is still where
+it was.
 """
 
 import logging
@@ -25,7 +31,9 @@ from typing import Any
 from uuid import UUID
 
 from django.db import transaction
+from django.db.models import QuerySet
 
+from shortlist.common import locks
 from shortlist.emails.models import EmailContact
 from shortlist.outreach import personal
 from shortlist.outreach.models import OutreachDraft
@@ -104,15 +112,15 @@ def _subject(application: Application, target: Target) -> str:
     return f"Following up: {role} application"[:300]
 
 
-def write(application: Application, round_: int, found: list[Target]) -> bool:
-    """Ask the AI service for these follow-ups and keep them, replacing the last round's.
-    False if it couldn't write them (they're tried again next pass)."""
+def ask(application: Application, round_: int, found: list[Target]) -> list[OutreachDraft] | None:
+    """The AI service's follow-ups for these people, not yet saved. None if it couldn't
+    write one for each of them (they're tried again next pass)."""
     people = [{"id": str(t.id), "first_name": t.first_name} for t in found]
     try:
         data = ai_client.followups(application.user_id, application.job_id, round_, people)
     except ai_client.AIServiceError as exc:
         logger.warning("followups not written status=%s", exc.status)
-        return False
+        return None
     by_id = {str(d.get("id")): d for d in data.get("drafts") or [] if isinstance(d, dict)}
     rows = []
     for t in found:
@@ -140,14 +148,16 @@ def write(application: Application, round_: int, found: list[Target]) -> bool:
                 },
             )
         )
-    if len(rows) != len(found):
-        return False
+    return rows if len(rows) == len(found) else None
+
+
+def keep(application: Application, rows: list[OutreachDraft]) -> None:
+    """Save this round's follow-ups in place of the last round's."""
     with transaction.atomic():
         OutreachDraft.objects.filter(
             user_id=application.user_id, job_id=application.job_id, kind__in=KINDS
         ).delete()
         OutreachDraft.objects.bulk_create(rows)
-    return True
 
 
 def drafts_for(application: Application) -> list[OutreachDraft]:
@@ -176,12 +186,12 @@ def _check(application: Application) -> None:
     )
 
 
-def _followup(application: Application, round_: int) -> bool:
-    found = targets(application)
-    if not found:  # applied on the site only: nobody to follow up with
-        return True
-    if not write(application, round_, found):
-        return False
+def _round(action: str) -> int:
+    return 1 if action == Action.FOLLOWUP1 else 2
+
+
+def _followup_ready(application: Application, round_: int, rows: list[OutreachDraft]) -> None:
+    keep(application, rows)
     company, _ = _names(application)
     last = "last " if round_ == 2 else ""
     notify.send(
@@ -190,7 +200,6 @@ def _followup(application: Application, round_: int) -> bool:
         f"Your {last}follow-up for {company} is ready to send.",
         f"/applications/{application.id}#followups",
     )
-    return True
 
 
 def _close(application: Application, days: dict[str, int]) -> None:
@@ -217,35 +226,51 @@ def _close(application: Application, days: dict[str, int]) -> None:
     notify.send(application.user_id, "closed", text, f"/applications/{application.id}")
 
 
+def _due_now(application_id: UUID, now: datetime) -> "QuerySet[Application]":
+    return Application.objects.select_related("job", "user").filter(
+        pk=application_id,
+        status=Application.Status.APPLIED,
+        next_action__in=Application.Action.values,
+        next_action_at__lte=now,
+    )
+
+
 def process(application_id: UUID, now: datetime) -> bool:
     """Take one application's due step. True when it's done (or someone else did it)."""
-    with transaction.atomic():
-        application = (
-            Application.objects.select_for_update(skip_locked=True, of=("self",))
-            .select_related("job", "user")
-            .filter(
-                pk=application_id,
-                status=Application.Status.APPLIED,
-                next_action__in=Application.Action.values,
-                next_action_at__lte=now,
-            )
-            .first()
-        )
+    with locks.held("followups", application_id) as ours:
+        if not ours:
+            return True
+        application = _due_now(application_id, now).first()
         if application is None:
             return True
         action = str(application.next_action)
-        days = plan.days_of(get_profile(application.user).followup_days)
-        if action == Action.CHECK:
-            _check(application)
-        elif action in (Action.FOLLOWUP1, Action.FOLLOWUP2):
-            if not _followup(application, 1 if action == Action.FOLLOWUP1 else 2):
+        rows: list[OutreachDraft] = []
+        if action in (Action.FOLLOWUP1, Action.FOLLOWUP2):
+            found = targets(application)  # none: applied on the site only, nothing to write
+            asked = ask(application, _round(action), found) if found else []
+            if asked is None:
                 return False
-        elif action == Action.CLOSE:
-            _close(application, days)
-        step = plan.after(action, application.applied_at, days)
-        application.next_action = step.action if step else ""
-        application.next_action_at = step.at if step else None
-        application.save(update_fields=["status", "next_action", "next_action_at"])
+            rows = asked
+        with transaction.atomic():
+            application = (
+                _due_now(application_id, now)
+                .select_for_update(of=("self",))
+                .filter(next_action=action)
+                .first()
+            )
+            if application is None:
+                return True  # the user moved it on while the words were written
+            days = plan.days_of(get_profile(application.user).followup_days)
+            if action == Action.CHECK:
+                _check(application)
+            elif rows:
+                _followup_ready(application, _round(action), rows)
+            elif action == Action.CLOSE:
+                _close(application, days)
+            step = plan.after(action, application.applied_at, days)
+            application.next_action = step.action if step else ""
+            application.next_action_at = step.at if step else None
+            application.save(update_fields=["status", "next_action", "next_action_at"])
     return True
 
 

@@ -15,10 +15,12 @@ import httpx
 import pytest
 import respx
 from django.core.management import call_command
+from django.db import connection
 from django.test import Client
 from django.utils import timezone
 
 from shortlist.accounts.models import User
+from shortlist.common import locks
 from shortlist.emails.models import EmailContact
 from shortlist.jobs.models import Job, UserJob
 from shortlist.outreach.models import OutreachDraft
@@ -391,6 +393,58 @@ def test_a_follow_up_that_cant_be_written_stays_due(user: User) -> None:
     application.refresh_from_db()
     assert result.done == 1 and application.next_action == "followup2"
     assert len(followups.drafts_for(application)) == 1
+
+
+def test_follow_ups_are_written_with_no_transaction_open(user: User) -> None:
+    job = job_for(user)
+    contact(user, job, "Priya Shah", "priya.shah@northwind.example", sent_at=ist(2026, 12, 1))
+    application, _ = services.apply(user, job, ["email"], now=ist(2026, 12, 1, 9))
+    Application.objects.filter(pk=application.pk).update(
+        next_action="followup1", next_action_at=ist(2026, 12, 8)
+    )
+    baseline, depths = len(connection.savepoint_ids), []
+
+    def writing(request: httpx.Request) -> httpx.Response:
+        depths.append(len(connection.savepoint_ids))
+        return drafted(request)
+
+    result, _ = run_at(ist(2026, 12, 8, 10, 15), reply=writing)
+    assert result.done == 1 and depths == [baseline]  # no row locked while it writes
+    application.refresh_from_db()
+    assert application.next_action == "followup2" and len(followups.drafts_for(application)) == 1
+
+
+def test_a_change_made_while_follow_ups_are_written_wins(user: User) -> None:
+    job = job_for(user)
+    contact(user, job, "Priya Shah", "priya.shah@northwind.example", sent_at=ist(2026, 12, 1))
+    application, _ = services.apply(user, job, ["email"], now=ist(2026, 12, 1, 9))
+    Application.objects.filter(pk=application.pk).update(
+        next_action="followup1", next_action_at=ist(2026, 12, 8)
+    )
+
+    def meanwhile(request: httpx.Request) -> httpx.Response:
+        services.set_status(application, "interview", now=ist(2026, 12, 8, 10, 15))
+        return drafted(request)
+
+    result, _ = run_at(ist(2026, 12, 8, 10, 15), reply=meanwhile)
+    assert result.done == 1
+    application.refresh_from_db()
+    assert application.status == "interview"
+    assert not followups.drafts_for(application) and texts(user) == []  # nothing for it now
+
+
+def test_an_application_another_pass_is_on_is_left_to_it(user: User) -> None:
+    job = job_for(user)
+    contact(user, job, "Priya Shah", "priya.shah@northwind.example", sent_at=ist(2026, 12, 1))
+    application, _ = services.apply(user, job, ["email"], now=ist(2026, 12, 1, 9))
+    Application.objects.filter(pk=application.pk).update(
+        next_action="followup1", next_action_at=ist(2026, 12, 8)
+    )
+    with locks.held("followups", application.pk):
+        result, route = run_at(ist(2026, 12, 8, 10, 15))
+    assert result.done == 1 and not route.called
+    application.refresh_from_db()
+    assert application.next_action == "followup1"  # the other pass takes it
 
 
 def test_a_missing_draft_for_someone_counts_as_not_written(user: User) -> None:
