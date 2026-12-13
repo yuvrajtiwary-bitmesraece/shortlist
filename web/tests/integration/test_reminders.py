@@ -333,3 +333,21 @@ def test_someone_with_nowhere_to_send_isnt_looked_at(
 
     monkeypatch.setattr(reminders.todo, "waiting", looked)
     assert reminders.run_daily(timezone.now(), deadline()).reminded == 0
+
+
+@override_settings(**EMAIL)
+def test_a_pass_running_alongside_sends_nothing_twice(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = timezone.now()
+    approved(user, job_for(user, 1, "Globex"), now)
+    real = reminders.todo.waiting
+
+    def another_pass_got_there_first(who: User, when: Any) -> Any:
+        items = real(who, when)
+        Reminders.objects.filter(user=who).update(last_sent_at=when)  # it sent one
+        return items
+
+    monkeypatch.setattr(reminders.todo, "waiting", another_pass_got_there_first)
+    assert reminders.run_daily(now, deadline()).reminded == 0
+    assert not mail.outbox

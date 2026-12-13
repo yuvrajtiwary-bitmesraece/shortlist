@@ -48,6 +48,7 @@ NO_COMPANY = "This job has no company name, so we can't look people up."
 ALREADY_RUNNING = "A search for this job is already running. Give it a few seconds."
 TOO_MANY = "That's a lot of searches in one minute. Try again in a minute."
 UNNAMED = "Name not shown"  # the record gave no name
+LINKEDIN_URL_MAX = 300  # ReferrerCandidate.linkedin_url
 
 EXA = "exa"
 EXA_OWN = "exa_own"  # a search on the user's own Exa key: not on Shortlist's budget
@@ -513,6 +514,8 @@ def _find_exa(user: User, job: Job, *, search: ExaSearch) -> Result:
             if together:
                 tags.append(f"Also worked at {together}")
             linkedin = ranking.linkedin_profile(person.url)
+            if len(linkedin) > LINKEDIN_URL_MAX:  # a long encoded name: kept as a web link
+                linkedin = ""
             rows.append(
                 ReferrerCandidate(
                     search=search_row,

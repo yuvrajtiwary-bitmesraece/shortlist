@@ -368,7 +368,7 @@ def test_auto_prepare_settings_and_disconnecting(signed_in: Client, user: User) 
     page = signed_in.get("/settings/earlybird").content.decode()
     assert "✓ Connected" in page and "This needs your own free Gemini key" in page
     bad = signed_in.post("/settings/earlybird", {"action": "auto_prepare", "min_score": "120"})
-    assert bad.status_code == 400 and "Choose a score from 0 to 100." in bad.content.decode()
+    assert bad.status_code == 422 and "Choose a score from 0 to 100." in bad.content.decode()
     signed_in.post(
         "/settings/earlybird", {"action": "auto_prepare", "auto_prepare": "on", "min_score": "75"}
     )

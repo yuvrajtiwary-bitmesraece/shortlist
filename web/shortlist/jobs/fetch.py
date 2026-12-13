@@ -160,7 +160,7 @@ def fetch(url: str, *, max_bytes: int = MAX_HTML_BYTES, accept: str = "text/html
                     if response.status_code >= 400:
                         raise FetchError(FAILED, response.status_code)
                     declared = response.headers.get("content-length", "")
-                    if declared.isdigit() and int(declared) > max_bytes:
+                    if declared.isascii() and declared.isdigit() and int(declared) > max_bytes:
                         raise FetchError(TOO_BIG)
                     body = bytearray()
                     for chunk in response.iter_bytes():
@@ -175,6 +175,6 @@ def fetch(url: str, *, max_bytes: int = MAX_HTML_BYTES, accept: str = "text/html
                         body=bytes(body),
                         encoding=response.charset_encoding,
                     )
-            except httpx.HTTPError as exc:
+            except (httpx.HTTPError, httpx.InvalidURL) as exc:  # InvalidURL: a host httpx refuses
                 raise FetchError(FAILED) from exc
     raise FetchError(FAILED)  # more than MAX_REDIRECTS redirects

@@ -91,7 +91,7 @@ Off unless `EARLYBIRD_ENABLED`. Shortlist reads EarlyBird's job and alert events
 `/privacy/delete`, confirmed by typing "delete":
 
 1. The user's PDFs are deleted from Storage (header-signed SigV4 DELETE). If Storage refuses, **nothing** is deleted and the user is told to try again.
-2. In one transaction: the LangGraph checkpoints of the user's runs, `llm_usage_daily` rows under their user id, and the user. Every table with a user foreign key cascades (pasted jobs included); shared EarlyBird jobs stay, as they aren't the user's.
+2. In one transaction: the LangGraph checkpoints of the user's runs, `llm_usage_daily` rows under their user id, and the user. Every table with a user foreign key cascades (pasted jobs included); shared EarlyBird jobs stay, as they aren't the user's. One exception: `referrer_searches` is also the ledger of what Shortlist's Exa key spent this month, so its rows stay with only the company domain, cost and time (no user, job or steps), and maintenance deletes them after two months. Otherwise an account deleted and made again would take its spend off the month's budget.
 3. The user is signed out.
 
 The log keeps only "deleted everything user_id=…". The `delete_all` security event is deleted with the user.

@@ -120,6 +120,7 @@ def test_the_export_has_everything_and_no_secrets(
 ) -> None:
     version = everything(user)
     everything(other)
+    ReferrerSearch.objects.create(user=user, company_domain="northwind.example", steps={"k": 1})
     response = signed_in.post("/privacy/export")
     assert response.status_code == 200
     assert response["Content-Type"] == "application/json; charset=utf-8"
@@ -136,6 +137,8 @@ def test_the_export_has_everything_and_no_secrets(
     assert len(data["runs"]) == 1 and len(data["resumes"]) == 1
     assert "share_token" not in data["resumes"][0]
     assert version.share_token and version.share_token not in body
+    assert data["resume_uploads"] == []  # none here; the key is there
+    assert [s["company_domain"] for s in data["searches"]] == ["northwind.example"]
     assert data["keys"] == [
         {
             "provider": "exa",
@@ -183,6 +186,13 @@ def test_delete_everything_removes_it_all_and_signs_out(
         cursor.execute("INSERT INTO checkpoints VALUES (%s), (%s)", [mine, theirs])
     pdf = respx.delete(f"{BUCKET}/{version.pdf_path}").respond(204)
     user_id = user.pk
+    ReferrerSearch.objects.create(
+        user=user,
+        job=version.job,
+        company_domain="northwind.example",
+        steps={"kind": "find", "steps": [{"step": "Kavya Rao", "kept": 1}]},
+        cost_usd_micros=35_000,
+    )
 
     response = signed_in.post("/privacy/delete", {"confirm": " Delete "})
 
@@ -195,6 +205,10 @@ def test_delete_everything_removes_it_all_and_signs_out(
     assert not SecurityEvent.objects.filter(user_id=user_id).exists()
     assert not LlmUsageDaily.objects.filter(key_owner=str(user_id)).exists()
     assert _checkpoints() == [theirs]
+    # What Shortlist's Exa key spent stays on this month's budget, and nothing else does.
+    kept = ReferrerSearch.objects.get()
+    assert (kept.user_id, kept.job_id, kept.steps) == (None, None, {})
+    assert (kept.company_domain, kept.cost_usd_micros) == ("northwind.example", 35_000)
     # The other user is untouched.
     assert Run.objects.filter(user=other).count() == 1
     assert LlmUsageDaily.objects.filter(key_owner=str(other.pk)).exists()
@@ -241,7 +255,13 @@ def _work_for(user: User, job: Job) -> None:
         user=user, job=job, kind=OutreachDraft.Kind.CONNECTION_NOTE, body="Hi"
     )
     application = Application.objects.create(user=user, job=job, applied_at=timezone.now())
-    for url in (f"/jobs/{job.id}", f"/jobs/{job.id}#tracker", f"/applications/{application.id}"):
+    for url in (
+        f"/jobs/{job.id}",
+        f"/jobs/{job.id}#tracker",
+        f"/applications/{application.id}",
+        f"/applications/{application.id}/check",  # "Did you hear back?" (followups.py)
+        f"/applications/{application.id}#followups",
+    ):
         Notification.objects.create(user=user, kind="followup", text="Follow up", url=url)
     ReferrerSearch.objects.filter(user=user, job=job).update(cost_usd_micros=35_000)
 
