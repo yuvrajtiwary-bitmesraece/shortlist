@@ -50,11 +50,13 @@ class KeyForm(forms.Form):
 
 
 def _next(request: HttpRequest) -> str:
+    """A page of this site to go back to once the key is saved; "" for anything else."""
     target = request.POST.get("next") or request.GET.get("next") or ""
-    allowed = url_has_allowed_host_and_scheme(
+    if target.startswith("/") and url_has_allowed_host_and_scheme(
         target, allowed_hosts={request.get_host()}, require_https=request.is_secure()
-    )
-    return target if allowed and target.startswith("/") else ""
+    ):
+        return target
+    return ""
 
 
 @login_required

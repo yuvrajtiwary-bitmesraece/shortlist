@@ -173,8 +173,9 @@ def test_after_saving_the_user_goes_back_where_they_came_from(signed_in: Client)
         respx.post(EXA_SEARCH).respond(json=SEARCHED)
         response = signed_in.post("/keys/exa", {"key": KEY, "next": back})
         assert response["Location"] == back
-        elsewhere = signed_in.post("/keys/exa", {"key": KEY, "next": "https://evil.example/"})
-        assert elsewhere["Location"] == "/keys/exa"
+        for away in ("https://evil.example/", "//evil.example/", "/\\evil.example/"):
+            elsewhere = signed_in.post("/keys/exa", {"key": KEY, "next": away})
+            assert elsewhere["Location"] == "/keys/exa"
 
 
 def test_nobody_sees_another_users_key(client: Client, user: User, other: User) -> None:

@@ -23,6 +23,7 @@ from typing import Any
 
 import httpx
 import pytest
+import structlog
 from cryptography.fernet import Fernet
 from fastapi import FastAPI
 from pydantic import BaseModel
@@ -588,6 +589,36 @@ async def test_a_failed_run_retries_from_its_checkpoint(
         db, "SELECT type FROM run_events WHERE run_id = %s ORDER BY seq", uuid.UUID(run_id)
     )
     assert "error" in [e["type"] for e in finished_events]  # the timeline keeps the failure
+
+
+class _ContextSeeingLLM(FakeLLM):
+    """Notes the log context each model call runs in."""
+
+    def __init__(self, script: dict[Task, list[Any]]) -> None:
+        super().__init__(script)
+        self.contexts: list[dict[str, Any]] = []
+
+    async def structured[M: BaseModel](
+        self, task: Task, schema: type[M], system: str, user: str, *, max_output_tokens: int
+    ) -> Generation[M]:
+        self.contexts.append(structlog.contextvars.get_contextvars())
+        return await super().structured(
+            task, schema, system, user, max_output_tokens=max_output_tokens
+        )
+
+
+async def test_every_log_line_of_a_run_carries_its_id(
+    db: Database, world: dict[str, uuid.UUID], caplog: pytest.LogCaptureFixture
+) -> None:
+    carol, job = world["carol"], world["carol_job"]
+    llm = _ContextSeeingLLM({"parse_job": [PARSED], "fit_check": [RuntimeError("boom")]})
+    response = await post(make_app(llm), "/v1/runs", {"job_id": str(job)}, user_headers(carol))
+    stream = events(response)
+    run_id = stream[0][1]["run_id"]
+    assert stream[-1][1]["status"] == "failed"
+    assert [c.get("run_id") for c in llm.contexts] == [run_id, run_id]
+    assert "run segment failed" in [r.getMessage() for r in caplog.records]
+    assert "run_id" not in structlog.contextvars.get_contextvars()  # nothing left behind
 
 
 async def test_retrying_a_run_whose_free_run_was_used_takes_no_other(
