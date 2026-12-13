@@ -305,6 +305,30 @@ def test_details_come_from_the_ai_service_with_this_users_deal_breakers(
     assert "Django and PostgreSQL in production" in body and "Kafka" in body
 
 
+def test_deal_breakers_are_asked_for_once_until_the_profile_changes(
+    signed_in: Client, user: User
+) -> None:
+    """A parsed job with no fit report asked the AI service on every visit (waking it, a
+    couple of seconds of CPU when cold) for a list that only changes with the profile."""
+    job = add(user).job
+    Job.objects.filter(pk=job.pk).update(parsed=PARSED)
+    reply = {"parsed": PARSED, "parsed_model": "fake", "cached": True, "knockouts": KNOCKOUTS}
+    page = reverse("job_details", args=[job.id])
+    with respx.mock:
+        route = respx.post(f"{AI}/v1/jobs/parse").respond(json=reply)
+        for _ in range(3):
+            body = signed_in.get(page).content.decode()
+        assert route.call_count == 1
+        assert "Deal-breaker</span> Asks for 4+ years; you have 1." in body  # the kept list
+        profile = get_profile(user)
+        profile.full_name = "Asha Verma"
+        profile.save()  # a new degree or city can change the list: ask again
+        signed_in.get(page)
+        assert route.call_count == 2
+        signed_in.get(page)
+        assert route.call_count == 2
+
+
 def test_a_first_read_shows_the_title_and_refreshes_the_cards(
     signed_in: Client, user: User
 ) -> None:

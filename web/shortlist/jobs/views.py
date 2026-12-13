@@ -225,7 +225,7 @@ def details(request: HttpRequest, job_id: UUID) -> HttpResponse:
     job = user_job.job
     unread = job.parsed is None
     try:
-        found = services.load_details(_user(request), job)
+        found = services.load_details(_user(request), user_job)
     except services.JobInputError as exc:
         return render(request, "jobs/_details_error.html", {"job": job, "error": exc.message})
     if unread:

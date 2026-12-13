@@ -129,12 +129,14 @@ def _stored_details(user: Any, job: Job) -> JobDetails:
     return JobDetails(parsed=job.parsed, knockouts=report.knockouts if report else [])
 
 
-def load_details(user: Any, job: Job) -> JobDetails:
+def load_details(user: Any, user_job: UserJob) -> JobDetails:
     """Parsed job + this user's deal-breakers. A new parse counts against 10 a day, unless
     the user's own Gemini key pays for it (delta 2026-12-08); one that fails is given
     back, so "Try again" during an outage doesn't use up the day."""
+    job = user_job.job
     if outside.blocked():
         return _stored_details(user, job)
+    profile_at = get_profile(user).updated_at
     if job.parsed is not None:
         report = (
             FitReport.objects.filter(run__user=user, run__job=job)
@@ -142,10 +144,13 @@ def load_details(user: Any, job: Job) -> JobDetails:
             .order_by("-run__created_at")
             .first()
         )
-        if report is not None and report.run.created_at >= get_profile(user).updated_at:
+        if report is not None and report.run.created_at >= profile_at:
             # Parsed, and the fit report's deal-breakers came from the profile as it is
             # now: the AI service would only work out the same list again.
             return JobDetails(parsed=job.parsed, knockouts=report.knockouts)
+        if user_job.knockouts is not None and user_job.knockouts_for == profile_at:
+            # The same, from the last time this page asked.
+            return JobDetails(parsed=job.parsed, knockouts=user_job.knockouts)
     counted = job.parsed is None and not own.has_own(user, ApiCredential.Provider.GEMINI)
     now = datetime.now(UTC)
     if counted and not ratelimit.hit(user, ratelimit.JOB_PARSES, now):
@@ -156,4 +161,6 @@ def load_details(user: Any, job: Job) -> JobDetails:
         if counted:
             ratelimit.refund(user, ratelimit.JOB_PARSES, now)
         raise JobInputError(exc.message) from exc
-    return JobDetails(parsed=data.get("parsed") or {}, knockouts=data.get("knockouts") or [])
+    knockouts = data.get("knockouts") or []
+    UserJob.objects.filter(pk=user_job.pk).update(knockouts=knockouts, knockouts_for=profile_at)
+    return JobDetails(parsed=data.get("parsed") or {}, knockouts=knockouts)

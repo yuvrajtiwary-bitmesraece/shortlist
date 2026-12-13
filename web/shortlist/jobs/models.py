@@ -91,6 +91,12 @@ class UserJob(models.Model):
     eb_alert_id = models.CharField(max_length=100, null=True, blank=True, unique=True)
     eb_score = models.SmallIntegerField(null=True, blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.NEW)
+    # This user's deal-breakers for the job, as the AI service last worked them out
+    # (jobs/services.load_details), and the profile version they came from: on a parsed
+    # job its rules give the same list until the profile changes, so the job page needn't
+    # ask again (or wake the AI service) on every visit.
+    knockouts = models.JSONField(null=True, blank=True)
+    knockouts_for = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
