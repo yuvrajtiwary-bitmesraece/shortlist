@@ -5,10 +5,13 @@ the day 5/7/14/21 plan walked on a controlled clock, the one-tap check, statuses
 follow-ups marked sent, notifications, stats, and who can see what. The AI service is
 mocked with respx. Needs Postgres (CI)."""
 
+import html
 import json
+import re
 from datetime import datetime, timedelta
 from io import StringIO
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
@@ -558,7 +561,9 @@ def test_the_application_page_and_marking_a_follow_up_sent(signed_in: Client, us
     assert 'id="followups"' in page
     assert "Email to Priya Shah" in page and "Open in Gmail" in page
     assert "LinkedIn message to Rohan Mehta" in page and rohan.linkedin_url in page
-    assert "mail.google.com" in page and "priya.shah%40northwind.example" in page
+    links = [urlsplit(html.unescape(href)) for href in re.findall(r'href="([^"]+)"', page)]
+    gmail = [link for link in links if link.hostname == "mail.google.com"]
+    assert any("priya.shah%40northwind.example" in link.query for link in gmail)
     email = next(d for d in followups.drafts_for(application) if d.kind == "followup_email")
     url = f"/applications/{application.id}/followups/{email.id}/sent"
     assert signed_in.post(url).status_code == 302

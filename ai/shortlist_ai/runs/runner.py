@@ -27,6 +27,7 @@ from datetime import datetime
 from typing import Any, cast
 from uuid import UUID
 
+import structlog
 from pydantic import BaseModel
 from uuid_utils.compat import uuid7
 
@@ -271,7 +272,8 @@ async def run_in_background(
     deps = Deps(db, CountingLLM(payer.llm), payer.embedder, storage, settings)
     initial = initial_state(run_id, claimed.user_id, claimed.job_id, claimed.billing)
     queue: asyncio.Queue[str | None] = asyncio.Queue()  # nobody listens; events are saved
-    await _execute(deps, settings, run_id, initial, initial, queue)
+    with structlog.contextvars.bound_contextvars(run_id=str(run_id)):
+        await _execute(deps, settings, run_id, initial, initial, queue)
     return await store.run_status(db, run_id) or "missing"
 
 
@@ -369,7 +371,7 @@ async def _execute(
         own = await quota.on_failure(db, UUID(initial["user_id"]), billing, exc)
         status, error_code, error_message = "failed", type(exc).__name__, own or exc.message
     except Exception:
-        logger.exception("run segment failed run_id=%s", run_id)
+        logger.exception("run segment failed")
         status, error_code, error_message = "failed", "error", GENERIC
     finally:
         usage = getattr(llm, "usage", store.Usage())
@@ -389,7 +391,7 @@ async def _execute(
                 error_message=error_message,
             )
         except Exception:
-            logger.exception("couldn't record the end of run_id=%s", run_id)
+            logger.exception("couldn't record the end of the run")
         await queue.put(sse("end", {"status": status, "message": error_message}))
         if settings.tracing_enabled:
             # Before the response ends: a serverless function may freeze right after.
@@ -414,7 +416,9 @@ async def stream_segment(
     initial: dict[str, Any],
 ) -> AsyncIterator[str]:
     queue: asyncio.Queue[str | None] = asyncio.Queue()
-    task = asyncio.create_task(_execute(deps, settings, run_id, graph_input, initial, queue))
+    # Every log line of the run carries its id: the task copies the context as it's made.
+    with structlog.contextvars.bound_contextvars(run_id=str(run_id)):
+        task = asyncio.create_task(_execute(deps, settings, run_id, graph_input, initial, queue))
     _SEGMENTS.add(task)
     task.add_done_callback(_SEGMENTS.discard)
     yield sse("run", {"run_id": str(run_id)})

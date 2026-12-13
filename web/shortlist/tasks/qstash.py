@@ -75,7 +75,9 @@ def verify(request: HttpRequest) -> bool:
             clock_tolerance=CLOCK_TOLERANCE_S,
         )
     except SignatureError:
-        logger.warning("qstash signature refused path=%s", request.path)
+        # The route's name, not the path: a path can carry anything someone typed.
+        route = request.resolver_match.url_name if request.resolver_match else ""
+        logger.warning("qstash signature refused route=%s", route)
         return False
     return True
 
