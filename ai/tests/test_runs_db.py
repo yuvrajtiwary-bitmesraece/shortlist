@@ -585,10 +585,56 @@ async def test_a_failed_run_retries_from_its_checkpoint(
     assert finished["status"] == "awaiting_input" and finished["error_message"] == ""
     # The retry reserved a trial again, and reaching the review consumed it.
     assert finished["trial_reserved"] is False and await trials_left(db, carol) == 1
+    assert finished["trial_used"] is True
     finished_events = await _execute(
         db, "SELECT type FROM run_events WHERE run_id = %s ORDER BY seq", uuid.UUID(run_id)
     )
     assert "error" in [e["type"] for e in finished_events]  # the timeline keeps the failure
+
+
+async def test_retrying_a_run_whose_free_run_was_used_takes_no_other(
+    db: Database, world: dict[str, uuid.UUID]
+) -> None:
+    """One free run pays for one run, however many tries it takes (2026-12-13)."""
+    alice, job = world["alice"], world["job"]
+    llm = FakeLLM({"parse_job": [PARSED], "fit_check": [FIT]})
+    response = await post(make_app(llm), "/v1/runs", {"job_id": str(job)}, user_headers(alice))
+    run_id = events(response)[0][1]["run_id"]
+    # The fit report came out, then the draft failed on her missing resume lines.
+    failed = await run_row(db, run_id)
+    assert failed["error_code"] == "run" and failed["trial_used"] is True
+    assert await trials_left(db, alice) == 1
+    await _execute(db, "UPDATE profiles SET trial_runs_left = 0 WHERE user_id = %s", alice)
+    await _insert_entry(db, alice)  # she adds her lines and tries again
+
+    # Google fails this try: no free run is taken, so none is given back either.
+    google_down = FakeLLM({"draft_resume": [LLMError()]})
+    again = await post(make_app(google_down), f"/v1/runs/{run_id}/resume", {}, user_headers(alice))
+    assert events(again)[-1][1] == {"status": "failed", "message": LLMError.message}
+    assert await trials_left(db, alice) == 0
+    assert (await run_row(db, run_id))["trial_used"] is True
+
+    works = FakeLLM({"draft_resume": [DRAFT], "verify_claims": [VERIFIED]})
+    retried = await post(make_app(works), f"/v1/runs/{run_id}/resume", {}, user_headers(alice))
+    assert events(retried)[-1][1]["status"] == "awaiting_input"  # the review screen
+    assert [task for task, _, _ in works.calls] == ["draft_resume", "verify_claims"]
+    reviewed = await run_row(db, run_id)
+    assert reviewed["status"] == "awaiting_input" and reviewed["trial_reserved"] is False
+    assert await trials_left(db, alice) == 0  # still none taken
+
+
+async def test_retrying_a_run_whose_free_run_went_back_needs_one(
+    db: Database, world: dict[str, uuid.UUID]
+) -> None:
+    carol, job = world["carol"], world["carol_job"]
+    llm = FakeLLM({"parse_job": [PARSED], "fit_check": [LLMError()]})
+    response = await post(make_app(llm), "/v1/runs", {"job_id": str(job)}, user_headers(carol))
+    run_id = events(response)[0][1]["run_id"]
+    assert (await run_row(db, run_id))["trial_used"] is False  # Google failed: given back
+    await _execute(db, "UPDATE profiles SET trial_runs_left = 0 WHERE user_id = %s", carol)
+    retry = await post(make_app(FakeLLM()), f"/v1/runs/{run_id}/resume", {}, user_headers(carol))
+    assert retry.status_code == 403
+    assert (await run_row(db, run_id))["status"] == "failed"
 
 
 class SlowLLM:

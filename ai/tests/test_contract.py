@@ -59,7 +59,7 @@ SAMPLE_PARAMS = {
     "APP_RUN_LOCK": None,
     "ACTIVE_APP_RUNS": {"stale_s": 600},
     "RESERVE_TRIAL": {"user_id": uuid.uuid4()},
-    "SETTLE_TRIAL": {"run_id": uuid.uuid4()},
+    "SETTLE_TRIAL": {"run_id": uuid.uuid4(), "used": True},
     "REFUND_TRIAL": {"user_id": uuid.uuid4()},
     "INSERT_RUN": {
         "run_id": uuid.uuid4(),
@@ -85,6 +85,11 @@ SAMPLE_PARAMS = {
     "CLAIM_QUEUED_RUN": {"run_id": uuid.uuid4()},
     "RUN_STATUS": {"run_id": uuid.uuid4()},
     "FIT_REPORTED": {"run_id": uuid.uuid4()},
+    "RETRY_TRIAL_USED": {
+        "run_id": uuid.uuid4(),
+        "user_id": uuid.uuid4(),
+        "from_status": "failed",
+    },
     "RESTART_RUN": {
         "run_id": uuid.uuid4(),
         "user_id": uuid.uuid4(),

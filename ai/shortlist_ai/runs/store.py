@@ -5,7 +5,8 @@
 Trials (spec 3.12): a trial run reserves one when it starts (in the same transaction as
 the insert, so a refused insert gives it back). The reservation is consumed when the
 resume reaches the review screen (or the run completes) and refunded when the run fails
-or is stopped. Every app-key start or restart takes one advisory lock and counts the
+or is stopped. A used one marks the run, so retrying it after a later failure is free.
+Every app-key start or restart takes one advisory lock and counts the
 app-key runs going, so at most APP_MAX_CONCURRENT_RUNS run at once.
 """
 
@@ -184,12 +185,20 @@ async def restart(
     stale_s: int,
 ) -> Outcome:
     """Back to running if the run is still `from_status` ("moved" if it isn't). A
-    retried trial run reserves a trial again; app-key runs wait for room."""
+    retried trial run reserves a trial again, unless its own was used already (the fit
+    report came out before it failed, say): one free run pays for one run, however
+    many tries it takes. App-key runs wait for room."""
     try:
         async with db.connection() as conn, conn.transaction():
             if billing != "own_key" and not await _room(conn, cap, stale_s):
                 return "busy"
-            reserve = billing == "trial" and from_status == "failed"
+            reserve = False
+            if billing == "trial" and from_status == "failed":
+                params = {"run_id": run_id, "user_id": user_id, "from_status": from_status}
+                row = await (await conn.execute(sql.RETRY_TRIAL_USED, params)).fetchone()
+                if row is None:
+                    raise _Moved()
+                reserve = not row["trial_used"]
             if reserve and not await _reserve(conn, user_id):
                 return "no_trial"
             cursor = await conn.execute(
@@ -223,7 +232,9 @@ async def finish_segment(
     final = status in ("completed", "failed", "cancelled")
     async with db.connection() as conn, conn.transaction():
         if settle != "keep":
-            cursor = await conn.execute(sql.SETTLE_TRIAL, {"run_id": run_id})
+            cursor = await conn.execute(
+                sql.SETTLE_TRIAL, {"run_id": run_id, "used": settle == "consume"}
+            )
             row = await cursor.fetchone()
             if row is not None and settle == "refund":
                 await conn.execute(sql.REFUND_TRIAL, {"user_id": row["user_id"]})
