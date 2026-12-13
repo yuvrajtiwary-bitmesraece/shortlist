@@ -22,14 +22,16 @@ import os
 import re
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-import httpx
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from django.conf import settings
+
+# httpx and cryptography are imported where they're used: only reminders need them,
+# so a new instance doesn't load them for every other page.
+if TYPE_CHECKING:
+    import httpx
+    from cryptography.hazmat.primitives.asymmetric import ec
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +64,7 @@ def b64encode(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
-def target(endpoint: str) -> httpx.URL | None:
+def target(endpoint: str) -> "httpx.URL | None":
     """Where a subscription's messages go, rebuilt from the list above: the host is one of
     Shortlist's own strings (or one DNS label before one of its endings), and only the
     path and query come from the browser. None for any other address."""
@@ -83,6 +85,8 @@ def target(endpoint: str) -> httpx.URL | None:
                 break
     if pinned is None:
         return None
+    import httpx
+
     url = httpx.URL(scheme="https", host=pinned, path=parts.path or "/")
     return url.copy_with(query=parts.query.encode()) if parts.query else url
 
@@ -94,10 +98,12 @@ def allowed_endpoint(endpoint: str) -> bool:
 # --- Shortlist's key pair (VAPID) ---
 
 
-def _private_key() -> ec.EllipticCurvePrivateKey | None:
+def _private_key() -> "ec.EllipticCurvePrivateKey | None":
     raw = settings.VAPID_PRIVATE_KEY
     if not raw:
         return None
+    from cryptography.hazmat.primitives.asymmetric import ec
+
     try:
         secret = b64decode(raw.strip())
         if len(secret) != 32:
@@ -112,7 +118,9 @@ def available() -> bool:
     return _private_key() is not None
 
 
-def _raw_public(key: ec.EllipticCurvePublicKey) -> bytes:
+def _raw_public(key: "ec.EllipticCurvePublicKey") -> bytes:
+    from cryptography.hazmat.primitives import serialization
+
     return key.public_bytes(
         serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
     )
@@ -152,11 +160,14 @@ def encrypt(
     p256dh: str,
     auth: str,
     *,
-    server_key: ec.EllipticCurvePrivateKey | None = None,
+    server_key: "ec.EllipticCurvePrivateKey | None" = None,
     salt: bytes | None = None,
 ) -> bytes:
     """One aes128gcm record for the browser that owns `p256dh` and `auth`. `server_key`
     and `salt` are fresh each time; tests pass the RFC's to check the output."""
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
     ua_public = b64decode(p256dh)
     auth_secret = b64decode(auth)
     server_key = server_key or ec.generate_private_key(ec.SECP256R1())
@@ -197,7 +208,9 @@ class Message:
         return json.dumps(data, ensure_ascii=False).encode()[:MAX_PAYLOAD]
 
 
-def send(client: httpx.Client, endpoint: str, p256dh: str, auth: str, message: Message) -> str:
+def send(client: "httpx.Client", endpoint: str, p256dh: str, auth: str, message: Message) -> str:
+    import httpx
+
     url = target(endpoint)
     if url is None:
         return GONE

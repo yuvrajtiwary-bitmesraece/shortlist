@@ -1,8 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""A cold start loads only what every request needs. pypdf (~170 ms), jwt (~70 ms) and
-qstash (~60 ms) load when a resume is read, a token signed or a task sent. Checked in a
-fresh interpreter: this one has imported everything already."""
+"""A cold start loads only what every request needs. pypdf (~170 ms), jwt (~70 ms),
+qstash (~60 ms), httpx (~65 ms with httpcore) and cryptography (~50 ms) load when a
+resume is read, a token signed, a task sent, someone outside called or a secret read.
+Checked in a fresh interpreter: this one has imported everything already."""
 
 import subprocess
 import sys
@@ -16,7 +17,8 @@ from django.core.wsgi import get_wsgi_application
 get_wsgi_application()
 from django.urls import get_resolver
 get_resolver().url_patterns  # every view module, as the first request loads them
-print(" ".join(m for m in ("pypdf", "jwt", "qstash") if m in sys.modules))
+LATER = ("pypdf", "jwt", "qstash", "httpx", "httpcore", "cryptography")
+print(" ".join(m for m in LATER if m in sys.modules))
 """
 
 

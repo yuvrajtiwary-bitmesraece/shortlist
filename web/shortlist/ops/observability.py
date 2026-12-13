@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Logs and errors (spec 3.18).
 
-- Logs are JSON lines (structlog over the standard library's logging), each with the
+- Logs are JSON lines (the standard library's logging and json), each with the
   request id: Vercel's `x-vercel-id` when it's there, else a new one. The id also goes
   back in the `X-Request-Id` response header, so a user's report can be matched to the
   log. Log calls never include personal data: the code logs ids, routes and counts.
@@ -16,13 +16,15 @@
 This module is imported by the settings, so it must not import Django models.
 """
 
+import json
 import logging
 import re
 from collections.abc import Callable
+from contextvars import ContextVar, Token
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-import structlog
 from django.http import HttpRequest, HttpResponseBase
 
 TRACES_SAMPLE_RATE = 0.1
@@ -45,21 +47,47 @@ DATA_COLLECTION: dict[str, Any] = {
 }
 
 
+# What every log line of the current request carries (the request id).
+_CONTEXT: ContextVar[dict[str, str] | None] = ContextVar("shortlist_log_context", default=None)
+
+
+def bind(**values: str) -> Token[dict[str, str] | None]:
+    """Add `values` to every log line until `unbind(token)`."""
+    return _CONTEXT.set({**(_CONTEXT.get() or {}), **values})
+
+
+def unbind(token: Token[dict[str, str] | None]) -> None:
+    _CONTEXT.reset(token)
+
+
+def bound() -> dict[str, str]:
+    return dict(_CONTEXT.get() or {})
+
+
+class JsonFormatter(logging.Formatter):
+    """One JSON object per line: the bound values (request id), then event, level,
+    logger and an ISO UTC timestamp, and the traceback when there is one."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        line: dict[str, Any] = {
+            **(_CONTEXT.get() or {}),
+            "event": record.getMessage(),
+            "level": record.levelname.lower(),
+            "logger": record.name,
+            "timestamp": datetime.fromtimestamp(record.created, UTC)
+            .isoformat()
+            .replace("+00:00", "Z"),
+        }
+        if record.exc_info:
+            line["exception"] = self.formatException(record.exc_info)
+        if record.stack_info:
+            line["stack"] = self.formatStack(record.stack_info)
+        return json.dumps(line, default=str)
+
+
 def json_formatter() -> logging.Formatter:
     """The LOGGING formatter: one JSON object per line, with the request id."""
-    return structlog.stdlib.ProcessorFormatter(
-        foreign_pre_chain=[
-            structlog.contextvars.merge_contextvars,
-            structlog.stdlib.add_log_level,
-            structlog.stdlib.add_logger_name,
-            structlog.processors.TimeStamper(fmt="iso", utc=True),
-        ],
-        processors=[
-            structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-            structlog.processors.format_exc_info,
-            structlog.processors.JSONRenderer(),
-        ],
-    )
+    return JsonFormatter()
 
 
 def request_id_from(header: str) -> str:
@@ -75,11 +103,11 @@ class RequestIdMiddleware:
 
     def __call__(self, request: HttpRequest) -> HttpResponseBase:
         request_id = request_id_from(request.headers.get("x-vercel-id", ""))
-        tokens = structlog.contextvars.bind_contextvars(request_id=request_id)
+        token = bind(request_id=request_id)
         try:
             response = self.get_response(request)
         finally:
-            structlog.contextvars.reset_contextvars(**tokens)
+            unbind(token)
         response["X-Request-Id"] = request_id
         return response
 

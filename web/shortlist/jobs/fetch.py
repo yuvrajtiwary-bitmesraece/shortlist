@@ -14,18 +14,21 @@ service or anything on a private network. So:
 - 8 seconds in total, and a byte cap on the decoded body (a gzip bomb hits the cap).
 """
 
+import functools
 import ipaddress
 import socket
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import SplitResult, urljoin, urlsplit
 
-import httpcore
-import httpx
-
 from shortlist.common import outside
+
+# httpx and httpcore are imported where they're used, so a new instance serving a
+# page that fetches nothing doesn't load them.
+if TYPE_CHECKING:
+    import httpx
 
 TIMEOUT_S = 8.0
 MAX_HTML_BYTES = 2 * 1024 * 1024
@@ -107,30 +110,39 @@ def check_url(url: str) -> SplitResult:
     return parts
 
 
-class _PublicOnlyBackend(httpcore.SyncBackend):
-    """Resolves, checks and connects in one place: the address connected to is the
-    one that was checked. TLS still verifies the certificate against the host name."""
+@functools.cache
+def _public_only_backend() -> type:
+    import httpcore
 
-    def connect_tcp(
-        self,
-        host: str,
-        port: int,
-        timeout: float | None = None,
-        local_address: str | None = None,
-        socket_options: Iterable[Any] | None = None,
-    ) -> httpcore.NetworkStream:
-        address = public_addresses(host, port)[0]
-        return super().connect_tcp(address, port, timeout, local_address, socket_options)
+    class PublicOnlyBackend(httpcore.SyncBackend):
+        """Resolves, checks and connects in one place: the address connected to is the
+        one that was checked. TLS still verifies the certificate against the host name."""
+
+        def connect_tcp(
+            self,
+            host: str,
+            port: int,
+            timeout: float | None = None,
+            local_address: str | None = None,
+            socket_options: Iterable[Any] | None = None,
+        ) -> httpcore.NetworkStream:
+            address = public_addresses(host, port)[0]
+            return super().connect_tcp(address, port, timeout, local_address, socket_options)
+
+    return PublicOnlyBackend
 
 
-def client() -> httpx.Client:
+def client() -> "httpx.Client":
+    import httpcore
+    import httpx
+
     transport = httpx.HTTPTransport(retries=0)
     # httpx has no DNS hook; its transport wraps an httpcore pool, which accepts a
     # network backend. test_fetch.py checks this wiring stays in place.
     transport._pool = httpcore.ConnectionPool(
         ssl_context=outside.ssl_context(),  # built once: see common/outside.py
         max_connections=4,
-        network_backend=_PublicOnlyBackend(),
+        network_backend=_public_only_backend()(),
     )
     return httpx.Client(transport=transport, follow_redirects=False, trust_env=False)
 
@@ -143,6 +155,8 @@ def fetch(
     timeout: float = TIMEOUT_S,
 ) -> Fetched:
     """`timeout` (at most TIMEOUT_S) covers the whole fetch, redirects included."""
+    import httpx
+
     outside.guard("a job link")
     deadline = time.monotonic() + min(TIMEOUT_S, timeout)
     current = url

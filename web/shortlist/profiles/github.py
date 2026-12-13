@@ -19,8 +19,6 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
-import httpx
-
 from shortlist.common import outside
 
 logger = logging.getLogger(__name__)
@@ -97,6 +95,8 @@ def clean_username(value: str) -> str:
 
 
 def fetch(username: str, token: str) -> dict[str, Any]:
+    import httpx
+
     outside.guard("GitHub")
     if not token:
         raise GitHubError(NOT_CONFIGURED)
@@ -170,6 +170,8 @@ def _not_found(username: str) -> GitHubError:
 
 def _get(url: str, params: dict[str, Any], username: str) -> Any:
     """One REST request without a token; GitHubError with a message for the user."""
+    import httpx
+
     try:
         response = outside.client().get(url, params=params, headers=REST_HEADERS, timeout=TIMEOUT_S)
     except httpx.HTTPError as exc:
