@@ -422,10 +422,18 @@
     return button;
   }
 
+  // Every part loads as its own request. htmx queues requests per source element and
+  // keeps only the newest waiting one; with no source they'd all share <body>, so when
+  // a run ended, the resume, messages and people cards were dropped until a reload.
+  function load(url, selector) {
+    const target = document.querySelector(selector);
+    if (!window.htmx || !url || !target) return Promise.resolve();
+    return window.htmx.ajax("GET", url, { source: target, target, swap: "innerHTML" });
+  }
+
   function loadReview() {
-    if (!window.htmx || !state.runId) return;
-    const url = root.dataset.reviewUrl.replace(PLACEHOLDER_ID, state.runId);
-    window.htmx.ajax("GET", url, { target: "#question", swap: "innerHTML" });
+    if (!state.runId) return;
+    load(root.dataset.reviewUrl.replace(PLACEHOLDER_ID, state.runId), "#question");
   }
 
   function reviewAnswer() {
@@ -449,12 +457,8 @@
   }
 
   function refreshResume() {
-    if (window.htmx && root.dataset.resumeUrl && document.getElementById("resume")) {
-      window.htmx.ajax("GET", root.dataset.resumeUrl, { target: "#resume", swap: "innerHTML" });
-    }
-    if (window.htmx && root.dataset.messagesUrl && document.getElementById("messages")) {
-      window.htmx.ajax("GET", root.dataset.messagesUrl, { target: "#messages", swap: "innerHTML" });
-    }
+    load(root.dataset.resumeUrl, "#resume");
+    load(root.dataset.messagesUrl, "#messages");
     refreshCards();
   }
 
@@ -462,12 +466,9 @@
   // resume: after a run, or the job's first read (HX-Trigger job-changed), they're
   // drawn again so nothing on the page is from before. data-cards: "url #target|…".
   function refreshCards() {
-    if (!window.htmx) return;
     for (const pair of (root.dataset.cards || "").split("|")) {
       const [url, target] = pair.split(" ");
-      if (url && target && document.querySelector(target)) {
-        window.htmx.ajax("GET", url, { target, swap: "innerHTML" });
-      }
+      if (target) load(url, target);
     }
   }
   document.body.addEventListener("job-changed", refreshCards);
@@ -530,13 +531,11 @@
   }
 
   function loadFit() {
-    if (!window.htmx) return Promise.resolve();
-    return window.htmx.ajax("GET", root.dataset.fitUrl, { target: "#fit", swap: "innerHTML" });
+    return load(root.dataset.fitUrl, "#fit");
   }
 
   function loadReady() {
-    if (!window.htmx || !readyBox || !root.dataset.readyUrl) return Promise.resolve();
-    return window.htmx.ajax("GET", root.dataset.readyUrl, { target: "#run-ready", swap: "innerHTML" });
+    return load(root.dataset.readyUrl, "#run-ready");
   }
 
   function stopped(status) {
