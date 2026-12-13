@@ -34,8 +34,8 @@
 </head>
 <body class="flex min-h-dvh flex-col" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
   <a href="#main" class="skip-link">Skip to content</a>
-  <header class="site-header">
-    <div class="page flex items-center justify-between gap-3 py-3">
+  <header class="site-header{% if user.is_authenticated %} site-header-split{% endif %}">
+    <div class="page flex items-center justify-between gap-3 py-3{% if user.is_authenticated %} max-md:pb-0{% endif %}">
       <a href="{% url 'home' %}" class="logo-link" aria-label="Shortlist home">
         {% include "includes/logo_tile.html" %}
         <span>Shortlist</span>
@@ -58,13 +58,15 @@
         <a href="{% url 'account_login' %}" class="btn btn-secondary">Sign in</a>
       {% endif %}
     </div>
-    {% if user.is_authenticated %}
-      {# Phones: the same links on a row of their own, scrolling sideways if they must. #}
-      <nav aria-label="Main on small screens" class="page -mt-1 flex gap-1 overflow-x-auto pb-2.5 [mask-image:linear-gradient(90deg,#000_85%,transparent)] [scrollbar-width:none] md:hidden">
-        {% include "includes/nav_links.html" %}
-      </nav>
-    {% endif %}
   </header>
+  {% if user.is_authenticated %}
+    {# Phones: the links on a bar of their own (sideways if they must) that stays at the top while the header above scrolls away. #}
+    <nav aria-label="Main on small screens" class="phone-nav md:hidden">
+      <div class="page flex gap-1 overflow-x-auto pt-2 pb-2.5 [mask-image:linear-gradient(90deg,#000_85%,transparent)] [scrollbar-width:none]">
+        {% include "includes/nav_links.html" %}
+      </div>
+    </nav>
+  {% endif %}
 
   {% if in_demo %}
     <div class="border-b border-sky-500/20 bg-sky-500/10">
