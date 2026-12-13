@@ -1,0 +1,9 @@
+{# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary · SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 #}{% extends "base.html" %}
+{% block head_title %}Try that again · Shortlist{% endblock head_title %}
+{% block content %}
+<section class="card mx-auto max-w-md">
+  <h1 class="text-2xl font-semibold">That page was out of date</h1>
+  <p class="mt-2 text-ink-400">It was open from before you signed in or out, so we couldn't accept what it sent. Nothing was changed. Go back, reload the page, and try again.</p>
+  <a href="{{ back|default:'/' }}" class="btn btn-primary mt-6">{% if back %}Go back{% else %}Go home{% endif %}</a>
+</section>
+{% endblock content %}

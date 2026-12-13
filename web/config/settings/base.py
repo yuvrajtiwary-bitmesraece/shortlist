@@ -186,6 +186,7 @@ SESSION_COOKIE_AGE = 60 * 60 * 24 * 30  # 30 days
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
+CSRF_FAILURE_VIEW = "shortlist.common.views.csrf_failure"  # says what to do, not a bare 403
 
 # --- Security headers ---
 SECURE_CONTENT_TYPE_NOSNIFF = True
