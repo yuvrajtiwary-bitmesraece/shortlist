@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
+from typing import Any
 
 import yaml
 
@@ -20,13 +21,19 @@ _EDGE_AFTER = r"(?![A-Za-z0-9+#])"
 
 
 @cache
+def _aliases() -> dict[Any, Any]:
+    """skills_aliases.yaml, read once. LibYAML's loader when it's there: the pure
+    Python one takes ~20 ms of a cold start for this file."""
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+    text = (files("shortlist_ai.verify") / "skills_aliases.yaml").read_text(encoding="utf-8")
+    return dict(yaml.load(text, Loader=loader))  # noqa: S506 (a safe loader)
+
+
+@cache
 def vocabulary() -> dict[str, tuple[str, ...]]:
     """canonical term → its spellings (from skills_aliases.yaml)."""
-    raw = yaml.safe_load(
-        (files("shortlist_ai.verify") / "skills_aliases.yaml").read_text(encoding="utf-8")
-    )
     vocab: dict[str, tuple[str, ...]] = {}
-    for canonical, aliases in raw.items():
+    for canonical, aliases in _aliases().items():
         spellings = {str(canonical), *(str(a) for a in aliases or [])}
         vocab[str(canonical)] = tuple(sorted(spellings, key=len, reverse=True))
     return vocab
@@ -59,10 +66,7 @@ def terms_in(text: str) -> set[str]:
 
 @cache
 def _display_names() -> dict[str, str]:
-    raw = yaml.safe_load(
-        (files("shortlist_ai.verify") / "skills_aliases.yaml").read_text(encoding="utf-8")
-    )
-    return {str(k): str((v or [k])[0]) for k, v in raw.items()}
+    return {str(k): str((v or [k])[0]) for k, v in _aliases().items()}
 
 
 def display_name(canonical: str) -> str:

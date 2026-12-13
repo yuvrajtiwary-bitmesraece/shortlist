@@ -6,6 +6,7 @@ interrupt, unproven edits, the PDF upload and a retry after a failed upload, and
 messages written after approval. The Postgres version of the happy path is in
 test_runs_db.py (CI)."""
 
+import asyncio
 import hashlib
 import io
 import uuid
@@ -15,11 +16,12 @@ from typing import Any
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
+from pydantic import BaseModel
 from pypdf import PdfReader
 
 from shortlist_ai.graphs.application import graph as graph_module
 from shortlist_ai.graphs.application.deps import Deps, RunFailure
-from shortlist_ai.llm import FakeLLM, LLMRateLimited, fake_defaults
+from shortlist_ai.llm import FakeLLM, LLMRateLimited, Task, fake_defaults
 from shortlist_ai.outreach import drafts as outreach_drafts
 from shortlist_ai.resumes import store as resume_store
 from shortlist_ai.resumes.content import items
@@ -353,7 +355,43 @@ async def test_a_failed_upload_retries_from_the_pdf_step(
     events, _ = await drive(retry, None, config)
     assert [e["step"] for e in events] == ["render_pdf"] * 2 + ["draft_outreach"] * 2
     assert len(storage.objects) == 1 and len(resumes.approved) == 1
-    assert tasks(llm) == ["parse_job", "fit_check", "draft_resume", "verify_claims", "why_me"]
+    # The line was asked for beside the PDF that failed, and again beside the retry.
+    asked = ["parse_job", "fit_check", "draft_resume", "verify_claims", "why_me", "why_me"]
+    assert tasks(llm) == asked
+
+
+async def test_the_why_me_line_is_asked_for_while_the_pdf_is_made(
+    world: World,  # noqa: F811
+    resumes: Resumes,
+) -> None:
+    asking = asyncio.Event()
+
+    class Asking(FakeLLM):
+        async def structured[M: BaseModel](
+            self, task: Task, schema: type[M], system: str, user: str, *, max_output_tokens: int
+        ) -> Any:
+            if task == "why_me":
+                asking.set()
+            return await super().structured(
+                task, schema, system, user, max_output_tokens=max_output_tokens
+            )
+
+    class Uploading(MemoryStorage):
+        async def put(self, key: str, body: bytes, content_type: str) -> None:
+            # One after the other, the line would wait for this upload: it never comes.
+            await asyncio.wait_for(asking.wait(), 5)
+            await super().put(key, body, content_type)
+
+    llm = Asking({"parse_job": [PARSED], "fit_check": [FIT]}, defaults=fake_defaults())
+    storage = Uploading()
+    graph = compile_graph(llm, storage)
+    state, config = start()
+    await drive(graph, state, config)
+    await drive(graph, Command(resume={"decisions": {}}), config)
+    assert len(storage.objects) == 1
+    assert tasks(llm).count("why_me") == 1  # the messages step used the line it got
+    (written,) = resumes.outreach
+    assert written["drafts"][2]["meta"]["why_me"]
 
 
 async def test_a_storage_error_message_reaches_the_user(

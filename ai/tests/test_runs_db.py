@@ -131,8 +131,7 @@ async def _insert_evidence(db: Database, user_id: uuid.UUID) -> None:
             f"Experience › Test › bullet {i + 1}",
             text,
         )
-    async with db.connection() as conn:
-        await embed_pending(conn, FakeEmbedder(), user_id)
+    await embed_pending(db, FakeEmbedder(), user_id)
 
 
 async def _insert_job(db: Database, owner: uuid.UUID, sha: str = "") -> uuid.UUID:
@@ -189,8 +188,7 @@ async def _insert_entry(db: Database, user_id: uuid.UUID) -> None:
                skills = '{Python,Django,PostgreSQL}' WHERE user_id = %s""",
         user_id,
     )
-    async with db.connection() as conn:
-        await embed_pending(conn, FakeEmbedder(), user_id)
+    await embed_pending(db, FakeEmbedder(), user_id)
 
 
 @pytest.fixture
