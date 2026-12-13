@@ -22,8 +22,10 @@ from ..llm import (
     LLMOverloaded,
     LLMRateLimited,
     TransientError,
+    daily_quota_hit,
     google_reason,
     key_rejected,
+    network_errors,
     retry_delay_seconds,
 )
 from ..settings import Settings
@@ -90,7 +92,7 @@ class GeminiEmbedder:
         except errors.ClientError as exc:
             if exc.code == 429:
                 logger.info("embed rate limited retry_after=%s", retry_delay_seconds(exc))
-                raise LLMRateLimited() from exc
+                raise LLMRateLimited(daily=daily_quota_hit(exc)) from exc
             if exc.code in (401, 403) or (exc.code == 400 and key_rejected(exc)):
                 logger.warning("embed key refused model=%s %s", self.model, google_reason(exc))
                 raise LLMKeyInvalid() from exc
@@ -98,6 +100,8 @@ class GeminiEmbedder:
             raise LLMError() from exc
         except errors.ServerError as exc:  # 5xx, such as "model is overloaded"
             raise TransientError(google_reason(exc)) from exc
+        except network_errors() as exc:  # the connection failed, not Google's answer
+            raise TransientError(f"connection: {type(exc).__name__}") from exc
         vectors = [list(e.values or []) for e in response.embeddings or []]
         if len(vectors) != len(texts) or any(len(v) != self._dim for v in vectors):
             # Guards the "one aggregated vector" trap and dimension mistakes.

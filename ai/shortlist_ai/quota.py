@@ -89,6 +89,10 @@ def daily_limit(reset: str) -> str:
     return f"Your free daily limit is used; it resets at {reset}."
 
 
+# A per-minute limit on the user's own key: it passes in a minute, so no reset time.
+KEY_BUSY = "Your Gemini key hit Google's per-minute limit. Try again in a minute."
+
+
 class Refused(Exception):
     """This request can't use AI right now. `message` is shown to the user."""
 
@@ -363,7 +367,7 @@ def own_key_message(billing: str, exc: LLMError, now: datetime) -> str | None:
     if isinstance(exc, LLMKeyInvalid):
         return KEY_INVALID
     if isinstance(exc, LLMRateLimited):
-        return daily_limit(reset_label(now))
+        return daily_limit(reset_label(now)) if exc.daily else KEY_BUSY
     return None
 
 

@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from pydantic import BaseModel
 
@@ -584,3 +585,47 @@ async def test_chat_clients_are_reused_within_an_event_loop(
     client._chat(MAIN, 200)
     client._chat(FALLBACK, 100)
     assert built == [(MAIN, 100), (MAIN, 200), (FALLBACK, 100)]
+
+
+@pytest.mark.parametrize(
+    "dropped",
+    [
+        lambda: httpx.ConnectError("connection refused"),
+        lambda: httpx.RemoteProtocolError("peer closed connection without a response"),
+        lambda: httpx.ReadTimeout("no answer in time"),
+    ],
+)
+async def test_a_dropped_connection_is_tried_again_not_a_failure(
+    monkeypatch: pytest.MonkeyPatch, no_sleep: list[float], dropped: Any
+) -> None:
+    """Not Google's answer: the connection failed. Before, it escaped every handler and
+    the step failed at once; now it's tried again like a 503."""
+    client = gemini_answering(monkeypatch, [dropped(), "ok"])
+    result = await client.structured("extract_profile", Answer, "s", "u", max_output_tokens=10)
+    assert result.model == FALLBACK
+
+
+async def test_a_per_minute_limit_isnt_called_a_daily_one(router: ModelRouter) -> None:
+    sdk = ScriptedSDK(router, [RateLimitHit(None)] * 4)
+    with pytest.raises(LLMRateLimited) as info:
+        await call(sdk)
+    assert not info.value.daily
+
+
+async def test_main_and_fallback_out_for_the_day_is_a_daily_limit(router: ModelRouter) -> None:
+    sdk = ScriptedSDK(router, [RateLimitHit(None, daily=True)] * 2 + [LLMBadOutput()] * 2)
+    with pytest.raises(LLMRateLimited) as first:
+        await call(sdk)
+    sdk.outcomes = [LLMBadOutput()] * 2
+    with pytest.raises(LLMRateLimited) as later:  # remembered: neither is asked again
+        await call(sdk)
+    assert first.value.daily and later.value.daily
+
+
+async def test_one_main_model_out_for_the_day_and_one_busy_isnt_daily(router: ModelRouter) -> None:
+    sdk = ScriptedSDK(
+        router, [RateLimitHit(None, daily=True), RateLimitHit(None)] + [LLMBadOutput()] * 2
+    )
+    with pytest.raises(LLMRateLimited) as info:
+        await call(sdk)
+    assert not info.value.daily  # the fallback's limit passes in a minute
