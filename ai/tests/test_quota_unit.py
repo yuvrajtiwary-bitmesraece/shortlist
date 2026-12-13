@@ -188,6 +188,23 @@ def test_real_mode_builds_clients_on_the_users_key(settings: Settings) -> None:
     assert isinstance(cast(Any, payer.embedder)._inner, GeminiEmbedder)
 
 
+def test_a_users_clients_are_kept_and_never_shared(settings: Settings) -> None:
+    real = settings.model_copy(update={"llm_mode": "real"})
+
+    def clients(key: str, user: uuid.UUID = USER) -> tuple[Any, Any]:
+        payer = quota.own_payer(None, real, user, key, FakeLLM(), FakeEmbedder())
+        return cast(Any, payer.llm)._inner, cast(Any, payer.embedder)._inner
+
+    first = clients("AIzaKeyOne")
+    assert clients("AIzaKeyOne") == first  # the next request reuses them
+    other = clients("AIzaKeyTwo", uuid.uuid4())
+    assert other[0] is not first[0] and other[1] is not first[1]
+    assert other[0]._api_key == "AIzaKeyTwo"
+    for i in range(quota.OWN_CLIENTS_KEPT):
+        clients(f"AIzaKey{i:03}")
+    assert clients("AIzaKeyOne")[0] is not first[0]  # the oldest went
+
+
 @pytest.mark.parametrize(
     "found",
     [

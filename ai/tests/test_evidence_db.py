@@ -16,7 +16,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from shortlist_ai.db import Database
-from shortlist_ai.embed.embedder import FakeEmbedder
+from shortlist_ai.embed.embedder import FakeEmbedder, Kind
 from shortlist_ai.embed.search import search
 from shortlist_ai.embed.store import embed_pending
 
@@ -91,9 +91,9 @@ async def test_embed_pending_stores_vectors_once(db: Database, users: list[uuid.
     alice, _ = users
     await _insert_evidence(db, alice, BULLETS)
     embedder = FakeEmbedder()
+    assert await embed_pending(db, embedder, alice) == len(BULLETS)
+    assert await embed_pending(db, embedder, alice) == 0  # nothing left to do
     async with db.connection() as conn:
-        assert await embed_pending(conn, embedder, alice) == len(BULLETS)
-        assert await embed_pending(conn, embedder, alice) == 0  # nothing left to do
         cursor = await conn.execute(
             "SELECT count(*) AS n FROM evidence_items "
             "WHERE user_id = %s AND embedding IS NOT NULL AND embedding_model = %s",
@@ -104,27 +104,42 @@ async def test_embed_pending_stores_vectors_once(db: Database, users: list[uuid.
     assert len(embedder.calls) == 1 and embedder.calls[0][1] == "document"
 
 
+async def test_no_connection_is_held_while_google_answers(
+    db: Database, users: list[uuid.UUID]
+) -> None:
+    alice, _ = users
+    await _insert_evidence(db, alice, BULLETS[:2])
+    pool = await db.pool()
+    in_use: list[int] = []
+
+    class Watching(FakeEmbedder):
+        async def embed(self, texts: list[str], kind: Kind) -> list[list[float]]:
+            stats = pool.get_stats()
+            in_use.append(stats["pool_size"] - stats["pool_available"])
+            return await super().embed(texts, kind)
+
+    assert await embed_pending(db, Watching(), alice) == 2
+    assert in_use == [0]
+
+
 async def test_a_new_embedding_model_re_embeds(db: Database, users: list[uuid.UUID]) -> None:
     alice, _ = users
     await _insert_evidence(db, alice, BULLETS[:2])
-    async with db.connection() as conn:
-        await embed_pending(conn, FakeEmbedder(model="old-model"), alice)
-        assert await embed_pending(conn, FakeEmbedder(model="new-model"), alice) == 2
+    await embed_pending(db, FakeEmbedder(model="old-model"), alice)
+    assert await embed_pending(db, FakeEmbedder(model="new-model"), alice) == 2
 
 
 async def test_embed_only_the_given_ids(db: Database, users: list[uuid.UUID]) -> None:
     alice, _ = users
     ids = await _insert_evidence(db, alice, BULLETS[:3])
-    async with db.connection() as conn:
-        assert await embed_pending(conn, FakeEmbedder(), alice, ids[:1]) == 1
+    assert await embed_pending(db, FakeEmbedder(), alice, ids[:1]) == 1
 
 
 async def test_hybrid_search_finds_the_right_bullets(db: Database, users: list[uuid.UUID]) -> None:
     alice, _ = users
     await _insert_evidence(db, alice, BULLETS)
     embedder = FakeEmbedder()
-    async with db.connection() as conn:
-        await embed_pending(conn, embedder, alice)
+    await embed_pending(db, embedder, alice)
 
     results = await search(
         db,
@@ -146,9 +161,8 @@ async def test_search_never_crosses_users_or_returns_archived_items(
     await _insert_evidence(db, alice, ["Built Kafka consumers in Go"], archived=True)
     await _insert_evidence(db, bob, ["Built Kafka consumers in Go"])
     embedder = FakeEmbedder()
-    async with db.connection() as conn:
-        await embed_pending(conn, embedder, alice)
-        await embed_pending(conn, embedder, bob)
+    await embed_pending(db, embedder, alice)
+    await embed_pending(db, embedder, bob)
 
     (alice_hits,) = await search(db, embedder, alice, ["Kafka consumers in Go"])
     (bob_hits,) = await search(db, embedder, bob, ["Kafka consumers in Go"])

@@ -9,10 +9,12 @@ Verified 2026-12-06 (docs/spec-deltas.md):
   Content to get one vector per text.
 """
 
+import asyncio
 import hashlib
 import logging
 import math
 import re
+import weakref
 from typing import Any, Literal, Protocol
 
 from ..llm import (
@@ -78,6 +80,24 @@ class GeminiEmbedder:
         self._api_key = api_key
         self._timeout_ms = settings.llm_call_timeout_s * 1000
         self._budget_s = settings.llm_retry_budget_s
+        # One client per event loop, kept: building one costs ~40 ms of CPU (two HTTP
+        # clients and their CA bundle), and a kept one reuses its TLS connection to
+        # Google. Its connections belong to the loop that opened them.
+        self._clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, Any] = (
+            weakref.WeakKeyDictionary()
+        )
+
+    def _client(self) -> Any:
+        loop = asyncio.get_running_loop()
+        client = self._clients.get(loop)
+        if client is None:
+            from google import genai  # heavy: import lazily
+            from google.genai import types
+
+            client = self._clients[loop] = genai.Client(
+                api_key=self._api_key, http_options=types.HttpOptions(timeout=self._timeout_ms)
+            )
+        return client
 
     async def _embed_batch(self, client: Any, texts: list[str], kind: Kind) -> list[list[float]]:
         from google.genai import errors, types
@@ -109,28 +129,20 @@ class GeminiEmbedder:
         return vectors
 
     async def embed(self, texts: list[str], kind: Kind) -> list[list[float]]:
-        from google import genai  # heavy: import lazily
-        from google.genai import types
-
-        client = genai.Client(
-            api_key=self._api_key, http_options=types.HttpOptions(timeout=self._timeout_ms)
-        )
+        client = self._client()
         backoff = Backoff(self._budget_s)  # shared by every batch of this call
-        try:
-            vectors: list[list[float]] = []
-            for start in range(0, len(texts), BATCH_SIZE):
-                batch = texts[start : start + BATCH_SIZE]
-                while True:
-                    try:
-                        vectors += await self._embed_batch(client, batch, kind)
-                        break
-                    except TransientError as exc:
-                        logger.info("embed transient error model=%s: %s", self.model, exc)
-                        if not await backoff.wait():
-                            raise LLMOverloaded() from exc
-            return vectors
-        finally:
-            await client.aio.aclose()
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), BATCH_SIZE):
+            batch = texts[start : start + BATCH_SIZE]
+            while True:
+                try:
+                    vectors += await self._embed_batch(client, batch, kind)
+                    break
+                except TransientError as exc:
+                    logger.info("embed transient error model=%s: %s", self.model, exc)
+                    if not await backoff.wait():
+                        raise LLMOverloaded() from exc
+        return vectors
 
 
 def get_embedder(settings: Settings) -> Embedder:

@@ -90,10 +90,9 @@ async def embed(
     own = await quota.saved_payer(db, settings, body.user_id, llm, embedder)
 
     async def run(payer: quota.Payer | None) -> int:
-        async with db.connection() as conn:
-            return await embed_pending(
-                conn, _embedder(payer, db, embedder), body.user_id, body.evidence_ids
-            )
+        return await embed_pending(
+            db, _embedder(payer, db, embedder), body.user_id, body.evidence_ids
+        )
 
     try:
         count = await quota.own_first(db, body.user_id, own, run)

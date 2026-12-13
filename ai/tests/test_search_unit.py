@@ -137,6 +137,27 @@ async def test_gemini_embedder_sends_one_content_per_text_in_batches(
     assert requests[0]["model"] == "gemini-embedding-2"
 
 
+async def test_gemini_embedder_keeps_its_client_between_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from google import genai
+
+    built: list[FakeClient] = []
+
+    class Counted(FakeClient):
+        def __init__(self, **kwargs: Any) -> None:
+            super().__init__(**kwargs)
+            built.append(self)
+
+    monkeypatch.setattr(genai, "Client", Counted)
+    settings = Settings(_env_file=None, ai_jwt_secret=SECRET, gemini_api_key="k")
+    embedder = GeminiEmbedder(settings, "k")
+    await embedder.embed(["a"], "query")
+    await embedder.embed(["b"], "document")
+    assert len(built) == 1  # no new client (and TLS handshake) per call
+    assert len(built[0].models.requests) == 2
+
+
 async def test_gemini_embedder_refuses_an_aggregated_reply(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

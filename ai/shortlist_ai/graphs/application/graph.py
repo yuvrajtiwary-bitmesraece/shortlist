@@ -20,6 +20,7 @@ side effects live in the nodes before and after them.
 
 import asyncio
 import hashlib
+import logging
 import secrets
 from dataclasses import asdict
 from typing import Any, Literal, TypedDict
@@ -36,7 +37,7 @@ from ...jobs import store as job_store
 from ...jobs.knockouts import Knockout, ProfileFacts, knockouts, question
 from ...jobs.schema import ParsedJob
 from ...outreach import drafts as outreach_drafts
-from ...outreach.why_me import why_me_line
+from ...outreach.why_me import Line, why_me_line
 from ...pdf import renderer
 from ...resumes import store as resume_store
 from ...resumes.content import iter_bullets
@@ -46,6 +47,8 @@ from ...verify.critic import critique
 from . import claims, draft, review
 from .deps import Deps, RunFailure
 from .fit import Requirement, fit_check, requirements_from, resolve, score
+
+logger = logging.getLogger(__name__)
 
 EVIDENCE_PER_REQUIREMENT = 3
 MAX_DRAFTS = 3  # the first draft and at most 2 redrafts (spec 3.6 node 9)
@@ -81,6 +84,7 @@ class RunState(TypedDict, total=False):
     approved: bool
     final_content: dict[str, Any]
     pdf: dict[str, Any]  # path, pages, dropped, share_token
+    why_me: dict[str, Any]  # text, evidence_ids, left_out: asked for while the PDF is made
     outreach: list[dict[str, Any]]  # outreach_drafts rows, written by finalize
     done_message: str
 
@@ -376,7 +380,32 @@ def build(deps: Deps) -> StateGraph[RunState]:
     def after_review(state: RunState) -> Literal["human_review", "render_pdf"]:
         return "render_pdf" if state.get("approved") else "human_review"
 
+    async def ask_why_me(state: RunState) -> dict[str, Any]:
+        line = await why_me_line(
+            deps.llm, state["job"], state["fit"]["requirements"], state.get("evidence") or {}
+        )
+        return {
+            "text": line.text,
+            "evidence_ids": list(line.evidence_ids),
+            "left_out": line.left_out,
+        }
+
     async def render_pdf(state: RunState) -> RunState:
+        # The "why me" line needs the fit report, not the PDF: ask for it while the PDF
+        # is made, so an approval waits for the slower of the two instead of both.
+        asked = asyncio.create_task(ask_why_me(state))
+        try:
+            made = await make_pdf(state)
+        except BaseException:
+            asked.cancel()
+            raise
+        try:
+            return {**made, "why_me": await asked}
+        except Exception:  # never undo an approved PDF: the messages step asks again
+            logger.warning("why_me line beside the PDF failed", exc_info=True)
+            return made
+
+    async def make_pdf(state: RunState) -> RunState:
         emit("step_started", "render_pdf", "Making your one-page PDF…")
         user_id = UUID(state["user_id"])
         header = await resume_store.header(deps.db, user_id)
@@ -424,9 +453,10 @@ def build(deps: Deps) -> StateGraph[RunState]:
     async def draft_outreach(state: RunState) -> RunState:
         emit("step_started", "draft_outreach", "Writing your messages…")
         who = await outreach_drafts.sender(deps.db, UUID(state["user_id"]), UUID(state["job_id"]))
-        line = await why_me_line(
-            deps.llm, state["job"], state["fit"]["requirements"], state.get("evidence") or {}
-        )
+        asked = state.get("why_me")
+        if asked is None:  # a run whose PDF was made before the line was asked alongside
+            asked = await ask_why_me(state)
+        line = Line(asked["text"], tuple(asked["evidence_ids"]), asked["left_out"])
         if line.left_out:
             emit("warning", "draft_outreach", line.left_out)
         rows = outreach_drafts.compose(

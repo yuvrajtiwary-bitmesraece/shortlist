@@ -20,6 +20,7 @@ logged, never returned and never put in a prompt.
 
 import logging
 import math
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -228,6 +229,27 @@ def app_payer(db: Database | None, billing: str, llm: LLMClient, embedder: Embed
     return Payer(billing, APP, MeteredLLM(llm, db, APP), MeteredEmbedder(embedder, db, APP))
 
 
+# Clients on users' own keys, kept across requests: building them costs CPU, and kept
+# ones reuse their TLS connections to Google. Keyed by the key itself (exact, so two
+# users never share one), which these clients hold in memory anyway; the oldest goes
+# when there are more than OWN_CLIENTS_KEPT.
+OWN_CLIENTS_KEPT = 32
+_own_clients: OrderedDict[str, tuple[Settings, GeminiLLM, GeminiEmbedder]] = OrderedDict()
+
+
+def _clients_for(settings: Settings, key: str) -> tuple[GeminiLLM, GeminiEmbedder]:
+    kept = _own_clients.get(key)
+    if kept is not None and kept[0] is settings:
+        _own_clients.move_to_end(key)
+        return kept[1], kept[2]
+    llm, embedder = GeminiLLM(settings, key), GeminiEmbedder(settings, key)
+    _own_clients[key] = (settings, llm, embedder)
+    _own_clients.move_to_end(key)
+    while len(_own_clients) > OWN_CLIENTS_KEPT:
+        _own_clients.popitem(last=False)
+    return llm, embedder
+
+
 def own_payer(
     db: Database | None,
     settings: Settings,
@@ -243,7 +265,7 @@ def own_payer(
     if settings.llm_mode == "fake":
         llm, embedder = app_llm, app_embedder
     else:
-        llm, embedder = GeminiLLM(settings, key), GeminiEmbedder(settings, key)
+        llm, embedder = _clients_for(settings, key)
     owner = str(user_id)
     return Payer(OWN_KEY, owner, MeteredLLM(llm, db, owner), MeteredEmbedder(embedder, db, owner))
 
