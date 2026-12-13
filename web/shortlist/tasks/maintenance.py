@@ -40,7 +40,7 @@ from django.tasks import task
 from django.utils import timezone
 
 from shortlist.accounts.models import FreeUse
-from shortlist.common.models import RateCounter
+from shortlist.common.models import RateCounter, WorkClaim
 from shortlist.emails.models import CompanyMail, EmailContact, MailForm
 from shortlist.integrations.earlybird.models import DeadLetter, LinkCode
 from shortlist.jobs.models import Job, UserJob
@@ -162,6 +162,8 @@ def maintenance() -> dict[str, int]:
             archived_at__isnull=False, embedding__isnull=False
         ).update(embedding=None, embedding_model=""),
         "rate_counters": RateCounter.objects.filter(window_start__lt=now - 2 * days).delete()[0],
+        # Claims left by a function stopped mid-search (common/locks.py): lapsed anyway.
+        "work_claims": WorkClaim.objects.filter(until__lt=now - days).delete()[0],
         "free_uses": FreeUse.objects.filter(
             trial_runs_left__gte=settings.TRIAL_RUNS_PER_USER, updated_at__lt=now - 2 * days
         ).delete()[0],

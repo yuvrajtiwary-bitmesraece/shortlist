@@ -596,21 +596,24 @@ def find(user: User, job: Job, now: datetime | None = None) -> Result:
     paid = referrers.exa_turn(user, ratelimit.EMAIL_SEARCHES, when)
     if not paid.key and paid.why == own.DAILY:
         return Result(error=DAILY)
-    with transaction.atomic():
-        if not locks.try_xact_lock("emails", user.pk, job.pk):
+    # Claimed, not locked in a transaction: the look waits on company sites, DNS and
+    # Exa for seconds, and holds no database connection meanwhile.
+    with locks.held("emails", user.pk, job.pk) as ours:
+        if not ours:
             own.give_back(user, ratelimit.EMAIL_SEARCHES, paid, when)
             return Result(error=ALREADY_RUNNING)
         mail, cost, trouble = _look(job, company, when, paid)
-        if cost:
-            domain, counts = (mail.domain, mail.counts) if mail else ("", {})
-            _record(user, job, domain, cost, counts, paid=paid)
-        else:
-            # Exa wasn't asked (the domain and its addresses were known from the last 7
-            # days, or there was no budget) or it failed: not one of today's free searches.
-            own.give_back(user, ratelimit.EMAIL_SEARCHES, paid, when)
-        if mail is None:
-            return Result(error=trouble or NO_DOMAIN.format(company=company))
-        given = _give(user, job, mail)
+        with transaction.atomic():
+            if cost:
+                domain, counts = (mail.domain, mail.counts) if mail else ("", {})
+                _record(user, job, domain, cost, counts, paid=paid)
+            else:
+                # Exa wasn't asked (the domain and its addresses were known from the last
+                # 7 days, or there was no budget) or it failed: not a free search used.
+                own.give_back(user, ratelimit.EMAIL_SEARCHES, paid, when)
+            if mail is None:
+                return Result(error=trouble or NO_DOMAIN.format(company=company))
+            given = _give(user, job, mail)
     text = summary(mail, given)
     if paid.own and cost:
         text += f" {referrers.EXA_USED_OWN}"
@@ -666,8 +669,8 @@ def find_person(user: User, job: Job, candidate_id: UUID, now: datetime | None =
         return Result(
             error=referrers.exa_spent_message(when, month=NO_BUDGET, today=NO_BUDGET_TODAY)
         )
-    with transaction.atomic():
-        if not locks.try_xact_lock("emails", user.pk, job.pk):
+    with locks.held("emails", user.pk, job.pk) as ours:
+        if not ours:
             own.give_back(user, ratelimit.EMAIL_PEOPLE, paid, when)
             return Result(error=ALREADY_RUNNING)
         try:
@@ -675,12 +678,13 @@ def find_person(user: User, job: Job, candidate_id: UUID, now: datetime | None =
         except exa.ExaError as exc:
             own.give_back(user, ratelimit.EMAIL_PEOPLE, paid, when)
             return Result(error=referrers.exa_trouble(paid, [exc.kind], when) or WEB_FAILED)
-        counts = {"person": len(seen)}
-        _record(user, job, mail.domain, cost, counts, candidate=person, paid=paid)
-        before = len(for_people(user, job, [c.id for c in people]))
-        _merge(mail, seen)
-        _give(user, job, mail)
-        has = for_people(user, job, [c.id for c in people])
+        with transaction.atomic():
+            counts = {"person": len(seen)}
+            _record(user, job, mail.domain, cost, counts, candidate=person, paid=paid)
+            before = len(for_people(user, job, [c.id for c in people]))
+            _merge(mail, seen)
+            _give(user, job, mail)
+            has = for_people(user, job, [c.id for c in people])
     return Result(message=_found_for(person, first, mail, has, len(has) - before - 1))
 
 
@@ -730,8 +734,8 @@ def guess(user: User, job: Job, candidate_id: UUID, now: datetime | None = None)
         return Result(error=NO_MAIL.format(domain=mail.domain))
     if not ratelimit.hit(user, ratelimit.EMAIL_LOOKUPS, when):
         return Result(error=TOO_MANY)
-    with transaction.atomic():
-        if not locks.try_xact_lock("emails", user.pk, job.pk):
+    with locks.held("emails", user.pk, job.pk) as ours, transaction.atomic():
+        if not ours:
             return Result(error=ALREADY_RUNNING)
         theirs = list(EmailContact.objects.filter(user=user, job=job, candidate=person))
         if any(c.outcome != EmailContact.Outcome.BOUNCED for c in theirs):
