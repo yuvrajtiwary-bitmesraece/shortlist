@@ -179,9 +179,10 @@ RETURNING trial_runs_left
 """
 
 # Consume or refund: the reservation ends exactly once. A row: it was still reserved.
+# A consumed one marks the run (trial_used), so retrying it takes no other free run.
 SETTLE_TRIAL = """
 UPDATE runs
-SET trial_reserved = false
+SET trial_reserved = false, trial_used = trial_used OR %(used)s
 WHERE id = %(run_id)s AND trial_reserved
 RETURNING user_id
 """
@@ -247,8 +248,17 @@ FROM runs
 WHERE id = %(run_id)s AND user_id = %(user_id)s
 """
 
+# A retry, under its transaction: was this failed run's free run used already? The row
+# lock makes a second retry of the same run wait, then find it moved on. No row: it has.
+RETRY_TRIAL_USED = """
+SELECT trial_used
+FROM runs
+WHERE id = %(run_id)s AND user_id = %(user_id)s AND status = %(from_status)s
+FOR UPDATE
+"""
+
 # Resume (awaiting_input) or retry (failed): back to running, if still in that state.
-# A retried trial run holds a trial again (the failure gave it back).
+# A retried trial run holds a trial again if the failure gave its own back.
 RESTART_RUN = """
 UPDATE runs
 SET status = 'running', started_at = now(), finished_at = NULL,
@@ -445,6 +455,7 @@ ALL_STATEMENTS = {
     "MARK_GEMINI_KEY": MARK_GEMINI_KEY,
     "TOUCH_GEMINI_KEY": TOUCH_GEMINI_KEY,
     "RUN_FOR_USER": RUN_FOR_USER,
+    "RETRY_TRIAL_USED": RETRY_TRIAL_USED,
     "RESTART_RUN": RESTART_RUN,
     "FINISH_SEGMENT": FINISH_SEGMENT,
     "LAST_EVENT_SEQ": LAST_EVENT_SEQ,
