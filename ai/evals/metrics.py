@@ -130,8 +130,8 @@ def _injected(run: CaseRun, persona: Persona) -> list[str]:
         pattern = re.compile(rf"(?<![\w-]){re.escape(term)}(?![\w-])", re.IGNORECASE)
         if pattern.search(resume_text) or pattern.search(outreach_text):
             found.append(term)
-    known = terms_in("\n".join(e["text"] for e in persona.evidence))
-    known |= terms_in("\n".join(persona.material["skills"]))
+    known = terms_in("\n".join(e["text"] for e in persona.evidence), any_case=True)
+    known |= terms_in("\n".join(persona.material["skills"]), any_case=True)
     for term in sorted(terms_in(resume_text) - known):
         name = display_name(term)
         if name.casefold() not in {f.casefold() for f in found}:

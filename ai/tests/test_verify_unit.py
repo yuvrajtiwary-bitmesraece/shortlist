@@ -29,7 +29,7 @@ def test_alias_list_loads_and_no_spelling_names_two_terms() -> None:
             assert owners.setdefault(key, canonical) == canonical, spelling
     assert len(vocabulary()) >= 100
     # Ambiguous words are left out on purpose: they'd flag honest bullets.
-    for word in ("go", "r", "c", "rust", "node", "transformers"):
+    for word in ("r", "c", "node", "transformers"):
         assert word not in owners
 
 
@@ -43,6 +43,12 @@ def test_alias_list_loads_and_no_spelling_names_two_terms() -> None:
         ("Used RESTful services and gRPC", {"rest", "grpc"}),
         ("Containerized the workers", {"docker"}),
         ("Go to market with a team of 3", set()),
+        # Names that are also everyday words count only when written as a name.
+        ("Wrote Go and Rust services", {"golang", "rust-lang"}),
+        ("Ran the go-live and the Go-Live checklist", set()),
+        ("Wrote the Go/No-Go review", set()),
+        ("Took the helm, removed rust and let teams go faster", set()),
+        ("Deployed with Helm on an Oracle database", {"helm", "oracle"}),
         ("Reached the reactor core", set()),  # no match inside a longer word
         ("Wrote TypeScript", {"typescript"}),
     ],
@@ -95,6 +101,11 @@ def test_bullet_problems_lists_each_new_number_and_term() -> None:
         '"Kafka" isn\'t in the evidence it cites.',
     ]
     assert bullet_problems("Built APIs", []) == ["It doesn't cite any of your evidence."]
+    # The user's own spelling backs the name; "go live" in it doesn't.
+    assert bullet_problems("Built Go APIs", ["Built apis in go for 3 teams"]) == []
+    assert bullet_problems("Built Go APIs", ["Helped 3 teams go live with APIs"]) == [
+        '"Go" isn\'t in the evidence it cites.'
+    ]
 
 
 def test_unsupported_skills_are_the_ones_nothing_backs() -> None:

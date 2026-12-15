@@ -85,7 +85,7 @@ def critique(
     """`proven_musts`: fit rows (id, text, evidence_ids, skills) of proven must-haves.
     `bullet_evidence_ids`: evidence ids that are resume bullets of some entry."""
     cited = {i for _, _, b in iter_bullets(content) for i in b.get("evidence_ids") or []}
-    resume_terms = terms_in(all_text(content))
+    resume_terms = terms_in(all_text(content), any_case=True)
     missing = []
     for row in proven_musts:
         evidence = set(row.get("evidence_ids") or [])

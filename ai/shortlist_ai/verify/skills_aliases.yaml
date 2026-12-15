@@ -5,23 +5,26 @@
 # Each key is the canonical name; list every spelling, including the key's own.
 #
 # This is a starter list (the spec's source, EarlyBird's skills.yaml, isn't available;
-# see docs/spec-deltas.md). Ambiguous words ("Go", "R", "C", "Rust" as a verb) are left
-# out on purpose: a false match would flag honest bullets. Add terms as real resumes
-# need them; tests/test_verify_unit.py checks the file loads and has no clashes.
+# see docs/spec-deltas.md). "R", "C" and "Node" are left out on purpose: a false match
+# would flag honest bullets. Names that are also everyday words (Go, Rust, Helm, Oracle,
+# Bootstrap) count only when written as a name: list them in terms.py's _EVERYDAY too.
+# Add terms as real resumes need them; tests/test_verify_unit.py checks the file loads
+# and has no clashes, tests/test_seeded_claims.py how many made-up claims it catches.
 
 # Languages
 python: [Python, Python3]
 java: [Java]
 javascript: [JavaScript, JS, ECMAScript, ES6]
 typescript: [TypeScript, TS]
-golang: [Golang]
-rust-lang: [Rust-lang]
+golang: [Go, Golang]
+rust-lang: [Rust, Rust-lang]
 kotlin: [Kotlin]
 swift: [Swift]
 c++: [C++, CPP]
 c#: [C#, CSharp]
 ruby: [Ruby]
 php: [PHP]
+perl: [Perl]
 scala: [Scala]
 dart: [Dart]
 sql: [SQL]
@@ -56,6 +59,8 @@ vue: [Vue, Vue.js, VueJS]
 angular: [Angular, AngularJS]
 svelte: [Svelte, SvelteKit]
 redux: [Redux]
+jquery: [jQuery]
+bootstrap: [Bootstrap]
 tailwind css: [Tailwind, Tailwind CSS, TailwindCSS]
 html: [HTML, HTML5]
 css: [CSS, CSS3]
@@ -63,10 +68,12 @@ flutter: [Flutter]
 android: [Android]
 ios: [iOS]
 htmx: [htmx]
+figma: [Figma]
 
 # Data stores and messaging
 postgresql: [PostgreSQL, Postgres, psql]
 mysql: [MySQL]
+oracle: [Oracle, Oracle Database, Oracle DB]
 sqlite: [SQLite]
 mongodb: [MongoDB, Mongo]
 redis: [Redis]
@@ -80,6 +87,7 @@ rabbitmq: [RabbitMQ]
 pgvector: [pgvector]
 snowflake: [Snowflake]
 bigquery: [BigQuery]
+neo4j: [Neo4j]
 
 # Cloud, infrastructure and tooling
 aws: [AWS, Amazon Web Services]
@@ -90,6 +98,7 @@ ec2: [EC2]
 lambda: [AWS Lambda]
 docker: [Docker, Docker Compose, containerised, containerized, containerisation, containerization]
 kubernetes: [Kubernetes, K8s]
+helm: [Helm]
 terraform: [Terraform]
 ansible: [Ansible]
 jenkins: [Jenkins]
@@ -103,6 +112,7 @@ vercel: [Vercel]
 heroku: [Heroku]
 prometheus: [Prometheus]
 grafana: [Grafana]
+datadog: [Datadog]
 sentry: [Sentry]
 
 # Data, ML and AI
@@ -113,6 +123,7 @@ pytorch: [PyTorch]
 tensorflow: [TensorFlow]
 keras: [Keras]
 spark: [Spark, Apache Spark, PySpark]
+hadoop: [Hadoop, Apache Hadoop]
 airflow: [Airflow, Apache Airflow]
 dbt: [dbt]
 tableau: [Tableau]
