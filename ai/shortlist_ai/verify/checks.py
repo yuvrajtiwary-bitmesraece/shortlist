@@ -25,7 +25,7 @@ def bullet_problems(text: str, cited_texts: list[str]) -> list[str]:
     for number in numbers_in(text):
         if not number_supported(number, evidence_numbers):
             problems.append(f'"{number.raw}" isn\'t in the evidence it cites.')
-    for term in sorted(terms_in(text) - terms_in(evidence)):
+    for term in sorted(terms_in(text) - terms_in(evidence, any_case=True)):
         problems.append(f'"{display_name(term)}" isn\'t in the evidence it cites.')
     return problems
 
@@ -36,7 +36,7 @@ def unsupported_skills(
     """Skills the user never listed and no evidence mentions."""
     known = {s.strip().casefold() for s in known_skills}
     corpus = "\n".join([*known_skills, *evidence_texts])
-    corpus_terms = terms_in(corpus)
+    corpus_terms = terms_in(corpus, any_case=True)
     missing = []
     for skill in skills:
         name = skill.strip()

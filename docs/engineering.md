@@ -109,6 +109,17 @@ LLM_MODE=real uv run python -m evals.run --suite quick   # 10 jobs; --suite full
 
 [`evals.yml`](../.github/workflows/evals.yml) runs the quick suite on pull requests that touch `ai/` and the full suite weekly, with the dev Gemini key as a GitHub secret, and writes the table to the job summary. A failed threshold fails the check. Without the secret it reports "skipped" (runbook section 13).
 
+**Seeded false claims** ([`test_seeded_claims.py`](../ai/tests/test_seeded_claims.py)) need no model, so they run on every commit. Each of the candidates' 31 resume lines gets one false detail at a time, and the code checks have to flag it (2026-12-15):
+
+| What was changed | Flagged |
+|---|---|
+| Nothing (the candidate's own line) | 0 of 31 |
+| An amount ("900 ms" → "2701 ms") | 34 of 34 |
+| One of 82 popular technologies added | all 82, on every line (71 before the 11 missing names were added to the list) |
+| A technology that isn't on the checker's 127-term list | 10 of 60 |
+
+The last row is the limit of a list: an unlisted tool, or inflated wording such as "Led a team that…", is left to the model check on reworded lines and to the user's own review.
+
 **Latest eval results:** not run against the real model yet. The evals workflow runs as soon as the `GEMINI_API_KEY` repository secret is added (runbook §13 A); the date and numbers go here. <!-- Yuvraj: paste the quick suite's table from the evals run summary. -->
 
 ## Observability

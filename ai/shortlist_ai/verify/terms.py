@@ -19,6 +19,16 @@ import yaml
 _EDGE_BEFORE = r"(?<![A-Za-z0-9.])"  # "Node.js" doesn't also name "JS"
 _EDGE_AFTER = r"(?![A-Za-z0-9+#])"
 
+# Names that are also everyday words → what can't come right before and after them. In a
+# written line they count only as a name: "Go", never "go" or "Go-live".
+_EVERYDAY = {
+    "Go": (r"(?<!no-)", r"(?![ /-](?:to|live|no|getter|above|ahead|beyond|through)\b)"),
+    "Rust": ("", ""),
+    "Helm": ("", ""),
+    "Oracle": ("", ""),
+    "Bootstrap": ("", ""),
+}
+
 
 @cache
 def _aliases() -> dict[Any, Any]:
@@ -34,13 +44,25 @@ def vocabulary() -> dict[str, tuple[str, ...]]:
     """canonical term → its spellings (from skills_aliases.yaml)."""
     vocab: dict[str, tuple[str, ...]] = {}
     for canonical, aliases in _aliases().items():
-        spellings = {str(canonical), *(str(a) for a in aliases or [])}
+        spellings = {str(a) for a in aliases or []}
+        # The key itself counts too, unless it's only the lower-case form of a spelling:
+        # "helm" next to "Helm" would undo that name's exact case.
+        if str(canonical).casefold() not in {s.casefold() for s in spellings}:
+            spellings.add(str(canonical))
         vocab[str(canonical)] = tuple(sorted(spellings, key=len, reverse=True))
     return vocab
 
 
+def _spelling(spelling: str, any_case: bool) -> str:
+    escaped = re.escape(spelling)
+    if spelling not in _EVERYDAY:
+        return escaped
+    before, after = _EVERYDAY[spelling]
+    return before + (escaped if any_case else f"(?-i:{escaped})") + after
+
+
 @cache
-def _patterns() -> tuple[tuple[str, re.Pattern[str]], ...]:
+def _patterns(any_case: bool) -> tuple[tuple[str, re.Pattern[str]], ...]:
     """One compiled pattern per term, matching any of its spellings."""
     return tuple(
         (
@@ -48,7 +70,7 @@ def _patterns() -> tuple[tuple[str, re.Pattern[str]], ...]:
             re.compile(
                 _EDGE_BEFORE
                 + "(?:"
-                + "|".join(re.escape(s) for s in spellings)
+                + "|".join(_spelling(s, any_case) for s in spellings)
                 + ")"
                 + _EDGE_AFTER,
                 re.IGNORECASE,
@@ -58,10 +80,11 @@ def _patterns() -> tuple[tuple[str, re.Pattern[str]], ...]:
     )
 
 
-def terms_in(text: str) -> set[str]:
+def terms_in(text: str, *, any_case: bool = False) -> set[str]:
     """Canonical names of the tech terms in `text`. A term inside a longer one counts
-    too ("React Native" also names React)."""
-    return {canonical for canonical, pattern in _patterns() if pattern.search(text)}
+    too ("React Native" also names React). `any_case` is for the user's own text: someone
+    who wrote "python, go" does have Go, so a line naming it isn't flagged."""
+    return {canonical for canonical, pattern in _patterns(any_case) if pattern.search(text)}
 
 
 @cache
