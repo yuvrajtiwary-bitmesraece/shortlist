@@ -74,6 +74,23 @@ def test_display_names_and_canonical_lookup() -> None:
         ("1.5 lakh users", [(150000.0, "")]),
         ("cut p95 latency in v2.0", []),
         ("10+ services", [(10.0, "")]),
+        # Indian digit grouping, and every way people write a scale.
+        ("1,00,000 users and 12,50,000 rows", [(100000.0, ""), (1250000.0, "")]),
+        ("1,23,45,678 events", [(12345678.0, "")]),
+        ("2 lakhs, 3 Crores, 4 lac", [(200000.0, ""), (30000000.0, ""), (400000.0, "")]),
+        ("5 Million, 6 billion, 7B, 8L", [(5e6, ""), (6e9, ""), (7e9, ""), (8e5, "")]),
+        ("50 per cent", [(50.0, "%")]),
+        ("16 GB on 2 B2B sites", [(16.0, ""), (2.0, "")]),
+        ("$1,234.50", [(1234.5, "")]),
+        # The unit at the end of a range belongs to both ends.
+        ("10-20%", [(10.0, "%"), (20.0, "%")]),
+        ("from 2 to 3x", [(2.0, "x"), (3.0, "x")]),
+        ("between 10 and 20%", [(10.0, "%"), (20.0, "%")]),
+        ("1\u20132 million", [(1e6, ""), (2e6, "")]),
+        ("500-2k", [(500.0, ""), (2000.0, "")]),  # 500, not 500k
+        ("5 to 10k users", [(5.0, ""), (10000.0, "")]),  # can be read either way: left alone
+        ("a team of 5 - 20% faster", [(5.0, ""), (20.0, "%")]),  # a dash, not a range
+        ("5 services and 20% less", [(5.0, ""), (20.0, "%")]),
     ],
 )
 def test_numbers_in_reads_values_and_units(text: str, values: list[tuple[float, str]]) -> None:
@@ -91,6 +108,35 @@ def test_a_number_matches_by_value_and_unit() -> None:
     assert number_supported(percent, evidence)
     assert not number_supported(times, evidence)
     assert not number_supported(percent, numbers_in("35 services"))
+
+
+@pytest.mark.parametrize(
+    ("evidence", "bullet"),
+    [
+        ("Served 1,00,000 users", "Served 100,000 users"),
+        ("Served 1,00,000 users", "Served 1 lakh users"),
+        ("Served 2 lakhs users", "Served 2,00,000 users"),
+        ("Processed 5 Million rows", "Processed 5M rows"),
+        ("Cut cost by 10-20%", "Cut cost by 10% to 20%"),
+    ],
+)
+def test_the_same_number_written_another_way_passes(evidence: str, bullet: str) -> None:
+    assert bullet_problems(bullet, [evidence]) == []
+
+
+@pytest.mark.parametrize(
+    ("evidence", "bullet", "caught"),
+    [
+        # Read as "5" and "00,000", this passed on the 5 cities.
+        ("Served 2,00,000 users in 5 cities", "Served 5,00,000 users", "5,00,000"),
+        ("Served users in 5 cities", "Served 5 lakhs users", "5 lakhs"),
+        ("Processed 3 million rows with 3 jobs", "Processed 3 billion rows", "3 billion"),
+    ],
+)
+def test_a_bigger_number_never_hides_behind_a_small_one(
+    evidence: str, bullet: str, caught: str
+) -> None:
+    assert bullet_problems(bullet, [evidence]) == [f'"{caught}" isn\'t in the evidence it cites.']
 
 
 def test_bullet_problems_lists_each_new_number_and_term() -> None:
@@ -124,6 +170,10 @@ def test_unsupported_skills_are_the_ones_nothing_backs() -> None:
         ("Built a ledger", True),
         ("Cut latency", True),
         ("Architected the queue", True),  # any word ending in -ed
+        ("Co-founded the club", True),
+        ("Re-architected the queue", True),
+        ("Oversaw four interns", True),
+        ("Full-stack developer", False),
         ("Responsible for the queue", False),
         ("I built a ledger", False),
         ("", False),
@@ -182,6 +232,21 @@ def test_critic_enforces_the_bullet_budget() -> None:
     projects = doc["sections"][1]["items"]
     projects.extend(dict(projects[0], name=f"P{n}") for n in range(8))
     assert critique(doc, [], set())["budget"] == ["9 projects; keep at most 8."]
+
+
+@pytest.mark.parametrize(
+    ("text", "first_person"),
+    [
+        ("Cut disk I/O by 30%", False),
+        ("Wrote an async I/O layer", False),
+        ("Cut latency, which I measured", True),
+        ("Led my team", True),
+    ],
+)
+def test_io_is_not_the_first_person(text: str, first_person: bool) -> None:
+    resume = content(experience=[bullet("b1", text, "e1")])
+    problems = [s["problem"] for s in critique(resume, [], set())["style"]]
+    assert ("Uses the first person." in problems) is first_person
 
 
 def test_critic_flags_style_problems_per_bullet() -> None:
