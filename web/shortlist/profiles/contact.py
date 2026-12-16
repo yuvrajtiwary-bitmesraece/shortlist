@@ -57,6 +57,9 @@ _PHONE_CANDIDATE = re.compile(
     r"(?<![\w/@.+])(?:\(\+?\d{1,4}\)|\+)?[\s.-]?\d[\d\s().-]{6,22}\d(?![\w/@])"
 )
 _DIGIT_RUN = re.compile(r"\d+")
+# Signs that a run of digits is a grade and its years ("8.5 2019 - 2023"), not a phone.
+_GRADE = re.compile(r"(?<!\d)\d\.\d|\d\.\d(?!\d)")
+_YEAR = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
 _US_STYLE = re.compile(r"^\(?\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}$")
 
 _NAME_WORD = re.compile(r"^[A-Za-z][A-Za-z.'-]*$")
@@ -127,6 +130,8 @@ def _valid_phone(candidate: str) -> bool:
     stripped = candidate.strip(" .-")
     if stripped.startswith(("+", "(+")):
         return 8 <= len(digits) <= 15  # E.164
+    if _GRADE.search(stripped) or len(_YEAR.findall(stripped)) > 1:
+        return False
     if len(digits) == 10:  # Indian mobile, or US style (415) 555-0132
         return digits[0] in "6789" or bool(_US_STYLE.match(stripped))
     if len(digits) == 11:  # trunk 0 + 10 digits (India, UK)
@@ -186,10 +191,13 @@ def _mask_urls(
 
 def _mask_phones(text: str, contact: ContactDetails) -> str:
     out: list[str] = []
-    last = 0
-    for match in _PHONE_CANDIDATE.finditer(text):
+    last = pos = 0
+    while match := _PHONE_CANDIDATE.search(text, pos):
         found = _find_phone(match.group(0))
         if found is None:
+            # Look again from the next number: a phone can start inside this run.
+            first = _DIGIT_RUN.search(text, match.start())
+            pos = first.end() if first else match.end()
             continue
         start, end = match.start() + found[0], match.start() + found[1]
         phone = re.sub(r"\s+", " ", text[start:end].strip())
@@ -197,7 +205,7 @@ def _mask_phones(text: str, contact: ContactDetails) -> str:
             contact.phones.append(phone)
         out.append(text[last:start])
         out.append(PHONE_TOKEN)
-        last = end
+        last = pos = end  # what follows may be a second phone
     out.append(text[last:])
     return "".join(out)
 
