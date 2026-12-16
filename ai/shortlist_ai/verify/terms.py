@@ -4,7 +4,7 @@
 
 A tailored bullet may only use numbers and tech terms that its cited evidence also
 contains. "Postgres" and "PostgreSQL" count as the same term (skills_aliases.yaml);
-"2k" and "2,000" as the same number.
+"2k" and "2,000" as the same number, and so do "1 lakh", "1,00,000" and "100,000".
 """
 
 import math
@@ -113,26 +113,57 @@ class Number:
     unit: str  # "%", "x", or "" for a plain count
 
 
+# The digits (1,00,000 as well as 100,000), then what they count in. "L" and "B" only right
+# after the digits and in capitals, so "16 GB", "2 B2B" and "5 b" aren't scales.
 _NUMBER = re.compile(
-    r"(?<![A-Za-z0-9.])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)"
-    r"(?:\s?(%|percent\b|x\b|X\b|×|k\b|K\b|M\b|million\b|thousand\b|lakh\b|crore\b|\+))?"  # noqa: RUF001
+    r"(?<![A-Za-z0-9.])((?:\d{1,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)"
+    r"(?:\s?(%|(?i:per\s?cent|x|k|millions?|mn|billions?|bn|thousands?|lakhs?|lacs?|crores?|cr)\b"
+    r"|×|M\b|\+)|([BL])\b)?"  # noqa: RUF001
 )
-_SCALE = {"k": 1e3, "thousand": 1e3, "lakh": 1e5, "m": 1e6, "million": 1e6, "crore": 1e7}
+_SCALE = {
+    "k": 1e3, "thousand": 1e3, "l": 1e5, "lakh": 1e5, "lac": 1e5, "m": 1e6, "mn": 1e6,
+    "million": 1e6, "cr": 1e7, "crore": 1e7, "b": 1e9, "bn": 1e9, "billion": 1e9,
+}  # fmt: skip
+_DASH = re.compile(r"[-–—]")  # noqa: RUF001 (a range has no spaces: "5 - 20%" is a dash)
+
+
+def _joined(text: str, left: re.Match[str], right: re.Match[str]) -> str:
+    """How two neighbouring numbers make a range: "dash", "words" or "" (they don't)."""
+    between = text[left.end() : right.start()]
+    if _DASH.fullmatch(between):
+        return "dash"
+    word = between.strip().lower()
+    if word == "to":
+        return "words"
+    if word == "and" and text[: left.start()].rstrip().lower().endswith("between"):
+        return "words"
+    return ""
 
 
 def numbers_in(text: str) -> list[Number]:
-    found = []
-    for match in _NUMBER.finditer(text):
-        value = float(match.group(1).replace(",", ""))
-        suffix = (match.group(2) or "").lower()
-        unit = ""
+    matches = list(_NUMBER.finditer(text))
+    bases = [float(m.group(1).replace(",", "")) for m in matches]
+    found: list[Number] = []
+    for i, match in enumerate(matches):
+        suffix = re.sub(r"\s", "", match.group(2) or match.group(3) or "").lower()
+        unit, scale = "", 1.0
         if suffix in ("%", "percent"):
             unit = "%"
         elif suffix in ("x", "×"):  # noqa: RUF001
             unit = "x"
-        elif suffix in _SCALE:
-            value *= _SCALE[suffix]
-        found.append(Number(match.group(0).strip(), value, unit))
+        else:
+            scale = _SCALE.get(suffix.removesuffix("s"), 1.0)
+        found.append(Number(match.group(0).strip(), bases[i] * scale, unit))
+        # "10-20%" is 10% to 20%, and "1-2 million" starts at a million. But "500-2k"
+        # starts at 500, and "5 to 10k" can be read either way, so those stay as written.
+        if i == 0 or matches[i - 1].group(2) or matches[i - 1].group(3):
+            continue
+        joined = _joined(text, matches[i - 1], match)
+        before = found[i - 1]
+        if joined and unit:
+            found[i - 1] = Number(before.raw, before.value, unit)
+        elif joined == "dash" and bases[i - 1] < bases[i]:
+            found[i - 1] = Number(before.raw, bases[i - 1] * scale, "")
     return found
 
 
