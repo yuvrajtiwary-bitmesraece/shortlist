@@ -263,6 +263,15 @@ def test_html_fragments_keep_paragraphs_and_bullets() -> None:
     assert html_to_text(html) == "About\n\nHi there\n\n- One\n\n- Two words\n\nEnd\nLast"
 
 
+def test_table_cells_stay_apart() -> None:
+    html = (
+        "<table><tr><th>Experience</th><td>2 years</td></tr>"
+        "<tr><th>Location</th><td><p>Pune</p></td></tr></table>"
+    )
+    assert html_to_text(html).split() == ["Experience", "2", "years", "Location", "Pune"]
+    assert "Experience 2 years" in html_to_text(html)
+
+
 def test_whole_pages_lose_their_navigation() -> None:
     body = "We build payment APIs for Indian merchants and need a backend engineer. " * 6
     page = (

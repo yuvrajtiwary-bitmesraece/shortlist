@@ -100,6 +100,21 @@ def test_what_an_address_is_for(email: str, kind: str) -> None:
         ("Ajinkya G.", ("ajinkya", "g")),
         ("Prakash", ("prakash", "")),
         ("", ("", "")),
+        # What people add after their name isn't their surname.
+        ("Asha Verma, PhD", ("asha", "verma")),
+        ("Asha Verma, M.Tech, PMP", ("asha", "verma")),
+        ("Asha Verma Ph.D.", ("asha", "verma")),
+        ("Ashok K. Gupta MBA", ("ashok", "gupta")),
+        ("John Smith Jr.", ("john", "smith")),
+        ("John Smith III", ("john", "smith")),
+        ("Priya Sharma (She/Her)", ("priya", "sharma")),
+        ("Amit Jain | Hiring SDEs", ("amit", "jain")),
+        ("Amit Jain - Google", ("amit", "jain")),
+        ("Adv. Rohan Mehta", ("rohan", "mehta")),
+        ("Anne-Marie O'Neil", ("anne", "oneil")),
+        # Letters that have no accent to drop.
+        ("\u0141ukasz Nowak", ("lukasz", "nowak")),
+        ("S\u00f8ren Wei\u00df", ("soren", "weiss")),
     ],
 )
 def test_name_parts(name: str, parts: tuple[str, str]) -> None:

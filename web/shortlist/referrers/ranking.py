@@ -41,9 +41,16 @@ def words_title(text: str) -> str:
     return " ".join(w.upper() if w in ACRONYMS else w[:1].upper() + w[1:] for w in text.split())
 
 
+TITLES = frozenset({"dr", "mr", "mrs", "ms", "prof", "sir", "er", "adv"})
+
+
 def first_name(full_name: str) -> str:
-    """The first word if it's a real name (2+ letters), else "" (then notes say "Hi there")."""
-    word = (full_name or "").split()[0] if (full_name or "").split() else ""
+    """The first word if it's a real name (2+ letters), else "" (then notes say "Hi there").
+    A title before it is left out: "Dr. Rahul Sharma" is Rahul."""
+    names = (full_name or "").split()
+    while len(names) > 1 and names[0].rstrip(".").lower() in TITLES:
+        names.pop(0)
+    word = names[0] if names else ""
     if len(word) < 2 or not all(ch.isalpha() or ch in "-'" for ch in word):
         return ""
     return word[:40]

@@ -153,7 +153,16 @@ def test_titles_are_title_cased(raw: str, shown: str) -> None:
 
 @pytest.mark.parametrize(
     ("full", "first"),
-    [("Meera Iyer", "Meera"), ("A. Kumar", ""), ("", ""), ("O'Neil Das", "O'Neil")],
+    [
+        ("Meera Iyer", "Meera"),
+        ("A. Kumar", ""),
+        ("", ""),
+        ("O'Neil Das", "O'Neil"),
+        ("Dr. Rahul Sharma", "Rahul"),
+        ("Mr Ravi Teja", "Ravi"),
+        ("Dr. K. Rao", ""),
+        ("Prof", "Prof"),
+    ],
 )
 def test_first_names(full: str, first: str) -> None:
     assert ranking.first_name(full) == first
