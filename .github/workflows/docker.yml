@@ -24,6 +24,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Docker Hub at times refuses GitHub's runners (2026-12-16), so images come from Google's
+      # public copy of it first. Docker asks Docker Hub itself for any image the copy lacks.
+      - name: Pull Docker Hub images through a mirror
+        run: |
+          conf=/etc/docker/daemon.json
+          [ -s "$conf" ] || echo '{}' | sudo tee "$conf" > /dev/null
+          jq '."registry-mirrors" = ["https://mirror.gcr.io"]' "$conf" > daemon.json
+          sudo mv daemon.json "$conf"
+          sudo systemctl restart docker
+
       - name: Build the web and ai images
         run: docker compose build
 

@@ -1,5 +1,8 @@
 name: ci
 
+# The service images come from mirror.gcr.io, Google's public copy of Docker Hub: Docker Hub
+# at times refuses GitHub's runners, and then no test starts (2026-12-16).
+
 on:
   push:
     branches: [main]
@@ -21,7 +24,7 @@ jobs:
         working-directory: web
     services:
       postgres:
-        image: pgvector/pgvector:pg17
+        image: mirror.gcr.io/pgvector/pgvector:pg17
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: shortlist
@@ -34,7 +37,7 @@ jobs:
       # A real broker for the EarlyBird consumer's test (spec 9); KRaft, PLAINTEXT,
       # advertised as localhost:9092.
       kafka:
-        image: apache/kafka:3.9.0
+        image: mirror.gcr.io/apache/kafka:3.9.0
         ports: ["9092:9092"]
         options: >-
           --health-cmd "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092"
@@ -78,7 +81,7 @@ jobs:
         working-directory: ai
     services:
       postgres:
-        image: pgvector/pgvector:pg17
+        image: mirror.gcr.io/pgvector/pgvector:pg17
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: shortlist
