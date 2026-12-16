@@ -238,6 +238,16 @@ def test_the_same_file_again_skips_the_ai(signed_in: Client, ai: Any) -> None:
     assert ResumeUpload.objects.count() == 1
 
 
+def test_the_same_file_is_read_again_once_reading_has_improved(
+    signed_in: Client, user: User, ai: Any
+) -> None:
+    upload(signed_in)
+    ResumeUpload.objects.update(extraction={**EXTRACTION, "reader": READER_VERSION - 1})
+    upload(signed_in)
+    assert ai["extract"].call_count == 2
+    assert ResumeUpload.objects.get(user=user).extraction["reader"] == READER_VERSION
+
+
 def test_the_same_file_after_another_brings_back_its_contact_details(
     signed_in: Client, user: User, ai: Any
 ) -> None:
