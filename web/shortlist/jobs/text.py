@@ -41,6 +41,8 @@ def html_to_text(fragment: str) -> str:
     for el in root.iter(*_BLOCK_TAGS):
         el.text = "\n" + (el.text or "")
         el.tail = "\n" + (el.tail or "")
+    for cell in root.iter("td", "th"):
+        cell.tail = " " + (cell.tail or "")
     for li in root.iter("li"):
         li.text = "\n- " + (li.text or "").lstrip()
         li.tail = "\n" + (li.tail or "")

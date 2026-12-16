@@ -224,6 +224,7 @@ def test_names_that_arent_names_are_refused() -> None:
     assert people.clean_name("asha verma") == "Asha Verma"
     assert people.clean_name("https://example.com/asha") == ""
     assert people.clean_name("A") == ""
+    assert people.clean_name("Priya Sharma (She/Her)") == "Priya Sharma"
     odd = result()
     odd["entities"][0]["properties"]["name"] = "user12345"
     named = people.parse(odd, COMPANY)

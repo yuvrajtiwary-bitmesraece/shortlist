@@ -266,9 +266,12 @@ def _location(value: object) -> str:
     return str(value or "")[:200]
 
 
+_PRONOUNS = re.compile(r"\((?:she|he|they)\b[^()]*\)", re.IGNORECASE)
+
+
 def clean_name(value: object) -> str:
     """A person's name as shown, or "" if it doesn't look like one."""
-    text = " ".join(str(value or "").split())
+    text = " ".join(_PRONOUNS.sub(" ", str(value or "")).split())
     if not 2 <= len(text) <= 80 or re.search(r"[\d@/:]", text):
         return ""
     return ranking.words_title(text)

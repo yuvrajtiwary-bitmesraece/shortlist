@@ -53,6 +53,7 @@ from shortlist.common import outside
 from shortlist.jobs import fetch
 from shortlist.referrers import exa
 from shortlist.referrers.people import company_key
+from shortlist.referrers.ranking import TITLES
 
 logger = logging.getLogger(__name__)
 
@@ -135,19 +136,44 @@ def kind(email: str) -> str:
 # --- Names and the company's pattern ---
 
 
+# Letters NFKD can't split into a plain letter and an accent.
+_LETTERS = str.maketrans(
+    {"ø": "o", "Ø": "O", "ł": "l", "Ł": "L", "đ": "d", "Đ": "D", "ß": "ss", "æ": "ae", "Æ": "AE",
+     "œ": "oe", "Œ": "OE", "\u0131": "i"}
+)  # fmt: skip
+
+
 def fold(text: object) -> str:
     """ "Zoë O'Brien-Iyer" → "zoe obrien iyer": letters, lower-case, one space apart."""
-    plain = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode()
+    spelled = str(text or "").translate(_LETTERS)
+    plain = unicodedata.normalize("NFKD", spelled).encode("ascii", "ignore").decode()
     plain = re.sub(r"['’`]", "", plain.lower())
     return " ".join(re.findall(r"[a-z]+", plain))
 
 
-_TITLES = frozenset({"dr", "mr", "mrs", "ms", "prof", "sir", "er", "ca"})
+_TITLES = TITLES | {"ca"}
+# After a surname: degrees, certificates, and Jr. or III. Ph.D. folds to two words.
+_AFTER_NAME = frozenset(
+    {"phd", "mba", "jr", "sr", "ii", "iii", "iv", "pmp", "cfa", "cpa", "msc", "mtech", "btech",
+     "csm", "cissp", "shrm", "gphr"}
+)  # fmt: skip
+_AFTER_NAME_PAIRS = (["ph", "d"], ["m", "tech"], ["b", "tech"])
+_NAME_ENDS = re.compile(r"[|•·]|\s[-–—]\s")  # "Amit Jain | Hiring SDEs"
+
+
+def _only_name(name: object) -> str:
+    """The name without "(She/Her)", what follows a "|", or ", PhD". "Verma, Asha" stays."""
+    text = re.sub(r"\([^()]*\)", " ", str(name or ""))
+    text = _NAME_ENDS.split(text, maxsplit=1)[0]
+    before, _, _ = text.partition(",")
+    return before if len(fold(before).split()) > 1 else text
 
 
 def name_parts(name: object) -> tuple[str, str]:
     """(first, last): "Asha K. Verma" → ("asha", "verma"); "Ajinkya G." → ("ajinkya", "g")."""
-    words = [w for w in fold(name).split() if w not in _TITLES]
+    words = [w for w in fold(_only_name(name)).split() if w not in _TITLES]
+    while len(words) > 1 and (words[-1] in _AFTER_NAME or words[-2:] in _AFTER_NAME_PAIRS):
+        del words[-1 if words[-1] in _AFTER_NAME else -2 :]
     if not words:
         return "", ""
     return words[0], (words[-1] if len(words) > 1 else "")
