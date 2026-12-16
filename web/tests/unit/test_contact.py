@@ -40,6 +40,10 @@ def masked(contact_line: str) -> str:
         "(415) 555-0132",
         "+44 20 7946 0958",
         "+65 6123 4567",
+        "98765.43210",
+        "987.654.3210",
+        "98 76 54 32 10",
+        "9 8 7 6 5 4 3 2 1 0",  # letter-spaced headers
     ],
 )
 def test_phone_numbers_are_masked(phone: str) -> None:
@@ -62,11 +66,38 @@ def test_phone_numbers_are_masked(phone: str) -> None:
         "192.168.1.1",
         "Rank 1234 of 56789 in JEE",
         "ISBN 978-3-16-148410-0",
+        # Ten digits starting with 6 to 9, like an Indian mobile, but a grade and years.
+        "B.Tech, CGPA: 8.5 2019 - 2023",
+        "8.1 2021-2025",
+        "CGPA 9.1\n2020 - 2024",
+        "SGPA 8.9 8.7 9.1 9.0 8.8",
+        "Ranks 7 8 2021 2022",
     ],
 )
 def test_numbers_that_are_not_phones_stay(text: str) -> None:
     body = f"[NAME]\nEXPERIENCE\n- {text}"
     assert split_contact(body).text == body
+
+
+def test_a_grade_and_its_years_never_turn_into_the_phone_number() -> None:
+    text = "Asha Verma\n+91 98765 43210\nEDUCATION\nCGPA: 8.5 2019 - 2023"
+    result = split_contact(text)
+    assert result.contact.phones == ["+91 98765 43210"]
+    assert unmask(result.text, result.contact) == text
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("98765 43210 91234 56780", f"{PHONE_TOKEN} {PHONE_TOKEN}"),
+        ("98765 43210 - 91234 56780", f"{PHONE_TOKEN} - {PHONE_TOKEN}"),
+        ("9876543210 9123456780", f"{PHONE_TOKEN} {PHONE_TOKEN}"),
+        ("CGPA 8.5 2019 - 2023 98765 43210", f"CGPA 8.5 2019 - 2023 {PHONE_TOKEN}"),
+    ],
+)
+def test_a_phone_behind_other_numbers_is_masked_too(line: str, expected: str) -> None:
+    result = split_contact(f"ASHA VERMA\n{line}\n")
+    assert result.text.splitlines()[1] == expected
 
 
 def test_a_phone_glued_to_a_year_is_still_found() -> None:
