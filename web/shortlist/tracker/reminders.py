@@ -30,6 +30,7 @@ from django.utils import timezone
 from shortlist.accounts.models import User
 from shortlist.jobs.models import UserJob
 from shortlist.profiles.models import Profile
+from shortlist.referrers.ranking import first_name
 
 from . import todo, webpush
 from .models import PushSubscription, Reminders
@@ -114,8 +115,7 @@ def user_for_stop(token: str) -> User | None:
 
 def _first_name(user: Any) -> str:
     profile = Profile.objects.filter(user=user).only("full_name").first()
-    name = (profile.full_name if profile else "") or user.first_name or ""
-    return name.split()[0] if name.split() else ""
+    return first_name((profile.full_name if profile else "") or user.first_name or "")
 
 
 def email_message(
