@@ -23,7 +23,9 @@ from ...resumes.content import iter_bullets, renumber, same_wording
 
 MAX_OUTPUT_TOKENS = 6144
 MAX_SKILLS = 60
-MAX_BULLET_INPUT_CHARS = 300  # longer model text is cut; the critic flags > 180
+# A reworded line over this isn't used, unless the user's own is longer still: cut, it
+# would end half-way. The critic flags > 180.
+MAX_BULLET_CHARS = 300
 
 
 class _Strict(BaseModel):
@@ -150,7 +152,9 @@ def resolve(output: Draft, material: dict[str, Any]) -> dict[str, Any]:
             text = original
             cited = [evidence[source]["id"]]
             if pick is not None:
-                text = " ".join((pick.text or "").split())[:MAX_BULLET_INPUT_CHARS] or original
+                text = " ".join((pick.text or "").split())
+                if not text or len(text) > max(MAX_BULLET_CHARS, len(original)):
+                    text = original
                 for extra in pick.cites:
                     item = evidence.get(extra.strip().lower())
                     if item is not None and item["id"] not in cited:

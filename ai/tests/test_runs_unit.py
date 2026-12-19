@@ -59,7 +59,7 @@ def test_resume_rejects_a_malformed_review(app: FastAPI, client: TestClient) -> 
     run = "0193a0b4-7a51-7cc0-8000-000000000002"
     for review in (
         {"decisions": {"b1": {"action": "rewrite"}}},
-        {"decisions": {"b1": {"action": "edit", "text": "x" * 301}}},
+        {"decisions": {"b1": {"action": "edit", "text": "x" * 1001}}},
         {"decisions": {}, "approve": True},
     ):
         response = client.post(
