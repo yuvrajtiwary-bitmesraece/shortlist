@@ -84,6 +84,11 @@ class Application(models.Model):
     def is_open(self) -> bool:
         return self.status == self.Status.APPLIED
 
+    @property
+    def has_people(self) -> bool:
+        """Someone was emailed or asked for a referral, so a follow-up has a reader."""
+        return self.Channel.EMAIL in self.channels or self.Channel.REFERRAL in self.channels
+
 
 class ApplicationEvent(models.Model):
     class Type(models.TextChoices):

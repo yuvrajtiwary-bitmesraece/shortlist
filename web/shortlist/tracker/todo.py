@@ -153,6 +153,8 @@ def _due(user: Any, now: datetime) -> list[Todo]:
             Application.Action.FOLLOWUP1,
             Application.Action.FOLLOWUP2,
         ):
+            if not application.has_people:
+                continue  # nobody to write to: the daily task just moves it on
             out.append(
                 Todo(
                     "followup",
