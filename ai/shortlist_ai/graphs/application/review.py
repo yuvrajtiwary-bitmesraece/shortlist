@@ -27,7 +27,7 @@ from ...verify.critic import (
     MAX_TOTAL_BULLETS,
 )
 
-MAX_EDIT_CHARS = 300
+MAX_EDIT_CHARS = 1000  # as long as a line of the user's own resume can be
 
 
 class BulletDecision(BaseModel):

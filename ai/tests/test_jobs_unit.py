@@ -100,6 +100,19 @@ def test_location_message() -> None:
 def test_city_key_normalises() -> None:
     assert city_key("  New Delhi , India") == city_key("delhi")
     assert city_key("Mumbai") == city_key("Bombay")
+    assert city_key("Greater Bengaluru Area") == city_key("Bangalore Urban") == "bengaluru"
+    assert city_key("Delhi NCR") == "delhi"
+    assert city_key("Greater Noida") != city_key("Noida")
+
+
+@pytest.mark.parametrize(
+    "place",
+    ["Bangalore/Bengaluru", "Bengaluru (Bangalore)", "Hyderabad / Bangalore", "Bengaluru - India"],
+)
+def test_one_of_several_names_for_the_place_is_enough(place: str) -> None:
+    job = ParsedJob(work_mode="onsite", cities=[place])
+    assert knockouts(job, facts(city="Bengaluru")) == []
+    assert [k.type for k in knockouts(job, facts(city="Pune"))] == ["location"]
 
 
 @pytest.mark.parametrize(
@@ -115,6 +128,19 @@ def test_city_key_normalises() -> None:
         ("MCA", "master"),
         ("Ph.D.", "phd"),
         ("Diploma in Computer Engineering", "diploma"),
+        ("B.Tech.CSE", "bachelor"),
+        ("B.Eng", "bachelor"),
+        ("B.C.A.", "bachelor"),
+        ("B.A.", "bachelor"),
+        ("M.C.A.", "master"),
+        ("M.B.A", "master"),
+        ("MEng", "master"),
+        # Taken after a bachelor's, so never below one.
+        ("Post Graduate Diploma in Data Science", "bachelor"),
+        ("Post-Graduate Diploma", "bachelor"),
+        ("PG Diploma in VLSI", "bachelor"),
+        ("PGDM", "master"),
+        ("Post Graduate Diploma in Management", "master"),
         ("Class XII", None),
         ("", None),
     ],

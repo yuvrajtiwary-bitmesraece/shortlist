@@ -135,6 +135,27 @@ def test_feedback_names_the_models_own_ids() -> None:
     ]
 
 
+def test_a_line_is_never_cut_half_way() -> None:
+    doc = material()
+    first = doc["entries"][0]
+    source = first["bullets"][0]
+    original = next(e for e in doc["evidence"] if e["short"] == source)
+
+    def drafted(text: str) -> str:
+        bullet = draft.DraftBullet(source=source, text=text)
+        entry = draft.DraftEntry(id=first["short"], bullets=[bullet])
+        found = draft.resolve(draft.Draft(entries=[entry], skills=[]), doc)
+        return next(
+            b["text"] for _, _, b in iter_bullets(found) if b["source_id"] == original["id"]
+        )
+
+    # Too long: the user's own line, not the first 300 characters of the new one.
+    assert drafted("word " * 80) == original["text"]
+    # A long line of the user's, reworded shorter, stays whole.
+    original["text"] = "detail " * 60
+    assert drafted("shorter " * 50) == ("shorter " * 50).strip()
+
+
 async def test_fake_draft_reply_resolves_against_the_test_material() -> None:
     generation = await draft.draft(FakeLLM(defaults=fake_defaults()), JOB, FIT_ROWS, material(), [])
     resolved = draft.resolve(generation.value, material())
@@ -316,7 +337,7 @@ def test_an_edit_naming_new_facts_needs_confirmation() -> None:
     "payload",
     [
         {"decisions": {"b1": {"action": "rewrite"}}},
-        {"decisions": {"b1": {"action": "edit", "text": "x" * 301}}},
+        {"decisions": {"b1": {"action": "edit", "text": "x" * 1001}}},
         {"decisions": {}, "approve": True},
         {"decisions": {f"b{n}": {} for n in range(65)}},
     ],

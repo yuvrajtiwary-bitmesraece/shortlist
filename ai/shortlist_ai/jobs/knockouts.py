@@ -16,23 +16,28 @@ Severity = Literal["block", "warn", "info"]
 
 _DEGREE_ORDER = {"none": 0, "diploma": 1, "bachelor": 2, "master": 3, "phd": 4}
 _DEGREE_NAMES = {"diploma": "diploma", "bachelor": "bachelor's", "master": "master's", "phd": "PhD"}
-# Checked in this order: "M.Tech" must not match the bachelor pattern's "Tech".
+# A diploma taken after a bachelor's degree ("PG Diploma"); one in management is an MBA.
+_PG_DIPLOMA = r"\b(?:pg|post\W?graduate) diploma\b"
+# Checked in this order, with dots read as spaces ("M.B.A." is "m b a"): "M.Tech" must
+# not match the bachelor pattern's "Tech".
 _DEGREE_PATTERNS = (
-    ("phd", re.compile(r"\bph\.?\s?d\b|\bdoctor", re.I)),
+    ("phd", re.compile(r"\bph ?d\b|\bdoctor")),
     (
         "master",
         re.compile(
-            r"\bm\.?\s?(tech|e|s|sc|ca|ba|com|phil|des)\b\.?|\bmaster|\bmba\b|\bmca\b", re.I
+            r"\bm ?(?:tech|eng|e|sc|s|a|c ?a|b ?a|com|phil|des|arch|pharm)\b|\bmaster|\bpgdm\b|"
+            + _PG_DIPLOMA
+            + r" in (?:business|management)"
         ),
     ),
     (
         "bachelor",
         re.compile(
-            r"\bb\.?\s?(tech|e|s|sc|ca|ba|com|arch|des)\b\.?|\bbachelor|\bbca\b|\bbba\b|\bundergrad",
-            re.I,
+            r"\bb ?(?:tech|eng|e|sc|s|a|c ?a|b ?a|com|arch|des|pharm)\b|\bbachelor|\bundergrad|"
+            + _PG_DIPLOMA
         ),
     ),
-    ("diploma", re.compile(r"\bdiploma\b", re.I)),
+    ("diploma", re.compile(r"\bdiploma\b")),
 )
 # Old and new names of the same city count as the same city.
 _CITY_ALIASES = {
@@ -44,6 +49,11 @@ _CITY_ALIASES = {
     "new delhi": "delhi",
     "poona": "pune",
     "trivandrum": "thiruvananthapuram",
+    "cochin": "kochi",
+    "vizag": "visakhapatnam",
+    "mysore": "mysuru",
+    "mangalore": "mangaluru",
+    "baroda": "vadodara",
 }
 
 
@@ -69,16 +79,27 @@ def _number(value: float) -> str:
 
 
 def degree_level(degree: str) -> str | None:
+    text = " ".join(degree.casefold().replace(".", " ").split())
     for level, pattern in _DEGREE_PATTERNS:
-        if pattern.search(degree):
+        if pattern.search(text):
             return level
     return None
 
 
+def _city_keys(place: str) -> list[str]:
+    """Every city a place names: "Hyderabad / Bangalore", "Bengaluru (Bangalore)"."""
+    keys = []
+    for part in re.split(r"[,/|()]|\s-\s", place.casefold()):
+        name = " ".join(part.split())
+        name = re.sub(r"^greater (.+) area$", r"\1", name)  # as LinkedIn writes it
+        name = re.sub(r"(?<=\w) (?:ncr|urban|suburban)$", "", name)
+        if name:
+            keys.append(_CITY_ALIASES.get(name, name))
+    return keys
+
+
 def city_key(city: str) -> str:
-    name = city.split(",")[0].strip().casefold()
-    name = re.sub(r"\s+", " ", name)
-    return _CITY_ALIASES.get(name, name)
+    return next(iter(_city_keys(city)), "")
 
 
 def knockouts(job: ParsedJob, me: ProfileFacts) -> list[Knockout]:
@@ -97,7 +118,7 @@ def knockouts(job: ParsedJob, me: ProfileFacts) -> list[Knockout]:
         found.append(Knockout("seniority", f"This is a {level} role.", "block"))
     if job.work_mode == "onsite" and me.city and job.cities:
         mine = city_key(me.city)
-        if all(city_key(c) != mine for c in job.cities):
+        if all(mine not in _city_keys(c) for c in job.cities):
             places = ", ".join(job.cities[:3])
             found.append(
                 Knockout("location", f"Onsite in {places}; your city is {me.city}.", "info")
