@@ -88,7 +88,7 @@ class GitHubItem:
 def clean_username(value: str) -> str:
     """Accept "octocat", "@octocat" or a profile URL; return "" if it isn't valid."""
     value = value.strip().removeprefix("@")
-    match = re.match(r"^(?:https?://)?(?:www\.)?github\.com/([^/?#]+)/?$", value, re.I)
+    match = re.match(r"^(?:https?://)?(?:www\.)?github\.com/([^/?#]+)/?(?:[?#].*)?$", value, re.I)
     if match:
         value = match.group(1)
     return value if USERNAME_RE.match(value) else ""

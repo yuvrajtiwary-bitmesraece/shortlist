@@ -23,6 +23,16 @@ def test_items_split_on_commas_and_lines_without_duplicates() -> None:
     assert forms._items("Python, Django\npython ,  SQL,,") == ["Python", "Django", "SQL"]
 
 
+def test_items_keep_what_is_in_brackets_together() -> None:
+    assert forms._items("AWS (EC2, S3, Lambda), Docker, Python (NumPy, Pandas)\nGit") == [
+        "AWS (EC2, S3, Lambda)",
+        "Docker",
+        "Python (NumPy, Pandas)",
+        "Git",
+    ]
+    assert forms._items("C++ (14, Go\nRust") == ["C++ (14", "Go", "Rust"]  # never closed
+
+
 def test_upload_form_accepts_a_pdf_and_cleans_the_github_username() -> None:
     form = forms.ResumeUploadForm(
         data={"github_username": "https://github.com/octocat"},

@@ -36,10 +36,11 @@ def _lines(value: str) -> list[str]:
 
 
 def _items(value: str) -> list[str]:
-    """Comma- or newline-separated items, de-duplicated (case-insensitive), order kept."""
+    """Comma- or newline-separated items, de-duplicated (case-insensitive), order kept.
+    Commas in brackets don't separate: "AWS (EC2, S3)" is one item."""
     seen: set[str] = set()
     out = []
-    for item in re.split(r"[,\n]", value):
+    for item in re.split(r"\n|,(?![^(\n]*\))", value):
         item = item.strip()
         if item and item.lower() not in seen:
             seen.add(item.lower())
