@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Job text helpers: HTML fragments and whole pages → plain text, and the length cap."""
 
+import re
 import unicodedata
 
 from .models import DESCRIPTION_MAX
@@ -16,9 +17,18 @@ _BLOCK_TAGS = (
 )  # fmt: skip
 
 
+# Control characters (Word's line break is one) and halves of a broken emoji. Postgres
+# refuses some of them, and lxml drops others, joining the words on either side.
+_UNPRINTABLE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]")
+
+
+def printable(text: str) -> str:
+    return _UNPRINTABLE.sub(" ", text)
+
+
 def tidy(text: str) -> str:
     """NFKC (non-breaking spaces become spaces), collapse spaces, at most one blank line."""
-    text = unicodedata.normalize("NFKC", text).replace("\r\n", "\n").replace("\r", "\n")
+    text = unicodedata.normalize("NFKC", printable(text)).replace("\r\n", "\n").replace("\r", "\n")
     lines = [" ".join(line.split()) for line in text.split("\n")]
     out: list[str] = []
     for line in lines:
@@ -33,7 +43,7 @@ def html_to_text(fragment: str) -> str:
         return ""
     from lxml import html as lxml_html  # installed with trafilatura
 
-    root = lxml_html.fragment_fromstring(fragment, create_parent="div")
+    root = lxml_html.fragment_fromstring(printable(fragment), create_parent="div")
     for bad in root.xpath("//script|//style"):
         bad.drop_tree()
     for br in root.iter("br"):
@@ -46,7 +56,10 @@ def html_to_text(fragment: str) -> str:
     for li in root.iter("li"):
         li.text = "\n- " + (li.text or "").lstrip()
         li.tail = "\n" + (li.tail or "")
-    return tidy(root.text_content())
+    text = tidy(root.text_content())
+    # <li><p>Python</p></li> leaves the bullet's dash on a line of its own.
+    text = re.sub(r"(?m)^-\n+(?=- )|\s*^-\Z", "", text)
+    return re.sub(r"(?m)^-\n+", "- ", text)
 
 
 def page_to_text(body: bytes, url: str) -> str:

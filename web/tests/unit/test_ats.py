@@ -13,7 +13,7 @@ import respx
 
 from shortlist.jobs import ats, fetch, services
 from shortlist.jobs.ats import AtsRef
-from shortlist.jobs.text import clip, html_to_text, page_to_text
+from shortlist.jobs.text import clip, html_to_text, page_to_text, tidy
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "ats"
 LEVER_ID = "6ed76ce8-4156-4b60-b120-403538bd66cd"
@@ -63,6 +63,11 @@ def public_dns(monkeypatch: pytest.MonkeyPatch) -> None:
             f"https://jobs.ashbyhq.com/openai/{ASHBY_ID}/application",
             AtsRef("ashby", "openai", ASHBY_ID),
         ),
+        (  # a board's name can have spaces
+            f"https://jobs.ashbyhq.com/The%20Browser%20Company/{ASHBY_ID}",
+            AtsRef("ashby", "The Browser Company", ASHBY_ID),
+        ),
+        (f"https://jobs.ashbyhq.com/..%2F..%2Fx/{ASHBY_ID}", None),
         (
             f"{ADP_PAGE}?cid={ADP_CID}&ccId=19000101_000003&jobId=594166&source=LR&lang=en_US",
             AtsRef("adp", ADP_CID, "594166", "en_US"),
@@ -261,6 +266,25 @@ def test_html_fragments_keep_paragraphs_and_bullets() -> None:
         "End<br>Last<script>x()</script>"
     )
     assert html_to_text(html) == "About\n\nHi there\n\n- One\n\n- Two words\n\nEnd\nLast"
+
+
+def test_an_ashby_boards_name_is_encoded_in_its_api_address() -> None:
+    ref = AtsRef("ashby", "The Browser Company", ASHBY_ID)
+    assert ats.api_url(ref).endswith("/job-board/The%20Browser%20Company")
+
+
+def test_a_paragraph_inside_a_bullet_stays_on_the_bullets_line() -> None:
+    html = "<ul><li><p>Python</p></li><li><p>SQL</p><ul><li><p>Joins</p></li></ul></li></ul>"
+    assert html_to_text(html) == "- Python\n\n- SQL\n\n- Joins"
+    assert html_to_text("<ul><li><ul><li>Only inner</li></ul></li><li></li></ul>") == "- Only inner"
+
+
+def test_characters_the_database_refuses_become_spaces() -> None:
+    assert html_to_text("<p>We build\x0bthings</p>") == "We build things"
+    assert tidy("a\x00b\x07c\ud83dd") == "a b c d"
+    data = {"title": "Back\x00end", "content": "<p>Python\x00 and\ud83d SQL</p>"}
+    post = ats.from_greenhouse(data, "https://x.example")
+    assert (post.title, post.text) == ("Back end", "Back end\n\nPython and SQL")
 
 
 def test_table_cells_stay_apart() -> None:
