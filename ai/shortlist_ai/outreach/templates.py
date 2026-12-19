@@ -88,9 +88,10 @@ def drop_empty_labels(template: str, values: dict[str, str]) -> str:
 def tidy_line(line: str) -> str:
     line = re.sub(r"\s+", " ", line).strip()
     line = re.sub(r"\(\s*\)\.?", "", line)  # "()" left by an empty value
-    line = re.sub(r"\.(?:\s*\.)+", ".", line)  # "Pune. . Would" after an empty brief
+    # "Pune. . Would" after an empty brief; "..." and "APIs. .NET" stay.
+    line = re.sub(r"(?<!\.)(?!\.{3}(?!\.))\.(?:\s*\.)+(?!\w)", ".", line)
     line = re.sub(r"\s+([.,!?])(?=\s|$)", r"\1", line)
-    line = re.sub(r"^[.,;:·]\s*", "", line)
+    line = re.sub(r"^(?:[,;:·]|\.(?!\w))\s*", "", line)  # ".NET Developer" keeps its dot
     line = re.sub(r"\s+[\u2014\u2013|\u00b7-]$", "", line)  # "Engineer application" + dash, no name
     line = re.sub(r"\s+", " ", line).strip()
     return line if re.search(r"[^\W_]", line) else ""
