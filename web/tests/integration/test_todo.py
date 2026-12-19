@@ -39,10 +39,19 @@ def approved(user: User, job: Job, when: datetime) -> ResumeVersion:
     )
 
 
-def due(user: User, job: Job, action: str, applied: datetime, at: datetime) -> Application:
-    application, _ = services.apply(user, job, ["cold_apply"], now=applied)
+def due(
+    user: User, job: Job, action: str, applied: datetime, at: datetime, channel: str = "email"
+) -> Application:
+    application, _ = services.apply(user, job, [channel], now=applied)
     Application.objects.filter(pk=application.pk).update(next_action=action, next_action_at=at)
     return application
+
+
+def test_no_follow_up_when_there_is_nobody_to_write_to(user: User) -> None:
+    now = timezone.now()
+    then = now - timedelta(days=8)
+    due(user, job_for(user, 1, "Umbrella"), "followup1", then, now, channel="cold_apply")
+    assert todo.for_user(user, now) == ([], 0)
 
 
 def test_each_kind_oldest_first(user: User) -> None:

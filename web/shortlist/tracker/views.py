@@ -40,6 +40,7 @@ NEXT_STEP: dict[str, str] = {
     Application.Action.FOLLOWUP2: "your last follow-up will be ready",
     Application.Action.CLOSE: "if there's no reply, it's marked “No response”",
 }
+FOLLOWUPS = (Application.Action.FOLLOWUP1, Application.Action.FOLLOWUP2)
 STATUS_PILL: dict[str, str] = {
     Application.Status.APPLIED: "pill-info",
     Application.Status.REPLIED: "pill-proven",
@@ -68,14 +69,19 @@ def _application(request: HttpRequest, application_id: UUID) -> Application:
     return found
 
 
-def next_step(application: Application) -> str:
+def next_step(application: Application, days: dict[str, int]) -> str:
+    """What happens next and when; `days` is the user's follow-up plan."""
     if not application.is_open or not application.next_action:
         return ""
-    text = NEXT_STEP.get(application.next_action, "")
+    action, at = application.next_action, application.next_action_at
+    if action in FOLLOWUPS and not application.has_people:
+        # Nobody to write to: those days pass quietly, up to the close.
+        action, at = Application.Action.CLOSE, plan.due(application.applied_at, days["close"])
+    text = NEXT_STEP.get(action, "")
     if not text:
         return ""
     company = application.job.display_company or "the company"
-    return f"{day_label(application.next_action_at)}, {text.format(company=company)}."
+    return f"{day_label(at)}, {text.format(company=company)}."
 
 
 def day_label(moment: datetime | None) -> str:
@@ -94,6 +100,7 @@ def card_context(user: User, job: Job, *, message: str = "") -> dict[str, Any]:
     application = services.for_job(user, job)
     chosen = application.channels if application else services.suggested_channels(user, job)
     labels = dict(Application.Channel.choices)
+    days = plan.days_of(get_profile(user).followup_days)
     return {
         "application": application,
         "channels": [
@@ -101,9 +108,9 @@ def card_context(user: User, job: Job, *, message: str = "") -> dict[str, Any]:
             for value, label in Application.Channel.choices
         ],
         "used": [labels[c] for c in application.channels if c in labels] if application else [],
-        "next_step": next_step(application) if application else "",
+        "next_step": next_step(application, days) if application else "",
         "pill": STATUS_PILL.get(application.status, "pill-info") if application else "",
-        "days": plan.days_of(get_profile(user).followup_days),
+        "days": days,
         "message": message,
     }
 
@@ -148,8 +155,9 @@ def applications(request: HttpRequest) -> HttpResponse:
         .fetch_mode(models.FETCH_PEERS)  # Django 6.1: no per-row lazy loads
         .order_by("-applied_at")[:200]
     )
+    days = plan.days_of(get_profile(_user(request)).followup_days)
     items = [
-        {"application": a, "next_step": next_step(a), "pill": STATUS_PILL.get(a.status, "")}
+        {"application": a, "next_step": next_step(a, days), "pill": STATUS_PILL.get(a.status, "")}
         for a in rows
     ]
     return render(request, "tracker/applications.html", {"items": items})
@@ -211,11 +219,12 @@ def followup_boxes(application: Application) -> list[FollowupBox]:
 
 def _detail_context(application: Application) -> dict[str, Any]:
     events = services.timeline(application)
+    days = plan.days_of(get_profile(application.user).followup_days)
     return {
         "application": application,
         "job": application.job,
         "pill": STATUS_PILL.get(application.status, "pill-info"),
-        "next_step": next_step(application),
+        "next_step": next_step(application, days),
         "events": events,
         "channels": [
             {"value": v, "label": label, "checked": v in application.channels}
@@ -230,7 +239,7 @@ def _detail_context(application: Application) -> dict[str, Any]:
         "pending": services.pending_requests(application)
         if application.status == Application.Status.NO_RESPONSE
         else [],
-        "days": plan.days_of(get_profile(application.user).followup_days),
+        "days": days,
         "day_number": plan.day_number(application.applied_at, timezone.now()),
         "event_labels": dict(ApplicationEvent.Type.choices),
         **prep.context(
@@ -315,7 +324,7 @@ def check(request: HttpRequest, application_id: UUID) -> HttpResponse:
         "application": found,
         "job": found.job,
         "answered": answered,
-        "next_step": next_step(found),
+        "next_step": next_step(found, plan.days_of(get_profile(found.user).followup_days)),
         "answers": services.ANSWERS,
     }
     return render(request, "tracker/check.html", context)

@@ -17,10 +17,12 @@ from django.core.management import CommandError, call_command
 from django.tasks.base import TaskResultStatus
 from django.test import RequestFactory, override_settings
 
+from shortlist.jobs.models import Job
 from shortlist.tasks import backends, qstash, runner
 from shortlist.tasks.models import TaskRecord
 from shortlist.tasks.schedules import SCHEDULES
-from shortlist.tracker import plan
+from shortlist.tracker import plan, views
+from shortlist.tracker.models import Application
 from shortlist.tracker.stats import Row, is_callback
 
 from ..qstash_sign import BASE, NEXT_KEY, SETTINGS, signature
@@ -322,3 +324,31 @@ def test_with_earlybird_off_its_schedule_is_skipped_and_explained() -> None:
     out = StringIO()
     call_command("setup_schedules", "--dry-run", stdout=out)
     assert "shortlist-consume-earlybird: skipped, EARLYBIRD_ENABLED is off" in out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("channels", "action", "said"),
+    [
+        (["cold_apply", "email"], "followup2", "On Fri 25 Dec, your last follow-up will be ready."),
+        (["referral"], "followup1", "On Fri 18 Dec, your first follow-up will be ready."),
+        # Applied on their site only: nobody to write to, so the next thing is day 21.
+        (
+            ["cold_apply"],
+            "followup2",
+            "On Fri 1 Jan, if there's no reply, it's marked “No response”.",
+        ),
+        (["cold_apply"], "check", "On Wed 16 Dec, we'll ask whether AiPrise replied."),
+    ],
+)
+def test_a_follow_up_is_promised_only_when_someone_can_get_it(
+    channels: list[str], action: str, said: str
+) -> None:
+    applied = datetime(2026, 12, 11, 15, tzinfo=plan.IST)
+    application = Application(
+        job=Job(title="Software Engineer", company="AiPrise"),
+        channels=channels,
+        applied_at=applied,
+        next_action=action,
+        next_action_at=plan.due(applied, plan.DEFAULT_DAYS[action]),
+    )
+    assert views.next_step(application, plan.DEFAULT_DAYS) == said
