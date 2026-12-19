@@ -38,8 +38,10 @@ EVIDENCE_FOR_MOTIVATION = 6
 MAX_JOB_CHARS = 4000  # of the post's text, for "why us" answers
 MAX_OUTPUT_TOKENS = 4096
 
-# "(150 words)", "max 200 words", "in 100-150 words", "500 characters", "300 chars".
-_LIMIT = re.compile(r"(\d{2,4})\s*(words?|characters?|chars?)\b", re.IGNORECASE)
+# "(150 words)", "in 100-150 words", "a 150-word answer", "1,000 characters", "300 chars".
+_LIMIT = re.compile(
+    r"(?<![\d,.])(\d{1,3}(?:,\d{3})+|\d{2,5})[\s-]*(words?|characters?|chars?)\b", re.IGNORECASE
+)
 # Questions about why this job, this company or this candidate: their search also
 # looks for evidence matching the job, since the question's own words match little.
 _MOTIVATION = re.compile(
@@ -109,9 +111,9 @@ def limit_for(question: str) -> Limit:
     """The length the question asks for; 80 words when it says none. "100-150 words"
     reads as 150 (the last number before the unit)."""
     m = _LIMIT.search(question)
-    if m is None:
+    n = int(m.group(1).replace(",", "")) if m else 0
+    if m is None or n < 10:  # "1 000 characters" ends in "000"
         return Limit(MAX_WORDS)
-    n = int(m.group(1))
     if m.group(2).casefold().startswith("word"):
         return Limit(max(20, min(n, MAX_ASKED_WORDS)))
     chars = max(100, min(n, MAX_ASKED_WORDS * CHARS_PER_WORD))

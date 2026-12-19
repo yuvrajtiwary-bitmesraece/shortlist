@@ -94,6 +94,7 @@ def test_rendering_gives_up_after_dropping_sixteen_lines() -> None:
         (("Asha Verma", "Zeta (India) Pvt. Ltd.", "SDE-1 / Backend"),
          "Asha_Verma_Zeta_India_Pvt_Ltd_SDE_1_Backend.pdf"),
         (("Zoë Ångström", "Café", ""), "Zoe_Angstrom_Cafe.pdf"),
+        (("\u0141ukasz S\u00f8rensen", "", ""), "Lukasz_Sorensen.pdf"),
         (("", "", ""), "Resume.pdf"),
         (("..", "../etc", "/passwd"), "etc_passwd.pdf"),
         (("A" * 200, "B", "C"), "A" * 116 + ".pdf"),

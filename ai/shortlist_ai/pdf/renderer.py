@@ -565,8 +565,13 @@ def render(content: dict[str, Any], header: Header, phone: str) -> Rendered:
     )  # fmt: skip
 
 
+# Letters NFKD can't split into a plain letter and an accent.
+_LETTERS = str.maketrans({"ø": "o", "Ø": "O", "ł": "l", "Ł": "L", "đ": "d", "Đ": "D", "ß": "ss"})
+
+
 def _slug(text: str) -> str:
-    ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    spelled = unicodedata.normalize("NFKD", text.translate(_LETTERS))
+    ascii_text = spelled.encode("ascii", "ignore").decode()
     return re.sub(r"[^A-Za-z0-9]+", "_", ascii_text).strip("_")
 
 

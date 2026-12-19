@@ -154,6 +154,22 @@ def test_a_note_that_cant_fit_the_resume_link_goes_without_it() -> None:
     assert short.body.endswith(LINK)  # it fits: the link stays
 
 
+@pytest.mark.parametrize(
+    ("line", "tidied"),
+    [
+        (".NET Developer application", ".NET Developer application"),
+        ("I built APIs. .NET is my main stack.", "I built APIs. .NET is my main stack."),
+        ("Pune. . Would you", "Pune. Would you"),
+        ("at Zoho Inc.. Thanks", "at Zoho Inc. Thanks"),
+        ("Just checking in...", "Just checking in..."),
+        (". Would you", "Would you"),
+        (", Pune", "Pune"),
+    ],
+)
+def test_tidying_keeps_dots_that_belong(line: str, tidied: str) -> None:
+    assert templates.tidy_line(line) == tidied
+
+
 def test_a_note_is_cut_at_a_word_as_a_last_resort() -> None:
     note = templates.connection_note("Hi {first_name}, " + "word " * 80, given(), premium=False)
     assert note.char_count <= 200 and note.body.endswith("word…")
@@ -423,6 +439,11 @@ async def test_the_prompt_lists_each_questions_evidence(monkeypatch: pytest.Monk
         ("Tell us about yourself (max 1000 words)", 300, None),  # capped
         ("What drives you? 500 characters max", 71, 500),
         ("Summary (300 chars)", 42, 300),
+        ("Why us? (max 1,000 characters)", 142, 1000),
+        ("Anything else? (10000 characters)", 300, 2100),  # capped
+        ("Answer in a 150-word paragraph", 150, None),
+        ("Keep to the 500-character limit", 71, 500),
+        ("Up to 1 000 characters", 80, None),  # not read as "000"
     ],
 )
 def test_the_limit_comes_from_the_question(question: str, words: int, chars: int | None) -> None:
