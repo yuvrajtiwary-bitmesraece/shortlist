@@ -36,10 +36,10 @@ import json
 import re
 from dataclasses import dataclass
 from typing import Any, Literal
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 from . import fetch
-from .text import clip, html_to_text, tidy
+from .text import clip, html_to_text, printable, tidy
 
 GONE = "That job post isn't there anymore. Paste the job text if you still have it."
 UNREADABLE = "We couldn't read that job board. Paste the job text instead."
@@ -47,6 +47,8 @@ UNREADABLE = "We couldn't read that job board. Paste the job text instead."
 _NUMERIC = re.compile(r"^\d{1,20}$")
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 _SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+# Ashby: as the company typed it, e.g. "The Browser Company" (checked 2026-12-19).
+_ASHBY_BOARD = re.compile(r"^\w[\w .&'()+,-]{0,99}$")
 _LANG = re.compile(r"^[a-z]{2}_[A-Z]{2}$")
 ADP_HOST = "workforcenow.adp.com"
 ADP_PAGE = "/mdf/recruitment/recruitment.html"
@@ -107,8 +109,8 @@ def parse_ats_url(url: str) -> AtsRef | None:
     if host in ("jobs.lever.co", "jobs.eu.lever.co") and known_id:
         region = "eu" if host == "jobs.eu.lever.co" else ""
         return AtsRef("lever", first, second.lower(), region)
-    if host == "jobs.ashbyhq.com" and known_id:
-        return AtsRef("ashby", first, second.lower())
+    if host == "jobs.ashbyhq.com" and _UUID.match(second) and _ASHBY_BOARD.match(unquote(first)):
+        return AtsRef("ashby", unquote(first), second.lower())
     if host == ADP_HOST and parts.path.endswith(ADP_PAGE):
         query = parse_qs(parts.query)
         cid, job = query.get("cid", [""])[0], query.get("jobId", [""])[0]
@@ -133,11 +135,11 @@ def api_url(ref: AtsRef) -> str:
     if ref.provider == "workday":
         host = f"{ref.board}.{ref.region}.myworkdayjobs.com"
         return f"https://{host}/wday/cxs/{ref.board}/{ref.site}/job/{ref.job_id}"
-    return f"https://api.ashbyhq.com/posting-api/job-board/{ref.board}"
+    return f"https://api.ashbyhq.com/posting-api/job-board/{quote(ref.board, safe='')}"
 
 
 def _text(value: Any) -> str:
-    return value.strip() if isinstance(value, str) else ""
+    return printable(value).strip() if isinstance(value, str) else ""
 
 
 def _assemble(title: str, details: list[str], body: str) -> str:
