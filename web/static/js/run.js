@@ -69,7 +69,7 @@
     // Polling gave up (offline, say): it starts again when the connection is back.
     lost: false,
   };
-  const MAX_EDIT_CHARS = 300;
+  const MAX_EDIT_CHARS = 1000;
   // The AI service sends a keep-alive every 10 s (runner.HEARTBEAT_S): this long with
   // nothing at all means the stream is dead (a phone that changed networks keeps a
   // dead connection open), so the page follows the run from the database instead.

@@ -4,6 +4,7 @@ from typing import Any
 
 from django import forms
 
+from shortlist.common.forms import LongTextField
 from shortlist.profiles.forms import AREA, INPUT
 
 from .models import DESCRIPTION_MAX
@@ -11,7 +12,7 @@ from .text import MIN_JOB_CHARS
 
 
 class JobForm(forms.Form):
-    text = forms.CharField(
+    text = LongTextField(
         label="Paste the job post",
         required=False,
         max_length=DESCRIPTION_MAX,
