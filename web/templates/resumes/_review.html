@@ -41,8 +41,8 @@
                   <label class="inline-flex items-center gap-1.5"><input type="radio" name="decision-{{ b.id }}" value="remove" {% if b.action == "remove" %}checked{% endif %}> Remove</label>
                 </div>
                 <div class="review-edit mt-2">
-                  <label for="review-text-{{ b.id }}" class="text-xs text-ink-400">Your wording (at most 300 characters)</label>
-                  <textarea id="review-text-{{ b.id }}" name="text-{{ b.id }}" maxlength="300" rows="2" class="field">{{ b.edit_text }}</textarea>
+                  <label for="review-text-{{ b.id }}" class="text-xs text-ink-400">Your wording (at most 1,000 characters)</label>
+                  <textarea id="review-text-{{ b.id }}" name="text-{{ b.id }}" maxlength="1000" rows="2" class="field">{{ b.edit_text }}</textarea>
                   {% if "[URL_" in b.edit_text %}<p class="mt-1 text-xs text-ink-500">A link shows as [URL_1] here, so the checks never see the address. Keep it as it is: the PDF prints the real link.</p>{% endif %}
                 </div>
               </fieldset>

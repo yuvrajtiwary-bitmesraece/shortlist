@@ -24,6 +24,13 @@ def test_pasted_text_has_a_cap() -> None:
     assert "longer than 12,000" in form.errors["text"][0]
 
 
+def test_a_browsers_line_endings_dont_count_against_the_cap() -> None:
+    post = ("x" * 99 + "\r\n") * (DESCRIPTION_MAX // 100)  # two characters per line break
+    form = JobForm(data={"text": post})
+    assert form.is_valid(), form.errors
+    assert "\r" not in form.cleaned_data["text"]
+
+
 def test_a_link_without_a_scheme_becomes_https() -> None:
     form = JobForm(data={"url": "jobs.lever.co/acme/123"})
     assert form.is_valid(), form.errors

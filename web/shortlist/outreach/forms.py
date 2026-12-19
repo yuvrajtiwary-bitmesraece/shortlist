@@ -6,6 +6,7 @@ from typing import Any
 
 from django import forms
 
+from shortlist.common.forms import LongTextField
 from shortlist.profiles.forms import AREA, INPUT
 
 from . import templates
@@ -38,7 +39,7 @@ class MessageSettingsForm(forms.Form):
                 widget = forms.TextInput(attrs=attrs)
             else:
                 widget = forms.Textarea(attrs={**attrs, "rows": str(field.rows)})
-            self.fields[field.kind] = forms.CharField(
+            self.fields[field.kind] = LongTextField(
                 label=field.label,
                 max_length=field.max_chars,
                 required=False,
@@ -68,7 +69,7 @@ class MessageSettingsForm(forms.Form):
 
 
 class AnswersForm(forms.Form):
-    questions = forms.CharField(
+    questions = LongTextField(
         label="Questions from the application",
         help_text=(
             f"One question per line, up to {MAX_QUESTIONS}. If the form sets a limit, add it: "

@@ -5,6 +5,7 @@ placeholder checks, the Gmail link's length rule, the brief's parts, and the for
 No database."""
 
 import json
+from datetime import date
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -101,6 +102,25 @@ def test_a_job_reads_ex_once_it_ended(end: str, part: str) -> None:
     assert brief._job_part(entry) == part
 
 
+@pytest.mark.parametrize(
+    ("end", "ended"),
+    [
+        ("Dec 2026", False),  # this month
+        ("January 2027", False),
+        ("Jan. 2027", False),
+        ("06/2027", False),
+        ("2027-06", False),
+        ("2027", False),
+        ("Nov 2026", True),
+        ("11/2026", True),
+        ("2026", True),
+        ("Summer", True),
+    ],
+)
+def test_an_internship_with_a_later_end_date_hasnt_ended(end: str, ended: bool) -> None:
+    assert brief._ended(end, date(2026, 12, 19)) is ended
+
+
 def test_shortening_steps_read_as_a_sentence() -> None:
     assert in_words([]) == ""
     assert in_words(["left out the location"]) == "left out the location"
@@ -130,6 +150,13 @@ def test_settings_form_refuses_unknown_placeholders() -> None:
     form = MessageSettingsForm(data=_settings(connection_note="Hi {first_name} at {compnay}"))
     assert not form.is_valid()
     assert "We don't know {compnay}." in form.errors["connection_note"][0]
+
+
+def test_a_browsers_line_endings_dont_count_in_a_template() -> None:
+    body = ("y" * 99 + "\r\n") * 19 + "z" * 99  # 1,999 characters as typed
+    form = MessageSettingsForm(data=_settings(followup=body))
+    assert form.is_valid(), form.errors
+    assert "\r" not in form.cleaned_data["followup"]
 
 
 def test_settings_form_limits_lengths() -> None:
