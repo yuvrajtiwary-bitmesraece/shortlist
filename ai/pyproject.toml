@@ -5,18 +5,18 @@ description = "Shortlist AI service: every LLM call, the LangGraph agent, PDF re
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "cryptography>=51.0.1",
-    "fastapi>=0.168.1",
-    "google-genai>=3.10.0",
+    "fastapi>=0.168.3",
+    "google-genai>=3.11.1",
     "httpx>=0.29.0",
     "langchain-google-genai>=4.6.0",
     "langfuse>=3",
-    "langgraph>=1.3.3",
+    "langgraph>=1.3.4",
     "langgraph-checkpoint-postgres>=3.3.0",
     "psycopg[binary,pool]>=3.3.10",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "pyjwt>=2.15.1",
-    "pypdf>=7.4.0",
+    "pypdf>=7.4.1",
     "pyyaml>=6.0.5",
     "qstash>=3.5.0",
     "sentry-sdk>=3.1.0",
@@ -28,12 +28,12 @@ dependencies = [
 [dependency-groups]
 dev = [
     "httpx2>=2.18.1",
-    "mypy>=2.4.1",
+    "mypy>=2.5.0",
     "pip-audit>=2.9",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "pytest-cov>=7.0",
-    "ruff>=0.17.7",
+    "ruff>=0.17.8",
     "types-pyyaml>=6.0.12.20261206",
     "uvicorn>=0.58.0",
 ]
