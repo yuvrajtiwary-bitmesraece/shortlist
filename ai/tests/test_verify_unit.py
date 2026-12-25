@@ -277,9 +277,15 @@ def test_critic_enforces_the_bullet_budget() -> None:
         ("Wrote an async I/O layer", False),
         ("Cut latency, which I measured", True),
         ("Led my team", True),
+        ("My role was to build the API", True),
+        ("Built the API. We shipped it in May", True),
+        ("Completed Phase I of the clinical tool", False),
+        ("Taught Physics I to 40 students", False),
+        ("Modelled an I-beam under load", False),
+        ("Shipped the My Notes app", False),  # a name
     ],
 )
-def test_io_is_not_the_first_person(text: str, first_person: bool) -> None:
+def test_a_numeral_or_a_name_is_not_the_first_person(text: str, first_person: bool) -> None:
     resume = content(experience=[bullet("b1", text, "e1")])
     problems = [s["problem"] for s in critique(resume, [], set())["style"]]
     assert ("Uses the first person." in problems) is first_person
