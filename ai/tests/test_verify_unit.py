@@ -49,12 +49,48 @@ def test_alias_list_loads_and_no_spelling_names_two_terms() -> None:
         ("Wrote the Go/No-Go review", set()),
         ("Took the helm, removed rust and let teams go faster", set()),
         ("Deployed with Helm on an Oracle database", {"helm", "oracle"}),
+        ("Encrypted customer data at rest and in transit", set()),
+        ("Automated the rest of the release and helped teams react faster", set()),
+        ("Sent swift replies, showed that students excel at maths", set()),
+        ("Interned at American Express in Spring 2026", set()),
+        ("Modelled a snowflake schema and airflow over a wing", set()),
+        ("Used lambda expressions in Java", {"java"}),
+        ("Wrote REST endpoints in Express and Spring", {"rest", "express", "spring"}),
+        ("Wrote AWS lambda functions and an Airflow job", {"lambda", "airflow", "aws"}),
         ("Reached the reactor core", set()),  # no match inside a longer word
         ("Wrote TypeScript", {"typescript"}),
     ],
 )
 def test_terms_in_finds_every_spelling_on_word_boundaries(text: str, expected: set[str]) -> None:
     assert terms_in(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # In the user's own words, small letters still name the tool...
+        ("built the rest layer in express, moved the ui to react", {"express", "react"}),
+        ("rest endpoints, swift, excel, angular, spring, lambda, spark", {
+            "rest", "swift", "excel", "angular", "spring", "lambda", "spark"}),
+        ("Owned the REST layer", {"rest"}),
+        ("Cut reporting time with Excel in 2 weeks", {"excel"}),
+        # ... unless the words around it say otherwise.
+        ("encrypted payments data at rest, wrote the rest of the tests", set()),
+        ("wrote alerts so teams react faster, with swift replies", set()),
+        ("measured angular velocity and airflow over the wing", set()),
+        ("spring 2025 semester", set()),
+    ],
+)  # fmt: skip
+def test_the_users_own_words_name_a_tool_in_any_case(text: str, expected: set[str]) -> None:
+    assert terms_in(text, any_case=True) == expected
+
+
+def test_an_everyday_word_is_no_proof_of_a_tool() -> None:
+    line = "Built REST APIs for payments"
+    assert bullet_problems(line, ["Encrypted payments data at rest"]) == [
+        '"REST" isn\'t in the evidence it cites.'
+    ]
+    assert bullet_problems(line, ["built rest apis for payments"]) == []
 
 
 def test_display_names_and_canonical_lookup() -> None:
