@@ -143,10 +143,13 @@ def drop_job_id(template: str) -> str:
     return template.replace("{job_id}", "")
 
 
-# "Remote", "Hybrid, Pune": how the job is done, so "role in Remote" isn't a place.
+# "Remote", "Hybrid, Pune": how the job is done, so "role in Remote" isn't a place. Nor is
+# "Multiple locations", "US - Remote", or a job board's list ("Bengaluru, India; Mumbai,
+# India", "SF, NYC, Seattle, Toronto").
 _NOT_A_PLACE = re.compile(
     r"\W*(?:(?:fully|100%)\s+)?"
-    r"(?:remote|hybrid|on-?\s?site|anywhere|worldwide|work from home|wfh)\b",
+    r"(?:remote|hybrid|on-?\s?site|in-?\s?office|anywhere|worldwide|work from home|wfh"
+    r"|multiple|various|several|n/?a|tbd)\b|.*\bremote\b|[^;|]*[;|]|(?:[^,]*,){3}",
     re.I,
 )
 _ENDS_IN_S = re.compile(r"['\u2019]s$", re.I)  # "Dr. Reddy's", "BYJU'S"
@@ -220,6 +223,12 @@ class Message:
         return words(self.body)
 
 
+def _place(text: str) -> str:
+    """A place as people write it: some job boards say "bangalore" or "Bangalore,India"."""
+    text = re.sub(r",(?=\S)", ", ", text)
+    return text.title() if text.islower() else text
+
+
 def values(
     *,
     my_name: str,
@@ -239,7 +248,7 @@ def values(
         "first_name": first_name or GREETING_NAME,
         "company": company,
         "role": role,
-        "location": location,
+        "location": _place(location),
         "job_id": job_id,
         "job_link": job_link,
         "resume_link": resume_link,
