@@ -6,12 +6,15 @@ changed."""
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
 import pytest
+from django.conf import settings
+from django.contrib.messages.storage.cookie import CookieStorage
 from django.templatetags.static import static
-from django.test import override_settings
+from django.test import Client, override_settings
 
 WEB = Path(__file__).resolve().parents[2]
 VERCEL = json.loads((WEB / "vercel.json").read_text(encoding="utf-8"))
@@ -48,12 +51,40 @@ def test_only_versioned_static_urls_are_kept_a_year() -> None:
 def test_the_cdn_answers_files_browsers_ask_for_at_the_root() -> None:
     for rewrite in VERCEL["rewrites"]:
         assert rewrite["destination"].startswith("/static/"), rewrite
-        assert (WEB / rewrite["destination"].lstrip("/")).is_file(), rewrite
+        if rewrite["source"] != "/":  # the landing page is written by the build
+            assert (WEB / rewrite["destination"].lstrip("/")).is_file(), rewrite
     assert {rewrite["source"] for rewrite in VERCEL["rewrites"]} >= {
         "/sw.js",
         "/robots.txt",
         "/favicon.ico",
     }
+
+
+def test_the_cdn_answers_the_home_page_only_for_a_plain_signed_out_visit() -> None:
+    # A session, a message waiting to be shown ("Everything is deleted") or a page to
+    # go on to after signing in: those need Django.
+    (rewrite,) = [rule for rule in VERCEL["rewrites"] if rule["source"] == "/"]
+    assert rewrite["destination"] == "/static/landing.html"
+    assert {(m["type"], m["key"]) for m in rewrite["missing"]} == {
+        ("cookie", settings.SESSION_COOKIE_NAME),
+        ("cookie", CookieStorage.cookie_name),
+        ("query", "next"),
+    }
+
+
+def test_the_landing_page_has_the_same_headers_from_the_cdn(client: Client) -> None:
+    (rewrite,) = [rule for rule in VERCEL["rewrites"] if rule["source"] == "/"]
+    (rule,) = [rule for rule in VERCEL["headers"] if rule["source"] == "/"]
+    assert rule["missing"] == rewrite["missing"]  # else a page could go without them
+    ours = {header["key"]: header["value"] for header in rule["headers"]}
+    django = dict(client.get("/").headers)
+    for name in ("Content-Type", "Content-Length", "Vary", "Server-Timing", "X-Request-Id"):
+        django.pop(name, None)
+    # The landing page never talks to the AI service, so its policy doesn't allow it.
+    django["Content-Security-Policy"] = re.sub(
+        r"(?<=connect-src 'self')[^;]+", "", django["Content-Security-Policy"]
+    )
+    assert ours == django
 
 
 @pytest.mark.parametrize("config", [VERCEL, AI_VERCEL], ids=["web", "ai"])

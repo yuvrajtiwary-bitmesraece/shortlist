@@ -9,6 +9,15 @@
     { "path": "/internal/cron/daily_reminders", "schedule": "0 5 * * *" }
   ],
   "rewrites": [
+    {
+      "source": "/",
+      "missing": [
+        { "type": "cookie", "key": "sessionid" },
+        { "type": "cookie", "key": "messages" },
+        { "type": "query", "key": "next" }
+      ],
+      "destination": "/static/landing.html"
+    },
     { "source": "/sw.js", "destination": "/static/sw.js" },
     { "source": "/robots.txt", "destination": "/static/robots.txt" },
     { "source": "/favicon.ico", "destination": "/static/img/brand/favicon-32.png" },
@@ -16,6 +25,23 @@
     { "source": "/apple-touch-icon-precomposed.png", "destination": "/static/img/brand/apple-touch-icon.png" }
   ],
   "headers": [
+    {
+      "source": "/",
+      "missing": [
+        { "type": "cookie", "key": "sessionid" },
+        { "type": "cookie", "key": "messages" },
+        { "type": "query", "key": "next" }
+      ],
+      "headers": [
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self' https://accounts.google.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'" },
+        { "key": "Cross-Origin-Opener-Policy", "value": "same-origin" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), display-capture=(), browsing-topics=()" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "Speculation-Rules", "value": "\"/speculation-rules.json\"" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" }
+      ]
+    },
     {
       "source": "/static/(.*)",
       "has": [{ "type": "query", "key": "v" }],
