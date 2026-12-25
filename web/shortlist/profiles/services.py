@@ -15,7 +15,7 @@ from typing import Any
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import OuterRef, Subquery, Value
+from django.db.models import Case, OuterRef, Subquery, Value, When
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
@@ -92,13 +92,17 @@ def contact_for(profile: Profile, upload: ResumeUpload | None) -> ContactDetails
     )
 
 
-def owner_contact(user: User) -> ContactDetails:
+def owner_contact(user: User, at: datetime | None = None) -> ContactDetails:
     """The user's own hidden values, from their latest confirmed resume, to put back in
-    text shown to them (evidence is stored masked; this never goes to the AI)."""
+    text shown to them (evidence is stored masked; this never goes to the AI). `at`: when
+    that text was written. Links are numbered per resume, so a report from before a new
+    resume needs the one it was made with: [URL_2] may be another link by now."""
+    # One query for both: the job page's reads are counted (test_performance.py).
+    later = Case(When(confirmed_at__gt=at or timezone.now(), then=1), default=0)
     upload = (
         ResumeUpload.objects.filter(user=user, confirmed_at__isnull=False)
         .only("url_map")
-        .order_by("-confirmed_at")
+        .order_by(later, "-confirmed_at")
         .first()
     )
     return contact_for(get_profile(user), upload)

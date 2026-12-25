@@ -91,7 +91,7 @@ def review(request: HttpRequest, run_id: UUID) -> HttpResponse:
         "reworded": review_view.reworded(sections),
         "skills": content.get("skills") or [],
         "warnings": warnings,
-        "contact": owner_contact(_user(request)),
+        "contact": owner_contact(_user(request), run.created_at),
     }
     return render(request, "resumes/_review.html", context)
 

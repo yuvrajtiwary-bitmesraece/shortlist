@@ -54,13 +54,17 @@ def saved(user: Any, provider: str, now: datetime | None = None) -> ApiCredentia
     credential = services.get(user, provider)
     if credential is None or credential.status == ApiCredential.Status.INVALID:
         return None
-    if credential.status == ApiCredential.Status.QUOTA_EXHAUSTED:
-        when, resets = credential.credits_checked_at, _RESETS.get(provider)
-        if when is None or resets is None:
-            return None
-        if when.strftime(resets) == (now or datetime.now(when.tzinfo)).strftime(resets):
-            return None
-    return credential
+    return None if is_used_up(credential, now) else credential
+
+
+def is_used_up(credential: ApiCredential, now: datetime | None = None) -> bool:
+    """Whether its credit is used up and hasn't come back since."""
+    if credential.status != ApiCredential.Status.QUOTA_EXHAUSTED:
+        return False
+    when, resets = credential.credits_checked_at, _RESETS.get(credential.provider)
+    if when is None or resets is None:
+        return True
+    return when.strftime(resets) == (now or datetime.now(when.tzinfo)).strftime(resets)
 
 
 def has_own(user: Any, provider: str) -> bool:

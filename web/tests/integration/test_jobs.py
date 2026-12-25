@@ -211,6 +211,23 @@ def test_an_adp_link_is_read_through_the_data_its_page_reads(
     assert "About Rightsline" in job.description
 
 
+@pytest.mark.parametrize("charset", ["binary", "utf8mb4", "hex"])
+def test_a_text_file_with_an_unknown_charset_is_read(
+    signed_in: Client, user: User, monkeypatch: pytest.MonkeyPatch, charset: str
+) -> None:
+    """Servers send "text/plain; charset=binary", which no decoder is called: a 500."""
+    page = fetch.Fetched(
+        url="https://careers.example.com/job.txt",
+        content_type="text/plain",
+        body=JOB_TEXT.encode(),
+        encoding=charset,
+    )
+    monkeypatch.setattr(fetch, "fetch", lambda url: page)
+    response = signed_in.post(reverse("jobs_new"), {"text": "", "url": page.url})
+    assert response.status_code == 302
+    assert Job.objects.get(owner=user).source == Job.Source.URL
+
+
 def test_a_link_that_cant_be_read_says_why_on_the_form(
     signed_in: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:

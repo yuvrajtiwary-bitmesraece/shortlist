@@ -26,7 +26,8 @@ What goes, and when:
   24 hours, in the consumer itself.)
 - expired sign-in sessions (Django keeps them until something clears them).
 
-Every step is a bounded DELETE, safe to run twice.
+Every step is a bounded DELETE, safe to run twice. Last, the demo account is built again
+when it's 6 days old (accounts/demo.py), so no visitor waits for that.
 """
 
 from datetime import timedelta
@@ -39,6 +40,7 @@ from django.db.models import Exists, OuterRef
 from django.tasks import task
 from django.utils import timezone
 
+from shortlist.accounts import demo
 from shortlist.accounts.models import FreeUse
 from shortlist.common.models import RateCounter, WorkClaim
 from shortlist.emails.models import CompanyMail, EmailContact, MailForm
@@ -181,4 +183,5 @@ def maintenance() -> dict[str, int]:
         "dead_letters": DeadLetter.objects.filter(created_at__lt=now - 30 * days).delete()[0],
         "link_codes": LinkCode.objects.filter(expires_at__lt=now - days).delete()[0],
         "sessions": Session.objects.filter(expire_date__lt=now).delete()[0],
+        "demo_rebuilt": demo.refresh(now),
     }

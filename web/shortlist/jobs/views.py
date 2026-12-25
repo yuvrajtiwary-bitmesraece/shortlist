@@ -295,5 +295,5 @@ def fit_context(user: User, run: Run) -> dict[str, Any]:
         "must": [r for r in rows if r.get("kind") == "must"],
         "nice": [r for r in rows if r.get("kind") == "nice"],
         "knockouts": report.knockouts,
-        "contact": owner_contact(user),
+        "contact": owner_contact(user, run.created_at),
     }

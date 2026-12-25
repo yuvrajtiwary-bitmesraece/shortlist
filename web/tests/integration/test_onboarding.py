@@ -6,6 +6,7 @@ The AI service and GitHub are mocked with respx. Needs Postgres (CI)."""
 import copy
 import hashlib
 import json
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,7 @@ from shortlist.common.models import RateCounter
 from shortlist.keys import services as keys
 from shortlist.profiles import github
 from shortlist.profiles.models import EvidenceItem, Profile, ProfileEntry, ResumeUpload
-from shortlist.profiles.services import READER_VERSION
+from shortlist.profiles.services import READER_VERSION, owner_contact
 from shortlist.runs import ai_client
 from tests.pdfs import RESUME_LINES, blank_pdf, make_pdf
 
@@ -618,3 +619,25 @@ def test_evidence_schema_has_generated_tsv_and_the_indexes(user: User) -> None:
         indexes = dict(cursor.fetchall())
     assert "USING hnsw (embedding vector_cosine_ops)" in indexes["evidence_embedding_hnsw"]
     assert "USING gin (tsv)" in indexes["evidence_tsv_gin"]
+
+
+def test_an_old_reports_links_come_from_the_resume_it_was_made_with(user: User) -> None:
+    """Links are numbered per resume: after a new one, a report from before it showed
+    the new resume's second link where the old one's was."""
+    now = timezone.now()
+    for sha, days, link in (("a", 9, "https://old.example"), ("b", 2, "https://new.example")):
+        ResumeUpload.objects.create(
+            user=user,
+            sha256=sha * 64,
+            page_count=1,
+            url_map={"[URL_2]": link},
+            confirmed_at=now - timedelta(days=days),
+        )
+
+    def shown(at: datetime | None) -> str:
+        return owner_contact(user, at).urls["[URL_2]"]
+
+    assert shown(now - timedelta(days=5)) == "https://old.example"
+    assert shown(now) == shown(None) == "https://new.example"
+    # A report older than every resume we still have: the latest is the best guess.
+    assert shown(now - timedelta(days=30)) == "https://new.example"

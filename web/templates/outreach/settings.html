@@ -16,12 +16,12 @@
           <span class="block text-sm font-medium text-white">{{ item.guide.name }}</span>
           {% if not item.credential %}
             <span class="mt-0.5 flex items-center gap-1.5 text-xs text-ink-400"><span class="dot text-ink-600" aria-hidden="true"></span>Not added</span>
-          {% elif item.credential.status == "ok" %}
-            <span class="mt-0.5 flex items-center gap-1.5 text-xs text-emerald-300"><span class="dot" aria-hidden="true"></span>Connected · key ending <span class="font-mono">{{ item.credential.last4 }}</span></span>
           {% elif item.credential.status == "invalid" %}
             <span class="mt-0.5 flex items-center gap-1.5 text-xs text-amber-300"><span class="dot" aria-hidden="true"></span>Stopped working, add it again</span>
-          {% else %}
+          {% elif item.used_up %}
             <span class="mt-0.5 flex items-center gap-1.5 text-xs text-amber-300"><span class="dot" aria-hidden="true"></span>Credits used up this month</span>
+          {% else %}
+            <span class="mt-0.5 flex items-center gap-1.5 text-xs text-emerald-300"><span class="dot" aria-hidden="true"></span>Connected · key ending <span class="font-mono">{{ item.credential.last4 }}</span></span>
           {% endif %}
         </span>
         <a href="{% url 'key_page' item.guide.provider %}" class="btn btn-secondary py-1.5">{% if item.credential %}Manage{% else %}Add your free key{% endif %}</a>

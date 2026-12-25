@@ -72,7 +72,11 @@ def read_url(url: str) -> ats.JobPost:
     if not page.content_type.startswith(_PAGE_TYPES):
         raise fetch.FetchError(NO_JOB_TEXT)
     if page.content_type.startswith("text/plain"):
-        text = tidy(page.body.decode(page.encoding or "utf-8", errors="replace"))
+        try:
+            body = page.body.decode(page.encoding or "utf-8", errors="replace")
+        except (LookupError, UnicodeError):  # "charset=binary": no such text encoding
+            body = page.body.decode("utf-8", errors="replace")
+        text = tidy(body)
     else:
         text = page_to_text(page.body, page.url)
     if len(text) < MIN_JOB_CHARS:
