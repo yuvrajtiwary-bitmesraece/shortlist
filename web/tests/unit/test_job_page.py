@@ -160,6 +160,24 @@ def test_a_page_with_no_job_text_is_none(body: bytes) -> None:
     assert page.read(body, URL) is None
 
 
+@pytest.mark.parametrize(
+    ("company", "domain"),
+    [
+        ({"name": "HighLevel", "sameAs": "https://www.gohighlevel.com/"}, "gohighlevel.com"),
+        ({"name": "Example", "url": "https://careers.example.com/en"}, "example.com"),
+        ({"name": "Wells Fargo", "sameAs": "https://www.example.com/company/wells"}, ""),
+        ({"name": "Uber", "sameAs": ["https://x.com/uber", "https://uber.com"]}, "uber.com"),
+        ({"name": "Uber", "sameAs": ["https://a.social/uber", "https://b.social/uber"]}, ""),
+        ({"name": "Acme", "sameAs": "https://www.linkedin.com/company/acme"}, ""),
+        ({"name": "Acme", "sameAs": "https://[bad"}, ""),
+        ({"name": "Acme", "sameAs": 5}, ""),
+        ("Acme", ""),
+    ],
+)
+def test_the_published_job_names_the_companys_website(company: Any, domain: str) -> None:
+    assert read(career_page(BODY, {**JOB, "hiringOrganization": company})).domain == domain
+
+
 # Jobs that aren't there.
 
 

@@ -794,3 +794,20 @@ def test_a_site_named_like_the_company_or_like_its_group(
     domain: str, company: str, theirs: bool
 ) -> None:
     assert finder.names_company(domain, company) is theirs
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        r'{"html":"\u003cb\u003ecareers@acme.com\u003c/b\u003e"}',
+        r'"Write to us at\ncareers@acme.com"',
+        r"'\x3Ecareers@acme.com'",
+        '<a href="mailto:%20careers@acme.com">Mail us</a>',
+        '<a href="mailto:careers%40acme.com">Mail us</a>',
+        "&#99;areers&#64;acme.com",
+        "careers&commat;acme.com",
+    ],
+)
+def test_an_address_written_in_codes_is_read_as_people_see_it(written: str) -> None:
+    """Gupshup's page gave "u003edpo@" as an address, 2026-12-25."""
+    assert finder.addresses(written, "acme.com") == ["careers@acme.com"]

@@ -23,6 +23,7 @@ import json
 import re
 from collections.abc import Iterator
 from typing import Any
+from urllib.parse import urlsplit
 
 from . import ats, drawn, fetch
 from .models import DESCRIPTION_MAX
@@ -151,6 +152,31 @@ def description(job: dict[str, Any]) -> str:
     return text
 
 
+def company_domain(job: dict[str, Any], url: str) -> str:
+    """The company's website, as the published job names it: the email look-up then needs
+    no search for it. A job board can name its own page instead (Built In does), and a
+    list is usually the company's social accounts, so those must be named like it."""
+    from shortlist.emails import finder  # it imports this package
+
+    company = job.get("hiringOrganization")
+    if not isinstance(company, dict):
+        return ""
+    here = finder.registrable(urlsplit(url).hostname)
+    for key in ("sameAs", "url"):
+        links = _list(company.get(key))
+        for link in links:
+            try:
+                domain = finder.registrable(urlsplit(_line(link)).hostname)
+            except ValueError:
+                continue
+            if not domain or finder.not_a_company_site(domain):
+                continue
+            theirs = domain != here and len(links) == 1
+            if theirs or finder.names_company(domain, _name(company)):
+                return domain
+    return ""
+
+
 def _flat(text: str) -> str:
     return re.sub(r"\W+", " ", text).strip().casefold()
 
@@ -204,4 +230,5 @@ def read(body: bytes, url: str, encoding: str | None = None) -> ats.JobPost | No
     title, places = _line(job.get("title")), _places(job)
     company = _name(job.get("hiringOrganization")) or _social(tree, "site_name") or _title(tree)
     header = [company, places, _remote(job), _kind(job)]
-    return ats.JobPost(title, "", places, url, ats.assemble(title, header, text))
+    text = ats.assemble(title, header, text)
+    return ats.JobPost(title, "", places, url, text, company_domain(job, url))
