@@ -82,6 +82,28 @@ def test_addresses_cloudflare_hides_are_found() -> None:
         ("4f9a0c3d2e1b7a8c@x.in", finder.SKIP),
         ("meera.iyer@x.in", finder.PERSON),
         ("rohan@x.in", finder.PERSON),
+        # How companies in India write them, and hiring as one word of several
+        ("hrd@x.in", finder.HIRING),
+        ("hrteam@x.in", finder.HIRING),
+        ("hr.india@x.in", finder.HIRING),
+        ("campus.hiring@x.in", finder.HIRING),
+        ("india-careers@x.in", finder.HIRING),
+        ("resumes@x.in", finder.HIRING),
+        ("cv@x.in", finder.HIRING),
+        ("apply@x.in", finder.HIRING),
+        # Names that start like them
+        ("hritik@x.in", finder.PERSON),
+        ("hrishikesh.rao@x.in", finder.PERSON),
+        ("job.varghese@x.in", finder.PERSON),
+        ("cv.raman@x.in", finder.PERSON),
+        # "international" isn't "intern", and these in a job post aren't for applying
+        ("international@x.in", finder.PERSON),
+        ("internal@x.in", finder.PERSON),
+        ("accommodations@x.in", finder.SKIP),
+        ("recruiting-accommodations@x.in", finder.SKIP),
+        ("careers-privacy@x.in", finder.SKIP),
+        ("recruitment.fraud@x.in", finder.SKIP),
+        ("jobs-noreply@x.in", finder.SKIP),
     ],
 )
 def test_what_an_address_is_for(email: str, kind: str) -> None:
@@ -751,6 +773,10 @@ def test_the_next_guess_skips_what_was_tried_and_puts_bounces_last() -> None:
     # A one-word name only fits firstname@; once tried, there's nothing left.
     assert finder.next_guess("Meera", DOMAIN, order) == ("first", f"meera@{DOMAIN}")
     assert finder.next_guess("Meera", DOMAIN, order, tried={"first"}) is None
+    # "S Karthik" is Karthik, with an initial.
+    assert finder.next_guess("S Karthik", DOMAIN, order) == ("first", f"karthik@{DOMAIN}")
+    assert finder.guess_parts("Meera Iyer") == ("meera", "iyer")
+    assert finder.guess_parts("S K") == ("s", "k")
 
 
 @pytest.mark.parametrize(

@@ -244,18 +244,30 @@ def status(request: HttpRequest, job_id: UUID, candidate_id: UUID) -> HttpRespon
     job = _job(request, job_id)
     candidate = _candidate(request, job, candidate_id)
     new = request.POST.get("status", "")
+    left = candidate.status == ReferrerCandidate.Status.LEFT
     if not services.set_status(candidate, new):
         return _card(request, job, error=UNKNOWN_STATUS)
-    event = TRACKED_EVENTS.get(new)
-    if event:  # the tracker's referral channel (spec 3.11)
-        tracker.record(
-            _user(request),
-            job,
-            channel=Application.Channel.REFERRAL,
-            event=event,
-            data={"candidate_id": str(candidate.id)},
-        )
+    if not (left and new == ReferrerCandidate.Status.SHOWN):  # "Put back" undoes only "left"
+        _track(_user(request), job, candidate, new)
     return _card(request, job)
+
+
+def _track(user: User, job: Job, candidate: ReferrerCandidate, new: str) -> None:
+    """The tracker's referral channel (spec 3.11). "Undo" goes back a step: what came
+    after it leaves the history, and the step it goes back to isn't written twice."""
+    steps = list(TRACKED_EVENTS)
+    data = {"candidate_id": str(candidate.id)}
+    if new == ReferrerCandidate.Status.SHOWN:
+        later = steps
+    elif new in steps:
+        later = steps[steps.index(new) + 1 :]
+    else:
+        return  # left the company: what was done stays done
+    tracker.unrecord(user, job, events=[TRACKED_EVENTS[s] for s in later], data=data)
+    event = TRACKED_EVENTS.get(new)
+    if event and not tracker.has_event(user, job, event=event, data=data):
+        channel = Application.Channel.REFERRAL
+        tracker.record(user, job, channel=channel, event=event, data=data)
 
 
 @login_required

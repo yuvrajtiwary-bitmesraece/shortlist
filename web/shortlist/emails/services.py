@@ -55,6 +55,10 @@ from . import domains, finder
 from .models import CompanyMail, EmailContact, MailForm
 
 FRESH = timedelta(days=7)
+# A look without Exa's part is looked again sooner: Exa didn't answer, or there was no
+# free search left to ask it with.
+AFTER_ERROR = timedelta(hours=1)
+WITHOUT_EXA = timedelta(days=1)
 INBOXES = 3  # hiring inboxes on the Email HR card (spec 3.10's "up to 3")
 LOOKED = "emails"  # a ReferrerSearch step kind: Exa's part of an email lookup
 LOOKED_FOR = "email_person"  # and a web search for one person's address
@@ -114,6 +118,9 @@ GUESSED = (
 NO_MORE = (
     "We've tried every common form of {first}'s name at {domain}. Write to them on "
     "LinkedIn instead."
+)
+NO_NAME = (
+    "“{name}” isn't enough of a name to make an address from. Write to them on LinkedIn instead."
 )
 BOUNCED = (
     "Marked as bounced, so {first} won't get a follow-up there. Press “Try another guess” "
@@ -203,8 +210,12 @@ def seen_in(mail: CompanyMail) -> list[finder.Seen]:
 def seen_for(job: Job, mail: CompanyMail) -> list[finder.Seen]:
     """What the public sources say, with any address in the job post itself first: the
     one the company asks applicants to write to."""
-    post = [finder.Seen(e, "", job.url) for e in finder.addresses(job.description, mail.domain)]
+    post = finder.found_in(job.description, mail.domain, job.url)
     return finder.dedupe([*post, *seen_in(mail)])
+
+
+def in_post(job: Job, mail: CompanyMail) -> set[str]:
+    return set(finder.addresses(job.description, mail.domain))
 
 
 def basis_of(email: str, where: str, post: Collection[str]) -> str:
@@ -213,10 +224,21 @@ def basis_of(email: str, where: str, post: Collection[str]) -> str:
     return f"Published on {short_url(where)}" if where else "Published"
 
 
-def inboxes_in(seen: Sequence[finder.Seen]) -> list[finder.Seen]:
-    """The hiring inboxes, or if the company publishes none, its general ones."""
-    hiring = [s for s in seen if finder.kind(s.email) == finder.HIRING][:INBOXES]
-    return hiring or [s for s in seen if finder.kind(s.email) == finder.GENERAL][:2]
+def inboxes_in(seen: Sequence[finder.Seen], post: Collection[str] = ()) -> list[finder.Seen]:
+    """Where to write about the job: the addresses in the job post, whoever's they are
+    ("send your CV to priya.nair@…"), then the hiring inboxes; or if there are none, the
+    company's general ones."""
+    asked = [s for s in seen if s.email in post and finder.kind(s.email) != finder.SKIP]
+    hiring = [s for s in seen if finder.kind(s.email) == finder.HIRING and s not in asked]
+    found = [*asked, *hiring][:INBOXES]
+    return found or [s for s in seen if finder.kind(s.email) == finder.GENERAL][:2]
+
+
+INBOX_LABELS = {
+    finder.HIRING: "Hiring inbox",
+    finder.GENERAL: "General inbox",
+    finder.PERSON: "Named in the job post",
+}
 
 
 def names_for(user: User, job: Job) -> list[str]:
@@ -420,6 +442,13 @@ def _look(
     found = finder.discover(domain, company, exa_key="" if trouble else paid.key)
     if found.exa_error:
         trouble = referrers.exa_trouble(paid, [found.exa_error], now) or trouble
+    seen, checked_at = found.seen, now
+    if found.exa_error or trouble or not paid.key:
+        # Exa's half is missing. This row is everyone's, for a week: keep what the last
+        # look found, and look again soon.
+        seen = finder.dedupe([*found.seen, *(seen_in(known) if known else [])])[:300]
+        wait = AFTER_ERROR if found.exa_error or trouble else WITHOUT_EXA
+        checked_at = now - FRESH + wait
     # The company's name goes on the row (so others' jobs for it reuse this domain,
     # domains.looked_up) only when Exa's company search named the domain. A domain from
     # a pasted post or a company name is what that user wrote: anyone could register
@@ -431,9 +460,9 @@ def _look(
             "company_key": key,
             "mx": found.mx,
             "provider": found.provider[:20],
-            "seen": [asdict(s) for s in found.seen],
+            "seen": [asdict(s) for s in seen],
             "counts": found.counts,
-            "checked_at": now,
+            "checked_at": checked_at,
         },
     )
     request_cache.forget(_mail_key(domain))
@@ -495,17 +524,17 @@ def _give(user: User, job: Job, mail: CompanyMail) -> Given:
     the card (the best 20) who hasn't one yet. Someone moving up from the reserve gets
     theirs from the next press, free from the 7-day cache."""
     seen = seen_for(job, mail)
-    post = set(finder.addresses(job.description, mail.domain))
+    post = in_post(job, mail)
     people = referrers.shortlist(user, job).shown
-    inboxes = inboxes_in(seen)
+    inboxes = inboxes_in(seen, post)
     for s in inboxes:
-        hiring = finder.kind(s.email) == finder.HIRING
         _save(
             user,
             job,
             s.email,
             source=EmailContact.Source.INBOX,
-            position="Hiring inbox" if hiring else "General inbox",
+            full_name=s.name,
+            position=INBOX_LABELS.get(finder.kind(s.email), ""),
             found_at=s.where,
             basis=basis_of(s.email, s.where, post),
         )
@@ -740,13 +769,19 @@ def guess(user: User, job: Job, candidate_id: UUID, now: datetime | None = None)
         theirs = list(EmailContact.objects.filter(user=user, job=job, candidate=person))
         if any(c.outcome != EmailContact.Outcome.BOUNCED for c in theirs):
             return Result(message=HAS_ONE.format(first=first))
-        name = finder.name_parts(person.full_name)
+        name = finder.guess_parts(person.full_name)
+        if len(name[0]) < 2:
+            return Result(message=NO_NAME.format(name=person.full_name))
         tried = {c.form for c in theirs if c.form}
         for c in theirs:
             tried |= finder.fits(c.email.split("@", 1)[0], *name)
         forms = forms_at(mail.domain)
         bounced_here = {f for f, row in forms.items() if row.bounced > row.went}
         order = learned_order()
+        pattern = pattern_in(mail, seen_for(job, mail), names_for(user, job))
+        if pattern is not None:  # how the company's addresses look: that form first
+            order = [pattern.form, *(f for f in order if f != pattern.form)]
+            bounced_here.discard(pattern.form)
         taken = taken_by(user, job)
         while True:
             pick = finder.next_guess(
@@ -759,10 +794,13 @@ def guess(user: User, job: Job, candidate_id: UUID, now: datetime | None = None)
                 break
             tried.add(form)
         attempt = len(theirs) + 1
-        basis = (
-            f"Guess {attempt}: {finder.LABELS[form]}{mail.domain}. Nothing public shows how "
-            f"{mail.domain}'s addresses look."
-        )
+        basis = f"Guess {attempt}: {finder.LABELS[form]}{mail.domain}."
+        if pattern is None:
+            basis += f" Nothing public shows how {mail.domain}'s addresses look."
+        elif pattern.form == form:
+            basis += f" {describe(pattern, mail.domain)}."
+        else:
+            basis += f" {first}'s address didn't work in the form most there have."
         _save(
             user,
             job,

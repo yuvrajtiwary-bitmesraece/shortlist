@@ -31,7 +31,7 @@ from shortlist.common import locks, ratelimit, request_cache
 from shortlist.emails import finder, services
 from shortlist.emails.finder import Seen
 from shortlist.emails.models import CompanyMail, EmailContact, MailForm
-from shortlist.emails.views import DRAFTS_FAILED
+from shortlist.emails.views import DRAFTS_FAILED, SENT_CLOSED, SENT_TRACKED
 from shortlist.jobs.models import Job, UserJob
 from shortlist.keys import services as keys
 from shortlist.outreach.models import OutreachDraft
@@ -40,6 +40,7 @@ from shortlist.profiles.services import get_profile
 from shortlist.referrers import services as referrers
 from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 from shortlist.tracker import followups
+from shortlist.tracker import services as tracker
 from shortlist.tracker.models import Application
 
 from .test_jobs import AI
@@ -1103,3 +1104,107 @@ def test_no_transaction_is_open_while_the_sources_answer(
     for_people(signed_in, job)
     assert depths == [baseline]
     assert EmailContact.objects.filter(user=user, job=job).exists()  # still saved
+
+
+# --- What the card says is true (2026-12-25) ---
+
+
+def test_the_address_in_the_post_is_offered_whoever_it_belongs_to(
+    signed_in: Client, user: User, lookup: FakeLookup
+) -> None:
+    """ "Send your CV to priya.nair@…" was read, and then never shown."""
+    job = domain_job(user)
+    Job.objects.filter(pk=job.pk).update(
+        description=f"Send your CV to Priya Nair, priya.nair@{DOMAIN}. "
+        f"For reasonable accommodations: accommodations@{DOMAIN}."
+    )
+    page = for_hr(signed_in, job)
+    asked, hiring = services.hr(user, job)
+    assert (asked.email, asked.full_name) == (f"priya.nair@{DOMAIN}", "Priya Nair")
+    assert asked.position == "Named in the job post" and asked.basis == services.IN_POST
+    assert (hiring.email, hiring.position) == (f"careers@{DOMAIN}", "Hiring inbox")
+    assert "Named in the job post" in page and "accommodations@" not in page
+
+
+def test_a_look_exa_failed_in_keeps_what_was_known_and_is_done_again_soon(
+    user: User, lookup: FakeLookup, settings: Any
+) -> None:
+    """One busy minute at Exa left everyone with an empty list for a week."""
+    settings.EXA_API_KEY = "exa-test"
+    job = domain_job(user)
+    now = timezone.now()
+    known = {"email": f"ananya.rao@{DOMAIN}", "name": "Ananya Rao", "where": "https://b.example"}
+    old = CompanyMail.objects.create(
+        domain=DOMAIN, mx=True, seen=[known], checked_at=now - timedelta(days=8)
+    )
+    lookup.found = finder.Found(DOMAIN, mx=True, exa_error="busy")
+    services.find(user, job)
+    old.refresh_from_db()
+    assert old.seen == [known]
+    assert services.fresh(old, now) and not services.fresh(old, now + timedelta(hours=2))
+
+
+def test_a_look_without_exa_lasts_a_day_not_a_week(user: User, lookup: FakeLookup) -> None:
+    services.find(user, domain_job(user))
+    mail, now = CompanyMail.objects.get(domain=DOMAIN), timezone.now()
+    assert services.fresh(mail, now + timedelta(hours=20))
+    assert not services.fresh(mail, now + timedelta(hours=25))
+
+
+def test_a_guess_says_what_is_known_about_the_companys_addresses(
+    signed_in: Client, user: User, lookup: FakeLookup
+) -> None:
+    job, meera, _ = people(signed_in, user)
+    for_people(signed_in, job)
+    likely = EmailContact.objects.get(user=user, job=job, candidate=meera)
+    assert likely.email == f"meera.iyer@{DOMAIN}"
+    tell(signed_in, job, likely, "bounced")
+    guess_for(signed_in, job, meera)
+    guess = EmailContact.objects.get(user=user, job=job, candidate=meera, source="guess")
+    assert "Nothing public shows" not in guess.basis
+    assert guess.basis.endswith("Meera's address didn't work in the form most there have.")
+
+
+def test_a_name_too_short_for_an_address_is_said_so(
+    signed_in: Client, user: User, lookup: FakeLookup
+) -> None:
+    job, meera, _ = looked(signed_in, user, lookup)
+    ReferrerCandidate.objects.filter(pk=meera.pk).update(full_name="S K")
+    page = guess_for(signed_in, job, meera)
+    assert escape(services.NO_NAME.format(name="S K")) in page
+    assert not EmailContact.objects.filter(candidate=meera).exists()
+
+
+def test_try_another_guess_stays_when_a_new_look_is_due(
+    signed_in: Client, user: User, lookup: FakeLookup
+) -> None:
+    job, meera, _ = looked(signed_in, user, lookup)
+    guess_for(signed_in, job, meera)
+    tell(signed_in, job, EmailContact.objects.get(candidate=meera), "bounced")
+    CompanyMail.objects.update(checked_at=timezone.now() - timedelta(days=8))
+    card = signed_in.get(f"/jobs/{job.id}/referrers").content.decode()
+    assert "Find their work emails" in card and "Try another guess" in card
+
+
+def test_undoing_i_sent_it_takes_it_out_of_the_tracker(
+    signed_in: Client, user: User, lookup: FakeLookup
+) -> None:
+    job = domain_job(user)
+    for_hr(signed_in, job)
+    (contact,) = services.hr(user, job)
+    application, _ = tracker.apply(user, job, channels=["cold_apply"])
+    url = f"/jobs/{job.id}/emails/{contact.id}/sent"
+
+    def press(sent: str) -> tuple[str, int, list[str]]:
+        page = signed_in.post(url, {"sent": sent}).content.decode()
+        application.refresh_from_db()
+        return page, application.events.filter(type="email_sent").count(), application.channels
+
+    page, events, channels = press("1")
+    assert escape(SENT_TRACKED) in page and events == 1 and "email" in channels
+    assert press("1")[1] == 1  # a double click is one email
+    assert press("0")[1:] == (0, ["cold_apply"])
+    # Nothing is promised about an application that's over.
+    tracker.set_status(application, "rejected")
+    page, events, _ = press("1")
+    assert "a follow-up comes" not in page and escape(SENT_CLOSED) in page and events == 1

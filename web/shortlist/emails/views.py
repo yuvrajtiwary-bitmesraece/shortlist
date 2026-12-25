@@ -35,6 +35,7 @@ from .models import EmailContact
 
 DRAFTS_FAILED = "We couldn't write the emails just now. Try again in a minute."
 SENT_TRACKED = "Marked sent. It's in your tracker, and a follow-up comes if they don't reply."
+SENT_CLOSED = "Marked sent. It's in your tracker."
 SENT_LATER = "Marked sent. When you press “I applied”, it goes into your tracker."
 
 
@@ -158,19 +159,22 @@ def mark_sent(request: HttpRequest, job_id: UUID, contact_id: UUID) -> HttpRespo
     contact = get_object_or_404(EmailContact, pk=contact_id, user=user, job=job)
     sent = request.POST.get("sent") != "0"
     now = timezone.now()
+    was_sent = contact.sent_at is not None
     contact.sent_at = now if sent else None
     contact.save(update_fields=["sent_at"])
     message = ""
-    if sent:
-        tracked = tracker.record(
-            user,
-            job,
-            channel=Application.Channel.EMAIL,
-            event=ApplicationEvent.Type.EMAIL_SENT,
-            data={"contact_id": str(contact.id)},
-            now=now,
-        )
-        message = SENT_TRACKED if tracked else SENT_LATER
+    event, data = ApplicationEvent.Type.EMAIL_SENT, {"contact_id": str(contact.id)}
+    if not sent:
+        tracker.unrecord(user, job, events=[event], data=data)
+    else:
+        if not was_sent:  # a double click is one email
+            channel = Application.Channel.EMAIL
+            tracker.record(user, job, channel=channel, event=event, data=data, now=now)
+        application = tracker.for_job(user, job)
+        if application is None:
+            message = SENT_LATER
+        else:  # a decided or reopened application has no follow-ups
+            message = SENT_TRACKED if application.next_action else SENT_CLOSED
     if request.POST.get("card") == "referrers":
         return _referrers_card(request, job, message=message)
     return _hr_card(request, job, message=message)

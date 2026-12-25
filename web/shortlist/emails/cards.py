@@ -75,6 +75,8 @@ class Lookup:
     search_ready: bool = False  # it runs at all: on Shortlist's key or the user's own
     # "Guess their address": a common form to test with one email (free)
     can_guess: bool = False
+    # "Try another guess", under someone whose address bounced
+    can_retry: bool = False
     provider: str = ""  # who runs the company's mail: "Google Workspace", …
     # Once the free share is used up, the user's own Exa key (delta 2026-12-08)
     own_exa: bool = False
@@ -106,7 +108,10 @@ def for_people(
         waiting = without
     else:
         waiting = services.would_give(user, job, mail, people, has)
-    can_search = bool(without) and not waiting and fresh and services.can_search_person(user, mail)
+    # The search and guess buttons are under people with no address at all; under one that
+    # bounced there's "Try another guess", also when a new look is due.
+    nobody = any(c.id not in has for c in people)
+    can_search = nobody and not waiting and fresh and services.can_search_person(user, mail)
     searches_left = ratelimit.left(user, ratelimit.EMAIL_PEOPLE) if can_search else None
     search_free = (
         can_search
@@ -125,7 +130,9 @@ def for_people(
         searched=frozenset(services.searched_for(user, job)) if can_search else frozenset(),
         search_free=search_free,
         search_ready=search_free or (can_search and mine),
-        can_guess=bool(without) and not waiting and services.can_guess(mail),
+        can_guess=nobody and not waiting and services.can_guess(mail),
+        can_retry=any(c.id in has for c in people if c.id not in services.working(has))
+        and services.can_guess(mail),
         provider=finder.PROVIDER_NAMES.get(mail.provider, "") if mail else "",
         own_exa=mine,
         key_url=_key_url(job),
@@ -140,5 +147,6 @@ def for_inboxes(user: User, job: Job, has_inboxes: bool) -> Lookup:
     elif mail is None or not fresh:
         waiting = 1
     else:
-        waiting = len(services.inboxes_in(services.seen_for(job, mail)))
+        seen, post = services.seen_for(job, mail), services.in_post(job, mail)
+        waiting = len(services.inboxes_in(seen, post))
     return Lookup(can_look, left, mail, waiting, own_exa=mine, key_url=_key_url(job))
