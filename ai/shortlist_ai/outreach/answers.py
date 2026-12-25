@@ -44,7 +44,7 @@ _LIMIT = re.compile(
 )
 # The words just before a length, put back with single spaces, that make it a minimum.
 _LEAST_BEFORE = re.compile(r"(?:^| )(?:min|minimum|at least|not? less than)(?: of)?$", re.I)
-_LEAST_AFTER = re.compile(r"[\s(]*(?:min(?:imum)?|or more)\b", re.I)
+_LEAST_AFTER = re.compile(r"(?:min|minimum|or more)(?: |$)", re.I)  # ...and just after
 # Questions about why this job, this company or this candidate: their search also
 # looks for evidence matching the job, since the question's own words match little.
 _MOTIVATION = re.compile(
@@ -114,7 +114,8 @@ class Limit:
 def _is_least(question: str, m: re.Match[str]) -> bool:
     """Whether this length is a minimum: "minimum 100 words", "100 words or more"."""
     before = " ".join(re.findall(r"\w+", question[: m.start()])[-4:])
-    return bool(_LEAST_BEFORE.search(before) or _LEAST_AFTER.match(question[m.end() :]))
+    after = " ".join(re.findall(r"\w+", question[m.end() :])[:2])
+    return bool(_LEAST_BEFORE.search(before) or _LEAST_AFTER.match(after))
 
 
 def limit_for(question: str) -> Limit:
