@@ -6,7 +6,8 @@
 // lost connection leaves a button that stops spinning and nothing else. Form errors come
 // back as 422, which base.html's htmx-config tells HTMX to draw like any other reply; this
 // is only for the failures nothing else shows. Background polling (hx-trigger "every …")
-// is left alone: it retries by itself. Text is only ever set with textContent.
+// is left alone: it retries by itself. So is a part marked data-optional, which works
+// as it is (the landing page's buttons). Text is only ever set with textContent.
 (() => {
   "use strict";
 
@@ -47,7 +48,7 @@
 
   function show(event, text) {
     const element = event.detail?.elt;
-    if (polling(element)) return;
+    if (polling(element) || element?.hasAttribute?.("data-optional")) return;
     if (element && loadsItself(element)) showRetry(element);
     const box = document.getElementById("request-error");
     const line = box?.querySelector("[data-request-error-text]");

@@ -1,6 +1,7 @@
 {# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary · SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 #}{% load socialaccount signin %}
 {# A POST form, not a link: signing in is CSRF-protected (SOCIALACCOUNT_LOGIN_ON_GET = False). #}
 {# provider_login_url carries any ?next= from the current page. `quiet` leaves out the note under it. #}
+{# `page_path`: the page these buttons are on, when it isn't the one being asked for. #}
 {# Inside an app's built-in browser Google refuses the sign-in (accounts/browsers.py), so say how to get out first. #}
 {% in_app_browser as inapp %}
 {% if inapp %}
@@ -8,7 +9,7 @@
   <p class="font-medium text-white">Open this page in your browser to sign in</p>
   <p class="mt-1 text-sm text-ink-300">Google doesn't allow sign-in inside {% if inapp.app %}{{ inapp.app }}'s{% else %}an app's{% endif %} built-in browser. Use the app's menu (⋯ or ⋮) and choose “Open in browser”, or copy the link.</p>
   <div class="mt-3 flex flex-wrap items-center gap-2">
-    {% if inapp.android %}<a class="btn btn-primary" href="intent://{{ request.get_host }}{{ request.get_full_path }}#Intent;scheme=https;package=com.android.chrome;end">Open in Chrome</a>{% endif %}
+    {% if inapp.android %}<a class="btn btn-primary" href="intent://{{ request.get_host }}{{ page_path|default:request.get_full_path }}#Intent;scheme=https;package=com.android.chrome;end">Open in Chrome</a>{% endif %}
     <button type="button" class="btn btn-secondary" data-action="copy-link">Copy link</button>
   </div>
 </div>

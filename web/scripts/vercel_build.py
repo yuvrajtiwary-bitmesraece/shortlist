@@ -6,7 +6,9 @@ Runs after Vercel installs dependencies and before it deploys:
 1. `check --deploy` catches production misconfiguration before it goes live.
 2. `migrate` applies migrations through the session pooler: settings switch to
    DATABASE_URL_MIGRATIONS whenever the command is `migrate`.
-3. `collectstatic`, so static files are ready whether or not Vercel's own
+3. `build_landing` writes the signed-out landing page as a static file, so the CDN can
+   serve it without starting the function.
+4. `collectstatic`, so static files are ready whether or not Vercel's own
    automatic run happens alongside a build hook.
 """
 
@@ -28,6 +30,7 @@ def main() -> None:
         )
     manage("check", "--deploy", "--fail-level", "ERROR")
     manage("migrate", "--noinput")
+    manage("build_landing")
     manage("collectstatic", "--noinput")
 
 
