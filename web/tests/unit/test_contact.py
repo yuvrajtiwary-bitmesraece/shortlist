@@ -286,3 +286,45 @@ def test_a_link_already_written_out_is_not_added_again() -> None:
     offset = len(text)
     assert place_links(text, [(offset, "https://github.com/ashav-test/pixel")]) == text
     assert place_links(text, [(offset, "mailto:asha@example.com")]) == text
+
+
+def test_a_degree_at_the_top_is_not_a_website() -> None:
+    # "B.Tech" looked like a domain: it became the portfolio link, https://B.Tech, and
+    # the AI read [URL_1] in place of the degree.
+    top = (
+        "Asha Verma\nB.Tech CSE, IIT Delhi | M.Com | ASP.NET Developer\nashaverma.dev\nSKILLS\nJava"
+    )
+    found = split_contact(top)
+    assert "B.Tech CSE, IIT Delhi | M.Com | ASP.NET Developer" in found.text
+    assert found.contact.urls == {"[URL_1]": "https://ashaverma.dev"}
+    assert found.contact.portfolio == "https://ashaverma.dev"
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("9876543210/8765432109", "[PHONE]/[PHONE]"),
+        ("Mob.9876543210", "Mob.[PHONE]"),
+        ("Ph.No.9876543210", "Ph.No.[PHONE]"),
+        ("98765\u201343210", "[PHONE]"),
+        ("+91\u201398765\u201343210", "[PHONE]"),
+        ("Built 10/2019 \u2013 12/2023", "Built 10/2019 \u2013 12/2023"),
+        ("docs/9876543210", "docs/9876543210"),
+    ],
+)
+def test_the_ways_indian_resumes_write_phone_numbers(line: str, expected: str) -> None:
+    assert masked(line) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "elsewhere"),
+    [
+        ("Rahul D\u2019Souza", "Rahul D'Souza"),
+        ("Karthik S.", "Karthik S"),
+        ("K. Srinivasan", "K Srinivasan"),
+    ],
+)
+def test_names_with_initials_and_curly_quotes_are_masked(name: str, elsewhere: str) -> None:
+    found = split_contact(f"{name}\nx@example.com\nPROJECTS\nMade by {elsewhere}, alone.\n")
+    assert found.contact.name == name
+    assert found.text == "[NAME]\n[EMAIL]\nPROJECTS\nMade by [NAME], alone."
