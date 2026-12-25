@@ -5,7 +5,7 @@ from django.contrib import admin
 from django.urls import include, path
 
 from shortlist.accounts.views import demo_start
-from shortlist.common.views import home
+from shortlist.common.views import home, landing_actions
 from shortlist.emails import views as emails
 from shortlist.integrations.earlybird import views as earlybird
 from shortlist.keys import views as keys
@@ -27,6 +27,7 @@ admin.site.site_title = "Shortlist admin"
 
 urlpatterns = [
     path("", home, name="home"),
+    path("landing/actions", landing_actions, name="landing_actions"),
     path("healthz", healthz, name="healthz"),
     path("speculation-rules.json", speculation_rules, name="speculation_rules"),
     path("status", status_page, name="status"),

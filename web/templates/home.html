@@ -22,14 +22,8 @@
     <h1 class="mt-6 text-4xl leading-[1.05] font-semibold tracking-tight sm:text-6xl">Every application,<br><span class="text-iris">tailored and true.</span></h1>
     <p class="mx-auto mt-6 max-w-xl text-base text-ink-300 sm:text-lg">Paste a job. Shortlist checks your fit line by line against your own resume, tailors a one-page resume from your own words, and finds people who could refer you. You send everything yourself.</p>
     <div class="mt-8 flex flex-col items-center gap-3">
-      <div class="flex flex-wrap items-start justify-center gap-3">
-        {% include "includes/google_signin.html" with quiet=True %}
-        {% if demo_enabled %}
-          <form method="post" action="{% url 'demo' %}">
-            {% csrf_token %}
-            <button type="submit" class="btn btn-secondary">Try the demo</button>
-          </form>
-        {% endif %}
+      <div class="flex flex-wrap items-start justify-center gap-3"{% if prebuilt %} hx-get="{% url 'landing_actions' %}" hx-trigger="load" data-optional{% endif %}>
+        {% include "includes/landing_actions.html" %}
       </div>
       <p class="max-w-md text-xs text-ink-500">We only ask Google for your name, email and profile picture. Shortlist never reads or sends your email.{% if demo_enabled %} The demo is a sample account: no sign-in, nothing saved.{% endif %}</p>
     </div>
@@ -111,7 +105,7 @@
     {% include "includes/logo_tile.html" with size="size-11" %}
     <h2 class="mt-5 text-2xl font-semibold sm:text-3xl">Apply like you were already shortlisted.</h2>
     <p class="mx-auto mt-3 max-w-md text-ink-400">Free to start. Your resume, your words, your send button.</p>
-    <div class="mt-7 flex justify-center">{% include "includes/google_signin.html" with quiet=True %}</div>
+    <div id="landing-close" class="mt-7 flex justify-center">{% if prebuilt %}<a href="{% url 'account_login' %}" class="btn btn-primary">Sign in with Google</a>{% else %}{% include "includes/google_signin.html" with quiet=True %}{% endif %}</div>
   </section>
 {% endif %}
 {% endblock content %}

@@ -37,7 +37,7 @@ interview); their footers link back here the same way.
           {% else %}
             <li><a href="{% url 'home' %}#how-it-works" class="footer-link">How it works</a></li>
             {% if demo_enabled %}
-              <li><form method="post" action="{% url 'demo' %}">{% csrf_token %}<button type="submit" class="footer-link">Try the demo</button></form></li>
+              <li>{% if prebuilt %}<a href="{% url 'demo' %}" class="footer-link">Try the demo</a>{% else %}<form method="post" action="{% url 'demo' %}">{% csrf_token %}<button type="submit" class="footer-link">Try the demo</button></form>{% endif %}</li>
             {% endif %}
             <li><a href="{% url 'account_login' %}" class="footer-link">Sign in</a></li>
           {% endif %}

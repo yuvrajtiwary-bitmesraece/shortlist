@@ -4,6 +4,8 @@ from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET
 
 from shortlist.tracker import todo
 
@@ -16,6 +18,15 @@ def home(request: HttpRequest) -> HttpResponse:
         items, total = todo.for_user(request.user, timezone.now())
         context = {"todo": items, "todo_total": total, "todo_empty": True}
     return render(request, "home.html", context)
+
+
+@never_cache
+@require_GET
+def landing_actions(request: HttpRequest) -> HttpResponse:
+    """The landing page's sign-in and demo forms, for the copy of it the CDN serves
+    (management/commands/build_landing.py): the CSRF cookie and the note for apps'
+    built-in browsers are this visitor's own."""
+    return render(request, "includes/landing_actions_loaded.html", {"page_path": "/"})
 
 
 def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:

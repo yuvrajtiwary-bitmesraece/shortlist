@@ -21,6 +21,7 @@ build/
 
 # Django
 web/staticfiles/
+web/static/landing.html
 web/media/
 *.sqlite3
 

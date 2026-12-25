@@ -1,0 +1,14 @@
+{# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary · SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 #}{% comment %}
+The landing page's main buttons. `prebuilt`: the page is a file on the CDN
+(common/management/commands/build_landing.py), so they are links to the pages with the
+same forms; common/views.py landing_actions swaps the forms in once the page has loaded.
+{% endcomment %}
+{% if prebuilt %}<a href="{% url 'account_login' %}" class="btn btn-primary">Sign in with Google</a>{% else %}{% include "includes/google_signin.html" with quiet=True %}{% endif %}
+{% if demo_enabled %}
+  {% if prebuilt %}<a href="{% url 'demo' %}" class="btn btn-secondary">Try the demo</a>{% else %}
+  <form method="post" action="{% url 'demo' %}">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-secondary">Try the demo</button>
+  </form>
+  {% endif %}
+{% endif %}
