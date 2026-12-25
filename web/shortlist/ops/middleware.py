@@ -72,7 +72,7 @@ class ServerTimingMiddleware:
 # features, so Web Push and "Copy" keep working.
 PERMISSIONS_POLICY = (
     "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), "
-    "bluetooth=(), display-capture=(), browsing-topics=()"
+    "bluetooth=(), display-capture=()"
 )
 
 

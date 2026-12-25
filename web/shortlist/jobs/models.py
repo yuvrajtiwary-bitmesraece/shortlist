@@ -63,7 +63,8 @@ class Job(models.Model):
     # and touching it on one row loads it for every row (Django 6.1 FETCH_PEERS).
     @property
     def display_title(self) -> str:
-        return self.title or (self.parsed or {}).get("title") or "Untitled job"
+        title = str(self.title or (self.parsed or {}).get("title") or "")
+        return title.rstrip(" |·–-") or "Untitled job"  # "Engineer | Pre-sales |" on some posts
 
     @property
     def display_company(self) -> str:

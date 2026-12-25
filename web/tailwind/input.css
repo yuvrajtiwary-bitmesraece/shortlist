@@ -220,6 +220,9 @@
   body {
     @apply font-sans text-ink-100 antialiased;
     overflow-x: clip;
+    /* A long word (a PDF's file name) breaks instead of running off a phone's screen,
+       where the clip above hides its end. */
+    overflow-wrap: break-word;
     font-feature-settings: "ss01", "cv11";
     text-rendering: optimizeLegibility;
   }
