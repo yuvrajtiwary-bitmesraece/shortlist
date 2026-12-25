@@ -5,6 +5,7 @@ rest, deleting, rate limits, rotation and who can see what. Exa is mocked with r
 Needs Postgres (CI)."""
 
 import json
+from datetime import timedelta
 from importlib import import_module
 from io import StringIO
 from typing import Any
@@ -201,6 +202,20 @@ def test_a_key_whose_credit_is_used_up_says_so(signed_in: Client, user: User) ->
     credential = services.save(user, "exa", KEY, now=timezone.now())
     ApiCredential.objects.filter(pk=credential.pk).update(status="quota_exhausted")
     assert "Its free credit is used up for now" in signed_in.get("/keys/exa").content.decode()
+    assert "Credits used up this month" in signed_in.get("/settings").content.decode()
+
+
+def test_a_key_whose_credit_came_back_is_connected(signed_in: Client, user: User) -> None:
+    """Exa's credit comes back on the 1st, and the key is used again from then on: the
+    pages still called it used up until someone searched with it."""
+    credential = services.save(user, "exa", KEY, now=timezone.now())
+    ApiCredential.objects.filter(pk=credential.pk).update(
+        status="quota_exhausted", credits_checked_at=timezone.now() - timedelta(days=32)
+    )
+    page = signed_in.get("/keys/exa").content.decode()
+    assert "✓ Connected" in page and "Its free credit is used up" not in page
+    settings_page = signed_in.get("/settings").content.decode()
+    assert "Connected · key ending" in settings_page and "Credits used up" not in settings_page
 
 
 def test_pdl_and_hunter_keys_saved_before_are_forgotten(user: User) -> None:

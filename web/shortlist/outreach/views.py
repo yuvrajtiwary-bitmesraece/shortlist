@@ -104,8 +104,10 @@ def settings_page(request: HttpRequest) -> HttpResponse:
     context = {
         "form": form,
         "keys": [
-            {"guide": guide, "credential": key_services.get(user, provider)}
-            for provider, guide in GUIDES.items()
+            {"guide": guide, "credential": saved, "used_up": saved and own.is_used_up(saved)}
+            for guide, saved in (
+                (guide, key_services.get(user, provider)) for provider, guide in GUIDES.items()
+            )
         ],
         "placeholders": templates.COMMON,
         "email_only": templates.ALLOWED["cold_email_body"][len(templates.COMMON) :],

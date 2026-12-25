@@ -201,6 +201,19 @@ def test_rebuilt_after_a_week() -> None:
     assert not Job.objects.filter(owner_id=first.pk).exists()
 
 
+def test_the_nightly_clean_up_rebuilds_it_before_a_visitor_has_to_wait(settings: Any) -> None:
+    now = timezone.now()
+    assert demo.refresh(now) == 0  # nobody has opened it: left to the first visit
+    first = demo.ensure(now)
+    assert demo.refresh(now + timedelta(days=5)) == 0
+    settings.DEMO_ENABLED = False
+    assert demo.refresh(now + timedelta(days=6)) == 0
+    settings.DEMO_ENABLED = True
+    assert demo.refresh(now + timedelta(days=6)) == 1
+    assert demo_user().pk != first.pk
+    assert demo.ensure(now + timedelta(days=12)).pk == demo_user().pk
+
+
 def test_signing_in_from_your_own_account(client: Client) -> None:
     riya = User.objects.create_user("riya.demo@example.com")
     client.force_login(riya)

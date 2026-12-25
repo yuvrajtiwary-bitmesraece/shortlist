@@ -22,7 +22,7 @@ from shortlist.accounts.models import User
 from shortlist.common import ratelimit
 from shortlist.profiles.forms import INPUT
 
-from . import guides, services, validators
+from . import guides, own, services, validators
 
 TOO_MANY_CHECKS = "That's 10 key checks in an hour. Try again in a while."
 
@@ -97,6 +97,7 @@ def key_page(request: HttpRequest, provider: str) -> HttpResponse:
     context: dict[str, Any] = {
         "guide": guide,
         "credential": credential,
+        "used_up": credential is not None and own.is_used_up(credential),
         "form": form,
         "next": next_url,
         "open_fix": open_fix,

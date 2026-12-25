@@ -6,7 +6,8 @@ sample account. No Google sign-in, no keys, no API calls.
 - The account is made up: Asha Verma, a backend engineer in Pune, with Microsoft's
   fictional company names. Nothing in it belongs to a real person.
 - `ensure()` creates it on the first visit and builds it again after a week, so its
-  dates ("applied 9 days ago") stay believable.
+  dates ("applied 9 days ago") stay believable. `refresh()` does that at night, a day
+  earlier: building it takes a moment, and signs out anyone looking at the old one.
 - `DemoMiddleware` (middleware.py) refuses every write for this account and runs each of
   its requests in a transaction that is rolled back, so even a page that marks
   notifications read changes nothing. While a demo request runs, `guard()` makes every
@@ -28,6 +29,7 @@ from shortlist.common.outside import DemoBlocked as DemoBlocked
 
 DEMO_EMAIL = "demo@shortlist.invalid"
 REBUILD_AFTER = timedelta(days=7)
+REFRESH_AFTER = timedelta(days=6)  # by the nightly clean-up, before a visitor has to wait
 MESSAGE = (
     "This is the read-only demo, so nothing here can be changed or sent. "
     "Sign in with Google to use Shortlist with your own resume."
@@ -42,10 +44,20 @@ def enabled() -> bool:
     return bool(settings.DEMO_ENABLED)
 
 
-def ensure(now: datetime) -> User:
+def refresh(now: datetime) -> int:
+    """At night: 1 if the demo account was old enough to build again. One nobody has
+    opened yet is left to the first visit."""
+    user = User.objects.filter(email=DEMO_EMAIL).first()
+    if not enabled() or user is None or now - user.date_joined < REFRESH_AFTER:
+        return 0
+    ensure(now, REFRESH_AFTER)
+    return 1
+
+
+def ensure(now: datetime, after: timedelta = REBUILD_AFTER) -> User:
     """The demo account, built if it's missing or older than a week."""
     user = User.objects.filter(email=DEMO_EMAIL).first()
-    if user is not None and now - user.date_joined < REBUILD_AFTER:
+    if user is not None and now - user.date_joined < after:
         return user
     try:
         with transaction.atomic():
