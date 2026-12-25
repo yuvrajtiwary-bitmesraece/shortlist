@@ -39,10 +39,14 @@ def user_prompt(masked_text: str) -> str:
 
 
 def _canonical(text: str) -> str:
-    """Compare text ignoring case, spacing, line wraps and quote/dash styles."""
+    """Compare text ignoring case, spacing, line wraps and quote/dash styles. A hyphen
+    after a letter goes with the space after it: a word broken over two lines
+    ("imple-" + "mentation") reads the same whole, and so does "real-" + "time". A range
+    of numbers keeps its dash ("5-10" isn't "510")."""
     text = unicodedata.normalize("NFKC", text).casefold()
     text = text.translate(_PUNCTUATION)
-    text = re.sub(r"-\s*\n\s*", "-", text)  # a hyphenated word broken over two lines
+    text = re.sub(r"(?<=[^\W\d])-\s*(?=\w)", "", text)
+    text = re.sub(r"(?<=\d)-\s*\n\s*", "-", text)
     return re.sub(r"\s+", " ", text).strip()
 
 

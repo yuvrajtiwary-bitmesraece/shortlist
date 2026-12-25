@@ -78,6 +78,27 @@ def test_not_verbatim_ignores_wraps_case_quotes_and_bullets() -> None:
     ]
 
 
+def test_a_word_split_over_two_lines_reads_the_same_whole() -> None:
+    source = (
+        "\u2022 Led the imple-\nmentation of a real-\ntime queue, saving 5-\n10 hours a week\n"
+        "\u2022 Built a state-of-the-art par-\nser for 1,200 files\n"
+    )
+
+    def flagged(*lines: str) -> list[str]:
+        return not_verbatim(ProfileExtraction(achievements=list(lines)), source)
+
+    assert not flagged(
+        "Led the implementation of a real-time queue, saving 5-10 hours a week",
+        "Built a state-of-the-art parser for 1,200 files",
+    )
+    changed = [
+        "Led the implementation of a real-time queue, saving 510 hours a week",
+        "Built a state-of-the-art parser for 1,300 files",
+        "Built a parser for 1,200 files",
+    ]
+    assert flagged(*changed) == changed
+
+
 def test_extract_endpoint_returns_profile_and_flags(app: FastAPI, client: TestClient) -> None:
     fake = FakeLLM({"extract_profile": [REPLY]})
     app.state.llm = fake

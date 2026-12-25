@@ -46,6 +46,10 @@ class FitCheck(_Strict):
     recommendation: Recommendation
 
 
+def _names(text: str, skill: str) -> bool:
+    return bool(re.search(rf"(?<![a-z0-9]){re.escape(skill)}(?![a-z0-9+#])", text, re.IGNORECASE))
+
+
 @dataclass(frozen=True)
 class Requirement:
     id: str  # r1, r2, …
@@ -54,8 +58,9 @@ class Requirement:
     skills: tuple[str, ...] = ()
 
     def query(self) -> str:
-        """What hybrid search looks for: the requirement plus its named skills."""
-        extra = [s for s in self.skills if s.casefold() not in self.text.casefold()]
+        """What hybrid search looks for: the requirement plus its named skills. Whole
+        names only: "good" doesn't name Go, nor "JavaScript" Java."""
+        extra = [s for s in self.skills if not _names(self.text, s)]
         return " ".join([self.text, *extra])
 
 
