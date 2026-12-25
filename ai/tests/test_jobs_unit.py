@@ -11,7 +11,7 @@ from shortlist_ai.graphs.application.fit import FitCheck
 from shortlist_ai.jobs.knockouts import (
     Knockout,
     ProfileFacts,
-    city_key,
+    city_names,
     degree_level,
     knockouts,
     question,
@@ -83,6 +83,22 @@ def test_seniority_question() -> None:
         ("hybrid", ["Pune"], "Bengaluru", False),  # only onsite jobs
         ("onsite", [], "Bengaluru", False),  # unknown city: no claim
         ("onsite", ["Pune"], "", False),  # the user's city unknown: no claim
+        # Two cities on either side, however they're joined.
+        ("onsite", ["Mumbai"], "Pune & Mumbai", False),
+        ("onsite", ["Mumbai or Pune"], "Pune", False),
+        ("onsite", ["Noida"], "Delhi NCR", False),
+        ("onsite", ["Pune"], "Delhi NCR", True),
+        # A part of the city, or its old name.
+        ("onsite", ["Bangalore Rural"], "Bengaluru", False),
+        ("onsite", ["Bengaluru"], "HSR Layout Bangalore", False),
+        ("onsite", ["Prayagraj"], "Allahabad, Uttar Pradesh", False),
+        ("onsite", ["Mumbai"], "Navi Mumbai", True),
+        ("onsite", ["Old Madras Road, Bengaluru"], "Chennai", True),
+        # The same state or country isn't the same city, and alone it says nothing.
+        ("onsite", ["Bengaluru, Karnataka, India"], "Mysuru, Karnataka, India", True),
+        ("onsite", ["Anywhere in India"], "Ranchi", False),
+        ("onsite", ["Multiple locations"], "Ranchi", False),
+        ("onsite", ["Haryana"], "Gurugram, Haryana", False),
     ],
 )
 def test_onsite_elsewhere_is_info_only(
@@ -97,12 +113,13 @@ def test_location_message() -> None:
     assert found[0].detail == "Onsite in Pune; your city is Bengaluru."
 
 
-def test_city_key_normalises() -> None:
-    assert city_key("  New Delhi , India") == city_key("delhi")
-    assert city_key("Mumbai") == city_key("Bombay")
-    assert city_key("Greater Bengaluru Area") == city_key("Bangalore Urban") == "bengaluru"
-    assert city_key("Delhi NCR") == "delhi"
-    assert city_key("Greater Noida") != city_key("Noida")
+def test_city_names() -> None:
+    assert city_names("  New Delhi , India") == city_names("delhi") == ["delhi"]
+    assert city_names("Mumbai") == city_names("Bombay")
+    assert city_names("Greater Bengaluru Area") == ["bengaluru"]
+    assert "gurugram" in city_names("Delhi NCR")
+    assert city_names("Greater Noida") != city_names("Noida")
+    assert city_names("Pan India") == []
 
 
 @pytest.mark.parametrize(
@@ -132,6 +149,8 @@ def test_one_of_several_names_for_the_place_is_enough(place: str) -> None:
         ("B.Eng", "bachelor"),
         ("B.C.A.", "bachelor"),
         ("B.A.", "bachelor"),
+        ("B-Tech", "bachelor"),
+        ("B.Voc", "bachelor"),
         ("M.C.A.", "master"),
         ("M.B.A", "master"),
         ("MEng", "master"),
