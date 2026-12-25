@@ -124,6 +124,26 @@ def test_without_a_token_repos_come_from_the_rest_api() -> None:
     assert query == "is:pr is:merged is:public author:octocat"
 
 
+def _repo(name: str, **more: Any) -> dict[str, Any]:
+    url = f"https://github.com/asha/{name}"
+    return {"name": name, "html_url": url, "fork": False, "private": False, "size": 40, **more}
+
+
+def test_the_profile_page_and_empty_repos_are_not_projects() -> None:
+    repos = [
+        _repo("Asha", description="Config files for my GitHub profile."),
+        _repo("ledger", language="Python"),
+        _repo("tiny", language="C", size=0),
+        _repo("someday", size=0),
+    ]
+    items = github.parse_public("asha", repos, [])
+    assert [i.text for i in items] == ["ledger (Python)", "tiny (C)"]
+
+    body = fixture("graphql_octocat.json")
+    body["data"]["user"]["repositories"]["nodes"][0]["nameWithOwner"] = "octocat/octocat"
+    assert github.parse(body)[0].text.startswith("Hello-World")
+
+
 @respx.mock
 def test_without_a_token_merged_prs_come_from_search() -> None:
     _rest([], fixture("rest_dependabot_flask_prs.json"), user="someone")

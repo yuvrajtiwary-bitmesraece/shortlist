@@ -136,6 +136,12 @@ def _cap(text: str, limit: int = 1000) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
+def _is_profile(owner: str, name: str) -> bool:
+    """The repo named after its owner holds their profile page's README ("Config files
+    for my GitHub profile"), not a project."""
+    return name.casefold() == owner.casefold()
+
+
 def parse(body: dict[str, Any]) -> list[GitHubItem]:
     """Top 30 merged PRs by repo stars, then top 10 owned non-fork repos by stars."""
     data = body["data"]
@@ -155,7 +161,9 @@ def parse(body: dict[str, Any]) -> list[GitHubItem]:
         for n in prs[:TOP_PRS]
     ]
     for repo in data["user"]["repositories"]["nodes"][:TOP_REPOS]:
-        name = repo["nameWithOwner"].split("/", 1)[-1]
+        owner, _, name = repo["nameWithOwner"].partition("/")
+        if _is_profile(owner, name):
+            continue
         languages = ", ".join(lang["name"] for lang in repo["languages"]["nodes"])
         text = f"{name}: {repo['description']}" if repo.get("description") else name
         if languages:
@@ -248,7 +256,16 @@ def parse_public(
         for n in merged[:TOP_PRS]
         if n.get("html_url")
     ]
-    own = [r for r in repos if r and not r.get("fork") and not r.get("private")]
+    own = [
+        r
+        for r in repos
+        if r
+        and not r.get("fork")
+        and not r.get("private")
+        # Nothing pushed yet. A tiny repo is size 0 too, but its code has a language.
+        and (r.get("size") != 0 or r.get("language"))
+        and not _is_profile(username, str(r.get("name") or ""))
+    ]
     own.sort(key=lambda r: -int(r.get("stargazers_count") or 0))
     for repo in own[:TOP_REPOS]:
         name = str(repo.get("name") or "")

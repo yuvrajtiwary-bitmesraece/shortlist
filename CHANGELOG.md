@@ -17,6 +17,8 @@ Notable changes to Shortlist. The format follows [Keep a Changelog](https://keep
 - The Stats page and long file names fit a phone's screen.
 - An email address that a company's page writes in codes (`\u003ecareers@`, `careers&#64;`, `mailto:%20careers@`) is read as people see it. Some came out with extra letters in front, others weren't found.
 - A short link that leads to LinkedIn or Naukri asks for the post's text, like a direct one.
+- An onsite job is no longer called "in another city" when your city is "Delhi NCR" or "Pune & Mumbai", when either side uses an old name (Allahabad, Trichy), or when the post names no city ("Anywhere in India").
+- The GitHub import leaves out your profile page's repo and empty repos.
 - A resume link is read as your LinkedIn profile only when it's on linkedin.com or one of its subdomains, not any address that ends in "linkedin.com".
 
 ## [1.0.0] - 2026-12-11
