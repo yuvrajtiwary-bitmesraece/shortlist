@@ -18,8 +18,8 @@ _DEGREE_ORDER = {"none": 0, "diploma": 1, "bachelor": 2, "master": 3, "phd": 4}
 _DEGREE_NAMES = {"diploma": "diploma", "bachelor": "bachelor's", "master": "master's", "phd": "PhD"}
 # A diploma taken after a bachelor's degree ("PG Diploma"); one in management is an MBA.
 _PG_DIPLOMA = r"\b(?:pg|post\W?graduate) diploma\b"
-# Checked in this order, with dots read as spaces ("M.B.A." is "m b a"): "M.Tech" must
-# not match the bachelor pattern's "Tech".
+# Checked in this order, with dots and dashes read as spaces ("M.B.A." is "m b a"):
+# "M.Tech" must not match the bachelor pattern's "Tech".
 _DEGREE_PATTERNS = (
     ("phd", re.compile(r"\bph ?d\b|\bdoctor")),
     (
@@ -33,7 +33,7 @@ _DEGREE_PATTERNS = (
     (
         "bachelor",
         re.compile(
-            r"\bb ?(?:tech|eng|e|sc|s|a|c ?a|b ?a|com|arch|des|pharm)\b|\bbachelor|\bundergrad|"
+            r"\bb ?(?:tech|eng|e|sc|s|a|c ?a|b ?a|com|arch|des|pharm|voc)\b|\bbachelor|\bundergrad|"
             + _PG_DIPLOMA
         ),
     ),
@@ -54,7 +54,23 @@ _CITY_ALIASES = {
     "mysore": "mysuru",
     "mangalore": "mangaluru",
     "baroda": "vadodara",
+    "allahabad": "prayagraj",
+    "trichy": "tiruchirappalli",
+    "pondicherry": "puducherry",
+    "calicut": "kozhikode",
+    "banaras": "varanasi",
 }
+_OLD_NAME = re.compile(rf"\b(?:{'|'.join(_CITY_ALIASES)})\b")
+# What stands between two places: "Noida / Delhi", "Pune & Mumbai", "Bengaluru (Bangalore)".
+_BETWEEN = re.compile(r"[,/|()&;•·]|\s-\s|\b(?:and|or)\b")
+# Parts of a place that don't say which city: "Anywhere in India", "Multiple locations", a
+# state, a road ("Old Madras Road, Bengaluru" isn't in Chennai).
+_NOT_A_CITY = re.compile(
+    r"\b(?:india|anywhere|multiple|various|across|locations?|cities|road|rd|street|highway"
+    r"|andhra pradesh|assam|bihar|chhattisgarh|gujarat|haryana|himachal pradesh|jharkhand"
+    r"|karnataka|kerala|madhya pradesh|maharashtra|odisha|punjab|rajasthan|tamil nadu"
+    r"|telangana|uttar pradesh|uttarakhand|west bengal)\b"
+)
 _NCR = ["delhi", "gurugram", "noida", "greater noida", "ghaziabad", "faridabad"]
 
 
@@ -80,29 +96,40 @@ def _number(value: float) -> str:
 
 
 def degree_level(degree: str) -> str | None:
-    text = " ".join(degree.casefold().replace(".", " ").split())
+    text = " ".join(re.sub(r"[.\-]", " ", degree.casefold()).split())
     for level, pattern in _DEGREE_PATTERNS:
         if pattern.search(text):
             return level
     return None
 
 
-def _city_keys(place: str) -> list[str]:
-    """Every city a place names: "Hyderabad / Bangalore", "Bengaluru (Bangalore)"."""
-    keys = []
-    for part in re.split(r"[,/|()]|\s-\s", place.casefold()):
+def city_names(place: str) -> list[str]:
+    """Every city a place names, by its new name: "Hyderabad / Bangalore" is hyderabad and
+    bengaluru. Empty for a place that names no city ("Anywhere in India")."""
+    names = []
+    for part in _BETWEEN.split(place.casefold()):
         name = " ".join(part.split())
-        name = re.sub(r"^greater (.+) area$", r"\1", name)  # as LinkedIn writes it
         if re.search(r"\bncr\b|\bnational capital region\b", name):
-            keys += _NCR
-        name = re.sub(r"(?<=\w) (?:ncr|urban|suburban)$", "", name)
-        if name:
-            keys.append(_CITY_ALIASES.get(name, name))
-    return keys
+            names += _NCR
+        elif name and not _NOT_A_CITY.search(name):
+            name = re.sub(r"^greater (.+) area$", r"\1", name)  # as LinkedIn writes it
+            names.append(_OLD_NAME.sub(lambda m: _CITY_ALIASES[m.group()], name))
+    return names
 
 
-def city_key(city: str) -> str:
-    return next(iter(_city_keys(city)), "")
+def _part_of(city: str, name: str) -> bool:
+    """ "Bengaluru" and "Bengaluru Urban" are one place; Mumbai and Navi Mumbai aren't."""
+    return bool(re.search(rf"(?<!greater )(?<!navi )(?<!new )\b{re.escape(city)}\b", name))
+
+
+def _elsewhere(my_city: str, cities: list[str]) -> bool:
+    """Whether the job is in some other city. Not when either place names no city."""
+    # Mine is the first part that names one: in "Mysuru, Karnataka", not the state.
+    mine = next((names for part in my_city.split(",") if (names := city_names(part))), [])
+    theirs = [name for city in cities for name in city_names(city)]
+    if not mine or not theirs:
+        return False
+    return not any(_part_of(m, t) or _part_of(t, m) for m in mine for t in theirs)
 
 
 def knockouts(job: ParsedJob, me: ProfileFacts) -> list[Knockout]:
@@ -119,13 +146,9 @@ def knockouts(job: ParsedJob, me: ProfileFacts) -> list[Knockout]:
     if job.seniority in ("senior", "staff_plus"):
         level = "senior" if job.seniority == "senior" else "staff-level"
         found.append(Knockout("seniority", f"This is a {level} role.", "block"))
-    if job.work_mode == "onsite" and me.city and job.cities:
-        mine = city_key(me.city)
-        if all(mine not in _city_keys(c) for c in job.cities):
-            places = ", ".join(job.cities[:3])
-            found.append(
-                Knockout("location", f"Onsite in {places}; your city is {me.city}.", "info")
-            )
+    if job.work_mode == "onsite" and _elsewhere(me.city, job.cities):
+        places = ", ".join(job.cities[:3])
+        found.append(Knockout("location", f"Onsite in {places}; your city is {me.city}.", "info"))
     edu = job.education_requirements
     if edu and edu.required and edu.min_degree and edu.min_degree != "none":
         mine_level = degree_level(me.degree)
