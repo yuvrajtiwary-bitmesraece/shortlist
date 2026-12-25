@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     import httpx
 
 TIMEOUT_S = 8.0
-MAX_HTML_BYTES = 2 * 1024 * 1024
+MAX_HTML_BYTES = 4 * 1024 * 1024  # a Zoho Recruit page is 1.8 MB (2026-12-25)
 # ATS APIs: Ashby has no single-job endpoint, and a large board's list is ~10 MB
 # decoded (1.6 MB gzipped), measured 2026-12-06.
 MAX_API_BYTES = 20 * 1024 * 1024
