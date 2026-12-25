@@ -37,7 +37,8 @@ MAX_MASKED_CHARS = 40_000  # the AI service's limit
 # 2: hidden links placed next to their words, the city, several links per project.
 # 3: other sections (open source, publications, leadership, …).
 # 4: a second phone number is hidden; grades next to years aren't taken for a phone.
-READER_VERSION = 4
+# 5: a link goes after its own word, not after the text that follows it.
+READER_VERSION = 5
 TOO_LONG = "This resume has more text than we can read. Upload a shorter version."
 UPLOAD_LIMIT = (
     "You've uploaded 10 resumes today. Add your free Gemini key to keep going, or try "

@@ -5,7 +5,7 @@ import time
 import pytest
 
 from shortlist.profiles import pdf
-from tests.pdfs import LINKED_RESUME, blank_pdf, make_linked_pdf, make_pdf
+from tests.pdfs import LINKED_RESUME, Run, blank_pdf, make_linked_pdf, make_pdf
 
 
 def test_text_and_hidden_links_are_extracted() -> None:
@@ -64,8 +64,23 @@ def test_each_link_knows_the_words_it_sits_on() -> None:
     result = pdf.extract_text(make_linked_pdf(LINKED_RESUME))
     before = {uri: result.text[:end] for end, uri in result.anchors}
     assert before["https://github.com/ashav-test/mock"].endswith("Next.js | GitHub")
-    assert before["https://mock-demo.example.com"].endswith("GitHub  | Live")
+    assert before["https://mock-demo.example.com"].endswith("GitHub | Live")
     assert before["https://colab.research.google.com/drive/x1"].endswith("PyTorch | Colab")
     assert before["https://www.linkedin.com/in/asha-test"].endswith("example.com | LinkedIn")
     # A link written out in the text has no hidden target to place.
     assert len(result.anchors) == 4
+
+
+def test_a_link_goes_after_its_own_word_not_the_text_that_follows() -> None:
+    link = "https://github.com/ashav-test/"
+    text = "ASHA VERMA, a made-up engineer for tests, with ranks and links"
+    lines: list[list[Run]] = [
+        [(text, None)],
+        [("Rank ", None), ("492", link + "rank"), ("/30k+ in a contest", None)],
+        [("Code", link + "code"), (", ", None), ("Demo", link + "demo"), ("|Docs", None)],
+    ]
+    result = pdf.extract_text(make_linked_pdf(lines))
+    before = {uri.rsplit("/", 1)[1]: result.text[:end] for end, uri in result.anchors}
+    assert before["rank"].endswith("Rank 492/30k+")
+    assert before["code"].endswith("\nCode")
+    assert before["demo"].endswith("Code, Demo")

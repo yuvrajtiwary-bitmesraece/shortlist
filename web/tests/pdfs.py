@@ -2,16 +2,25 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Synthetic resume PDFs for tests (fictional people only; never real resumes here).
 
-Core PDF fonts are Latin-1, so these use plain ASCII bullets and dashes.
+Written by hand rather than with a PDF library: these need only lines of text and links,
+and the library brought an image package whose security advisories stopped CI. Courier,
+because every letter is as wide as the next, so a link's box is simple to place. The same
+lines always make the same bytes ("the same file again" is one of the tests).
 """
 
-from datetime import UTC, datetime
+import textwrap
+from io import BytesIO
 
-from fpdf import FPDF
+from pypdf import PdfReader, PdfWriter
 
-# A fixed creation date, so the same lines always make the same bytes (fpdf stamps the
-# current time, and "the same file again" tests failed when a second ticked over).
-CREATED = datetime(2026, 1, 1, tzinfo=UTC)
+A4 = (595, 842)
+MARGIN = 40
+SIZE = 10
+LETTER = SIZE * 0.6  # Courier's width
+LEADING = 14
+PER_LINE = int((A4[0] - 2 * MARGIN) / LETTER)
+
+Run = tuple[str, str | None]  # text, and its link target or None
 
 RESUME_LINES = [
     "ASHA VERMA",
@@ -30,6 +39,62 @@ RESUME_LINES = [
 ]
 
 
+def _string(text: str) -> bytes:
+    for special in "\\()":
+        text = text.replace(special, "\\" + special)
+    return b"(" + text.encode("latin-1") + b")"
+
+
+def _pdf(pages: list[list[list[Run]]], drawing: bytes = b"") -> bytes:
+    """A PDF of `pages`, each a list of lines, each line a list of runs."""
+    objects: list[bytes] = [b"", b"", b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>"]
+    kids: list[int] = []
+
+    def add(body: bytes) -> int:
+        objects.append(body)
+        return len(objects)
+
+    for lines in pages:
+        content, links = [drawing], []
+        for number, runs in enumerate(lines):
+            x, y = float(MARGIN), A4[1] - MARGIN - SIZE - number * LEADING
+            for text, target in runs:
+                content.append(b"BT /F1 %d Tf %.1f %d Td %s Tj ET" % (SIZE, x, y, _string(text)))
+                end = x + len(text) * LETTER
+                if target:
+                    links.append(
+                        b"<< /Type /Annot /Subtype /Link /Rect [%.1f %d %.1f %d] "
+                        b"/A << /S /URI /URI %s >> >>" % (x, y - 2, end, y + SIZE, _string(target))
+                    )
+                x = end
+        stream = b"\n".join(content)
+        stream_id = add(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream))
+        annots = b" ".join(links)
+        kids.append(
+            add(
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %d %d] /Contents %d 0 R "
+                b"/Resources << /Font << /F1 3 0 R >> >> /Annots [%s] >>" % (*A4, stream_id, annots)
+            )
+        )
+    objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    listed = b" ".join(b"%d 0 R" % kid for kid in kids)
+    objects[1] = b"<< /Type /Pages /Kids [%s] /Count %d >>" % (listed, len(kids))
+
+    out = BytesIO()
+    out.write(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(out.tell())
+        out.write(b"%d 0 obj\n%s\nendobj\n" % (number, body))
+    table = out.tell()
+    out.write(b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1))
+    out.writelines(b"%010d 00000 n \n" % offset for offset in offsets)
+    out.write(
+        b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, table)
+    )
+    return out.getvalue()
+
+
 def make_pdf(
     lines: list[str] | None = None,
     *,
@@ -38,46 +103,39 @@ def make_pdf(
     password: str | None = None,
 ) -> bytes:
     """A text PDF. `links` are (visible text, target) pairs added as hyperlinks."""
-    pdf = FPDF()
-    pdf.set_creation_date(CREATED)
-    if password:
-        pdf.set_encryption(owner_password="owner-" + password, user_password=password)
+    made: list[list[list[Run]]] = []
     for page in range(pages):
-        pdf.add_page()
-        pdf.set_font("Helvetica", size=10)
+        page_lines: list[list[Run]] = []
         for line in lines if lines is not None else RESUME_LINES:
-            pdf.multi_cell(0, 5, line if page == 0 else f"{line} (page {page + 1})",
-                           new_x="LMARGIN", new_y="NEXT")  # fmt: skip
-        if page == 0:
-            for text, target in links or []:
-                pdf.cell(text=text + "  ", link=target)
-    return bytes(pdf.output())
+            text = line if page == 0 else f"{line} (page {page + 1})"
+            page_lines += [[(part, None)] for part in textwrap.wrap(text, PER_LINE)]
+        if page == 0 and links:
+            page_lines.append(
+                [run for text, target in links for run in ((text, target), ("  ", None))]
+            )
+        made.append(page_lines)
+    data = _pdf(made)
+    if not password:
+        return data
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(data)))
+    writer.encrypt(user_password=password, owner_password="owner-" + password)
+    out = BytesIO()
+    writer.write(out)
+    return out.getvalue()
 
 
 def blank_pdf() -> bytes:
     """Like a scanned resume: pages but no text layer."""
-    pdf = FPDF()
-    pdf.set_creation_date(CREATED)
-    pdf.add_page()
-    pdf.rect(20, 20, 100, 50)
-    return bytes(pdf.output())
+    return _pdf([[]], drawing=b"20 20 100 50 re S")
 
 
-def make_linked_pdf(lines: list[list[tuple[str, str | None]]]) -> bytes:
+def make_linked_pdf(lines: list[list[Run]]) -> bytes:
     """A text PDF whose lines are runs of (text, link target or None), so words in the
     middle of a line can be hyperlinks, as resume builders write "GitHub | Live demo"."""
-    pdf = FPDF()
-    pdf.set_creation_date(CREATED)
-    pdf.add_page()
-    pdf.set_font("Helvetica", size=10)
-    for runs in lines:
-        for text, target in runs:
-            pdf.cell(text=text, link=target or "", new_x="RIGHT", new_y="TOP")
-        pdf.ln(5)
-    return bytes(pdf.output())
+    return _pdf([lines])
 
 
-LINKED_RESUME: list[list[tuple[str, str | None]]] = [
+LINKED_RESUME: list[list[Run]] = [
     [("ASHA VERMA", None)],
     [("Pune, India | asha.verma@example.com | ", None),
      ("LinkedIn", "https://www.linkedin.com/in/asha-test")],

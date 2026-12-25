@@ -8,6 +8,7 @@ details, and drop the rest.
 
 import io
 import logging
+import re
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
@@ -53,6 +54,11 @@ Rect = tuple[float, float, float, float]  # x1, y1, x2, y2 with x1 <= x2 and y1 
 Anchor = tuple[int, str]  # offset just after the linked words, link target
 
 
+# What's left of a word whose first part is linked: "/30k+" when the link is on the
+# "492" of "492/30k+". Separators end it, so "GitHub|Live" stays two words.
+_REST_OF_WORD = re.compile(r"[^\s|,;·•]*")
+
+
 def _page_text(page: "PageObject") -> tuple[str, list[Chunk]]:
     """The page's text, and each piece of it with its position on the page."""
     chunks: list[Chunk] = []
@@ -94,7 +100,9 @@ def _anchor_offsets(
     The visitor sees the pieces in the order they appear in `text`, so a forward search
     finds each one. A link's piece is the one on its line (baseline inside the box) that
     starts closest before the box's right edge: the linked word itself, or the whole
-    line when the PDF writes a line in one piece."""
+    line when the PDF writes a line in one piece. A piece that starts at that edge is the
+    text after the link: some boxes end exactly there, and LaTeX's reach 1 pt past it.
+    A link on part of a word goes after the whole word."""
     placed: list[tuple[int, float, float]] = []  # end offset, x, y
     cursor = 0
     for piece, x, y in chunks:
@@ -109,9 +117,10 @@ def _anchor_offsets(
         if rect is None or not uri.lower().startswith(("http://", "https://")):
             continue
         _x1, y1, x2, y2 = rect
-        on_line = [(x, end) for end, x, y in placed if y1 - 1 <= y <= y2 and x <= x2 + 1]
+        on_line = [(x, end) for end, x, y in placed if y1 - 1 <= y <= y2 and x < x2 - 1.5]
         if on_line:
-            anchors.append((max(on_line)[1], uri))
+            rest = _REST_OF_WORD.match(text, max(on_line)[1])
+            anchors.append((rest.end() if rest else max(on_line)[1], uri))
     return anchors
 
 
