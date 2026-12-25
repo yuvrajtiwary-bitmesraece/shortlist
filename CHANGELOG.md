@@ -19,6 +19,7 @@ Notable changes to Shortlist. The format follows [Keep a Changelog](https://keep
 - A short link that leads to LinkedIn or Naukri asks for the post's text, like a direct one.
 - An onsite job is no longer called "in another city" when your city is "Delhi NCR" or "Pune & Mumbai", when either side uses an old name (Allahabad, Trichy), or when the post names no city ("Anywhere in India").
 - The claim checker no longer takes everyday words for tools: "encrypted data at rest" isn't REST and "react faster" isn't React, so honest lines aren't flagged and such words don't count as proof of the tool.
+- Messages leave out a place that isn't one place ("Bengaluru, India; Mumbai, India", "US - Remote", "Multiple Locations"), and write "bangalore" as "Bangalore".
 - The GitHub import leaves out your profile page's repo and empty repos.
 - A resume link is read as your LinkedIn profile only when it's on linkedin.com or one of its subdomains, not any address that ends in "linkedin.com".
 

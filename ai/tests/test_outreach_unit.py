@@ -100,6 +100,42 @@ def test_missing_job_details_take_their_phrase_with_them() -> None:
     assert "I've applied for the Backend Engineer role." in email.body
 
 
+@pytest.mark.parametrize(
+    "place",
+    [
+        "Bengaluru, India; Mumbai, India",
+        "SF, NYC, Seattle, Toronto",
+        "In-office in Bangalore, India",
+        "US - Remote",
+        "Multiple Locations",
+        "N/A",
+    ],
+)
+def test_a_place_that_isnt_one_place_is_left_out(place: str) -> None:
+    note = templates.connection_note(
+        DEFAULTS["connection_note"], given(location=place), premium=False
+    )
+    assert note.body.startswith("Hi there, I've applied for Acme's Backend Engineer role. Ex-SDE")
+    assert note.shortened == ()
+
+
+@pytest.mark.parametrize(
+    ("place", "shown"),
+    [
+        ("bengaluru", "Bengaluru"),
+        ("tamil nadu", "Tamil Nadu"),
+        ("Bangalore,India", "Bangalore, India"),
+        ("Hyderabad/Pune", "Hyderabad/Pune"),
+        ("Navi Mumbai", "Navi Mumbai"),  # not "N/A"
+    ],
+)
+def test_a_place_reads_as_people_write_it(place: str, shown: str) -> None:
+    note = templates.connection_note(
+        DEFAULTS["connection_note"], given(location=place, brief=""), premium=False
+    )
+    assert f"Backend Engineer role in {shown}. " in note.body
+
+
 def test_an_empty_brief_leaves_no_stray_full_stop() -> None:
     note = templates.connection_note(DEFAULTS["connection_note"], given(brief=""), premium=False)
     assert note.body == (
