@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Greenhouse, Lever, Ashby, ADP and Workday job links → their public JSON (spec 3.5).
+"""Greenhouse, Lever, Ashby, ADP, Workday and Workable links → their public JSON (spec 3.5).
 
 The same endpoints EarlyBird reads (checked with real requests, 2026-12-06):
 - Greenhouse: GET boards-api.greenhouse.io/v1/boards/{board}/jobs/{id}; 404
@@ -26,6 +26,16 @@ The same endpoints EarlyBird reads (checked with real requests, 2026-12-06):
   (checked 2026-12-09). The company is the hiring entity's legal name (e.g. "… Pvt. Ltd.
   (India)"), so it goes in the header for the parser, not into `company`. robots.txt
   disallows only /refreshFacet/; one read per saved link, as with ADP (delta 2026-12-09).
+
+- Workable (apply.workable.com/{account}/j/{code}) is drawn by JavaScript. The page reads
+  GET /api/v2/accounts/{account}/jobs/{code} without signing in; 404 when it's gone. No
+  company name, only the account. robots.txt allows everything and says ai-input=yes
+  (checked 2026-12-25).
+
+- Many companies show their Greenhouse jobs on their own site, with ?gh_jid={id} in the
+  link (Stripe, Airbnb, MongoDB). The board's name isn't in the link: usually it's the
+  site's name, otherwise the page's code has it. An id is only found on its own board, so
+  a wrong guess is a 404, never another company's job.
 
 Greenhouse's EU boards have no public API host (boards-api.eu.greenhouse.io doesn't
 resolve), so those links are read as ordinary pages.
@@ -56,12 +66,20 @@ ADP_API = "/mascsr/default/careercenter/public/events/staffing/v1/job-requisitio
 _WORKDAY_HOST = re.compile(r"^([a-z0-9][a-z0-9-]{0,62})\.(wd\d{1,3})\.myworkdayjobs\.com$")
 _WORKDAY_LOCALE = re.compile(r"^[a-z]{2}-[A-Z]{2}$")
 _WORKDAY_PART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._~%()-]{0,199}$")
+_WORKABLE_CODE = re.compile(r"^[A-Za-z0-9]{6,20}$")
+_WORKABLE_KINDS = {"full": "Full-time", "part": "Part-time"}
+# A Greenhouse board named in a company page's code: its embed script, or a board link.
+_BOARD_IN_PAGE = re.compile(
+    rb"greenhouse\.io/(?:embed/job_(?:board|app)(?:/js)?\?(?:[^\"'\s<>]{0,200}?[&;])?for="
+    rb"|v1/boards/|(?=[A-Za-z0-9._-]{1,100}/jobs))([A-Za-z0-9][A-Za-z0-9._-]{0,99})"
+)
+GUESS_TIMEOUT_S = 4.0
 
 
 @dataclass(frozen=True)
 class AtsRef:
-    provider: Literal["greenhouse", "lever", "ashby", "adp", "workday"]
-    board: str  # ADP: the client's cid; Workday: the tenant
+    provider: Literal["greenhouse", "lever", "ashby", "adp", "workday", "workable"]
+    board: str  # ADP: the client's cid; Workday: the tenant; Workable: the account
     job_id: str  # Workday: the posting's path after /job/, e.g. "India_Gurgaon/Title_R1-1"
     region: str = ""  # "eu" for Lever's EU sites; ADP: the posting's language, e.g. en_US;
     # Workday: the data centre in the host, e.g. wd1
@@ -117,10 +135,33 @@ def parse_ats_url(url: str) -> AtsRef | None:
         lang = query.get("lang", [""])[0]
         if _UUID.match(cid) and _NUMERIC.match(job):
             return AtsRef("adp", cid.lower(), job, lang if _LANG.match(lang) else "en_US")
+    if host == "apply.workable.com" and len(path) >= 3 and second == "j":
+        if _SLUG.match(first) and _WORKABLE_CODE.match(path[2]):
+            return AtsRef("workable", first, path[2].upper())
+        return None
     workday = _WORKDAY_HOST.match(host)
     if workday:
         return _workday(workday.group(1), workday.group(2), path)
     return None
+
+
+def on_company_site(url: str, page: bytes = b"") -> list[AtsRef]:
+    """A company's own page showing a Greenhouse job: the boards to try. Without the page,
+    the one named like the site; with it, those its code names."""
+    parts = urlsplit(url.strip())
+    job_id = parse_qs(parts.query).get("gh_jid", [""])[0]
+    if not _NUMERIC.match(job_id):
+        return []
+    labels = (parts.hostname or "").lower().split(".")
+    if len(labels) > 2 and len(labels[-1]) == 2 and labels[-2] in ("co", "com"):
+        labels.pop()  # example.co.in
+    guess = labels[-2] if len(labels) > 1 else ""
+    if page:
+        named = [m.group(1).decode() for m in _BOARD_IN_PAGE.finditer(page)]
+        boards = [b for b in dict.fromkeys(named) if b not in (guess, "embed")][:2]
+    else:
+        boards = [guess] if _SLUG.match(guess) else []
+    return [AtsRef("greenhouse", board, job_id) for board in boards]
 
 
 def api_url(ref: AtsRef) -> str:
@@ -135,6 +176,8 @@ def api_url(ref: AtsRef) -> str:
     if ref.provider == "workday":
         host = f"{ref.board}.{ref.region}.myworkdayjobs.com"
         return f"https://{host}/wday/cxs/{ref.board}/{ref.site}/job/{ref.job_id}"
+    if ref.provider == "workable":
+        return f"https://apply.workable.com/api/v2/accounts/{ref.board}/jobs/{ref.job_id}"
     return f"https://api.ashbyhq.com/posting-api/job-board/{quote(ref.board, safe='')}"
 
 
@@ -142,21 +185,27 @@ def _text(value: Any) -> str:
     return printable(value).strip() if isinstance(value, str) else ""
 
 
-def _assemble(title: str, details: list[str], body: str) -> str:
+def assemble(title: str, details: list[str], body: str) -> str:
     header = " · ".join(d for d in details if d)
     return clip(tidy("\n".join(p for p in (title, header, "", body) if p is not None)))
 
 
 def from_greenhouse(data: dict[str, Any], url: str) -> JobPost:
     title = _text(data.get("title"))
-    company = _text(data.get("company_name"))
+    company = _text(data.get("company_name")).removesuffix(" Job Board")  # "Rubrik Job Board"
     location = _text((data.get("location") or {}).get("name"))
     body = html_to_text(html.unescape(_text(data.get("content"))))
     link = _text(data.get("absolute_url")) or url
-    return JobPost(title, company, location, link, _assemble(title, [company, location], body))
+    return JobPost(title, company, location, link, assemble(title, [company, location], body))
 
 
-def from_lever(data: dict[str, Any], url: str) -> JobPost:
+def _careers_page(board: str) -> str:
+    """Lever, Ashby and Workable don't name the company. When the post doesn't either, the
+    board's name is all the parser has to go by."""
+    return f"Careers page: {board}" if board else ""
+
+
+def from_lever(data: dict[str, Any], url: str, board: str = "") -> JobPost:
     title = _text(data.get("text"))
     categories = data.get("categories") or {}
     places = [p for p in categories.get("allLocations") or [] if isinstance(p, str)]
@@ -169,11 +218,11 @@ def from_lever(data: dict[str, Any], url: str) -> JobPost:
     parts.append(_text(data.get("additionalPlain")))
     body = "\n\n".join(p for p in parts if p)
     link = _text(data.get("hostedUrl")) or url
-    details = [location, workplace.capitalize(), commitment]
-    return JobPost(title, "", location, link, _assemble(title, details, body))
+    details = [_careers_page(board), location, workplace.capitalize(), commitment]
+    return JobPost(title, "", location, link, assemble(title, details, body))
 
 
-def from_ashby(data: dict[str, Any], job_id: str, url: str) -> JobPost:
+def from_ashby(data: dict[str, Any], job_id: str, url: str, board: str = "") -> JobPost:
     for job in data.get("jobs") or []:
         if str(job.get("id", "")).lower() != job_id:
             continue
@@ -184,8 +233,9 @@ def from_ashby(data: dict[str, Any], job_id: str, url: str) -> JobPost:
         workplace = _text(job.get("workplaceType"))
         body = _text(job.get("descriptionPlain")) or html_to_text(_text(job.get("descriptionHtml")))
         link = _text(job.get("jobUrl")) or url
-        details = [location, workplace, _text(job.get("employmentType"))]
-        return JobPost(title, "", location, link, _assemble(title, details, body))
+        kind = _text(job.get("employmentType"))
+        details = [_careers_page(board), location, workplace, kind]
+        return JobPost(title, "", location, link, assemble(title, details, body))
     raise fetch.FetchError(GONE, 404)
 
 
@@ -200,7 +250,7 @@ def from_adp(data: dict[str, Any], url: str) -> JobPost:
     ]
     location = "; ".join(p for p in places if p)
     body = html_to_text(_text(data.get("requisitionDescription")))
-    return JobPost(title, "", location, url, _assemble(title, [location], body))
+    return JobPost(title, "", location, url, assemble(title, [location], body))
 
 
 def from_workday(data: dict[str, Any], url: str) -> JobPost:
@@ -224,12 +274,40 @@ def from_workday(data: dict[str, Any], url: str) -> JobPost:
     ]
     body = html_to_text(_text(info.get("jobDescription")))
     link = _text(info.get("externalUrl")) or url
-    return JobPost(title, "", location, link, _assemble(title, details, body))
+    return JobPost(title, "", location, link, assemble(title, details, body))
 
 
-def read(ref: AtsRef, url: str) -> JobPost:
+def from_workable(data: dict[str, Any], account: str, url: str) -> JobPost:
+    title = _text(data.get("title"))
+    places = []
+    for place in data.get("locations") or [data.get("location")]:
+        if isinstance(place, dict) and not place.get("hidden"):
+            names = [_text(place.get(k)) for k in ("city", "region", "country")]
+            places.append(", ".join(dict.fromkeys(n for n in names if n)))
+    location = "; ".join(p for p in places if p)
+    kind = _text(data.get("type"))
+    details = [
+        _careers_page(account),
+        location,
+        _text(data.get("workplace")).replace("_", " ").capitalize(),
+        _WORKABLE_KINDS.get(kind, kind.capitalize()),
+    ]
+    parts = [html_to_text(_text(data.get("description")))]
+    for heading, key in (("Requirements", "requirements"), ("Benefits", "benefits")):
+        section = html_to_text(_text(data.get(key)))
+        if section:
+            parts.append(f"{heading}\n{section}")
+    return JobPost(title, "", location, url, assemble(title, details, "\n\n".join(parts)))
+
+
+def read(ref: AtsRef, url: str, timeout: float = fetch.TIMEOUT_S) -> JobPost:
     try:
-        got = fetch.fetch(api_url(ref), max_bytes=fetch.MAX_API_BYTES, accept="application/json")
+        got = fetch.fetch(
+            api_url(ref),
+            max_bytes=fetch.MAX_API_BYTES,
+            accept="application/json",
+            timeout=timeout,
+        )
     except fetch.FetchError as exc:
         if exc.status == 404:
             raise fetch.FetchError(GONE, 404) from exc
@@ -243,9 +321,11 @@ def read(ref: AtsRef, url: str) -> JobPost:
     if ref.provider == "greenhouse":
         return from_greenhouse(data, url)
     if ref.provider == "lever":
-        return from_lever(data, url)
+        return from_lever(data, url, ref.board)
     if ref.provider == "adp":
         return from_adp(data, url)
     if ref.provider == "workday":
         return from_workday(data, url)
-    return from_ashby(data, ref.job_id, url)
+    if ref.provider == "workable":
+        return from_workable(data, ref.board, url)
+    return from_ashby(data, ref.job_id, url, ref.board)

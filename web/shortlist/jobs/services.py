@@ -21,9 +21,9 @@ from shortlist.profiles.services import get_profile
 from shortlist.runs import ai_client
 from shortlist.runs.models import FitReport
 
-from . import ats, fetch
+from . import ats, fetch, page
 from .models import Job, UserJob
-from .text import MIN_JOB_CHARS, NO_JOB_TEXT, clip, page_to_text, tidy
+from .text import MIN_JOB_CHARS, NO_JOB_TEXT, clip, tidy
 
 # Sites whose terms don't allow reading their posts automatically (spec 1.2, 3.5).
 PASTE_ONLY_SITES = {"linkedin.com": "LinkedIn", "lnkd.in": "LinkedIn", "naukri.com": "Naukri"}
@@ -59,29 +59,55 @@ def paste_only_site(url: str) -> str | None:
     return None
 
 
-def read_url(url: str) -> ats.JobPost:
-    """A job link → its text. ATS links use their JSON APIs; anything else is fetched
-    through the SSRF-safe client and reduced to its main text."""
+def _refuse_paste_only(url: str) -> None:
     site = paste_only_site(url)
     if site:
         raise fetch.FetchError(PASTE_ONLY.format(site=site))
+
+
+def _from_board(url: str, body: bytes = b"") -> ats.JobPost | None:
+    """A Greenhouse job shown on the company's own site, read from its board."""
+    for ref in ats.on_company_site(url, body):
+        try:
+            return ats.read(ref, url, timeout=ats.GUESS_TIMEOUT_S)
+        except fetch.FetchError:
+            continue
+    return None
+
+
+def read_url(url: str) -> ats.JobPost:
+    """A job link → its text. ATS links use their JSON APIs; anything else is fetched
+    through the SSRF-safe client and reduced to its main text. A short link is judged by
+    where it leads: to a job board, or to a site we don't read. An http:// link is read
+    over https://, which nearly every site answers."""
+    if url[:7].lower() == "http://":
+        url = "https://" + url[7:]
+    _refuse_paste_only(url)
     ref = ats.parse_ats_url(url)
     if ref is not None:
         return ats.read(ref, url)
-    page = fetch.fetch(url)
-    if not page.content_type.startswith(_PAGE_TYPES):
+    post = _from_board(url)
+    if post is not None:
+        return post
+    got = fetch.fetch(url, check=_refuse_paste_only)
+    ref = ats.parse_ats_url(got.url)
+    if ref is not None:
+        return ats.read(ref, got.url)
+    if not got.content_type.startswith(_PAGE_TYPES):
         raise fetch.FetchError(NO_JOB_TEXT)
-    if page.content_type.startswith("text/plain"):
-        try:
-            body = page.body.decode(page.encoding or "utf-8", errors="replace")
-        except (LookupError, UnicodeError):  # "charset=binary": no such text encoding
-            body = page.body.decode("utf-8", errors="replace")
-        text = tidy(body)
-    else:
-        text = page_to_text(page.body, page.url)
+    if not got.content_type.startswith("text/plain"):
+        post = _from_board(got.url, got.body) or page.read(got.body, got.url, got.encoding)
+        if post is None:
+            raise fetch.FetchError(NO_JOB_TEXT)
+        return post
+    try:
+        body = got.body.decode(got.encoding or "utf-8", errors="replace")
+    except (LookupError, UnicodeError):  # "charset=binary": no such text encoding
+        body = got.body.decode("utf-8", errors="replace")
+    text = tidy(body)
     if len(text) < MIN_JOB_CHARS:
         raise fetch.FetchError(NO_JOB_TEXT)
-    return ats.JobPost(title="", company="", location="", url=page.url, text=clip(text))
+    return ats.JobPost(title="", company="", location="", url=got.url, text=clip(text))
 
 
 def add_job(user: Any, *, text: str = "", url: str = "") -> UserJob:
