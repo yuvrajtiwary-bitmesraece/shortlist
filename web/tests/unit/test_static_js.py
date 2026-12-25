@@ -34,3 +34,32 @@ def test_the_run_stream_is_dropped_when_it_goes_quiet() -> None:
     assert "signal: controller.signal" in run
     # Polling waits while offline and picks up again when the connection comes back.
     assert "!navigator.onLine" in run and 'addEventListener("online", comeBack)' in run
+
+
+def test_a_refused_click_puts_the_job_page_back() -> None:
+    # A busy AI service (429) or a dropped connection used to take the reader's edits,
+    # the finished report or the question with it. Checked in headless Chrome for both,
+    # on Approve, Check again and the deal-breaker question (2026-12-25).
+    run = (JS / "run.js").read_text(encoding="utf-8")
+    click = run[run.index("state.before = pageNow();") :]
+    # The page is kept before anything on it is cleared...
+    for cleared in (
+        "timeline.replaceChildren()",
+        "closeReview();",
+        "questionBox.replaceChildren()",
+    ):
+        assert cleared in click
+    # ...and put back, not loaded again without the edits, when the click is refused.
+    refused = run[run.index("if (error instanceof RunError && error.status) {") :]
+    assert refused.index("putBack(error.message") < refused.index("startPolling()")
+
+
+def test_each_copy_button_has_one_listener() -> None:
+    # Two scripts answered "copy-link" on the job page: the second one put the page's own
+    # address on the clipboard, over the resume's share link.
+    heard = [
+        action
+        for path in OURS
+        for action in re.findall(r'data-action="(copy[\w-]*)"', path.read_text(encoding="utf-8"))
+    ]
+    assert sorted(heard) == sorted(set(heard)) and len(heard) >= 2, heard

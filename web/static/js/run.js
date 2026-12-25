@@ -62,12 +62,13 @@
     token: null,
     tokenExpires: 0,
     busy: false,
-    reviewing: false,
     // A run started or resumed on this page: the page follows it (to the review, back
     // to the stages after Approve, to the result at the end). A run found on load isn't.
     following: false,
     // Polling gave up (offline, say): it starts again when the connection is back.
     lost: false,
+    // The page before a click the AI service hasn't answered yet (pageNow), else null.
+    before: null,
   };
   const MAX_EDIT_CHARS = 1000;
   // The AI service sends a keep-alive every 10 s (runner.HEARTBEAT_S): this long with
@@ -99,6 +100,8 @@
     timer = window.setTimeout(finish, 900); // no scrollend (Safari) or nothing to scroll
   }
 
+  let closing = false;
+
   // After Approve: the review fades, the page glides up to the stages, and only then is
   // the review taken away, its space closing smoothly. Taking a long review away at once
   // shortened the page under the reader and dropped them at the bottom (2026-12-09).
@@ -112,9 +115,11 @@
     }
     questionBox.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: "ease-out", fill: "forwards" });
     reveal(stepsBox);
+    closing = true;
     afterScroll(() => {
-      // A refused resume puts the review back (loadReview): leave that one alone.
-      if (!shown.every((node) => node.parentNode === questionBox)) return;
+      // A refused Approve has put the review back (pageNow): leave it alone.
+      if (!closing) return;
+      closing = false;
       const height = questionBox.offsetHeight;
       questionBox.replaceChildren();
       for (const animation of questionBox.getAnimations()) animation.cancel();
@@ -123,6 +128,46 @@
         easing: "cubic-bezier(0.16, 1, 0.3, 1)",
       });
     });
+  }
+
+  // The page as it is before a click that asks the AI service for something. If the answer
+  // is no (busy, no free runs left) or nothing gets through, restore() puts all of it
+  // back: the finished report, the question, and the review with the reader's own edits in
+  // it. The same nodes go back, so nothing typed is lost (2026-12-25).
+  function pageNow() {
+    const kept = [timeline, questionBox, readyBox, document.getElementById("fit")]
+      .filter(Boolean)
+      .map((box) => [box, [...box.childNodes]]);
+    const buttons = [startButton, retryButton].map((button) => [button, button.hidden]);
+    const { runId, lastSeq } = state;
+    const status = root.dataset.runStatus || "";
+    const open = stepsBox?.dataset.open;
+    const scrolled = window.scrollY;
+    const restore = () => {
+      closing = false;
+      for (const animation of questionBox.getAnimations()) animation.cancel();
+      for (const [box, nodes] of kept) box.replaceChildren(...nodes);
+      for (const field of questionBox.querySelectorAll("button, input, textarea")) field.disabled = false;
+      state.runId = runId;
+      state.lastSeq = lastSeq;
+      root.dataset.runStatus = status;
+      if (stepsBox && open) stepsBox.dataset.open = open;
+      state.busy = false;
+      state.following = false;
+      for (const [button, hidden] of buttons) button.hidden = hidden;
+      renderSteps();
+      window.scrollTo({ top: scrolled, behavior: "instant" });
+    };
+    return { status, lastSeq, restore };
+  }
+
+  // The service said no, or never heard: back to how it was, and say why.
+  function putBack(message, offerKey = false) {
+    state.before?.restore();
+    state.before = null;
+    showError(message, offerKey);
+    const box = errorBox.getBoundingClientRect();
+    if (box.top < 0 || box.bottom > window.innerHeight) errorBox.scrollIntoView({ block: "center" });
   }
 
   // The review arrived (HTMX swap into #question): show it whole, and bring it into
@@ -354,11 +399,15 @@
       found[0].state = live ? "active" : "pending";
       if (live && !found[0].detail) found[0].detail = "Starting…";
     }
-    const failed = status === "failed" || end?.type === "error";
+    // "cancelled" with an ending of its own is the reader's "No, stop here"; without one,
+    // the run was closed because nobody answered (#run-error says so).
+    const closed = status === "cancelled" && !end;
+    const failed = status === "failed" || end?.type === "error" || closed;
     const finished = !failed && (status === "completed" || end?.type === "completed");
     if (failed) {
       found[reached].state = "error";
-      found[reached].detail = end?.text || found[reached].detail || "This step stopped.";
+      const why = end?.text || found[reached].detail || "This step stopped.";
+      found[reached].detail = closed ? "It stopped here." : why;
       found[reached].tone = "error";
     } else if (finished) {
       found.forEach((stage, k) => {
@@ -609,6 +658,7 @@
   }
 
   function handle({ event, data, id }) {
+    state.before = null; // accepted: the page goes on from here
     if (event === "run") {
       state.runId = data.run_id;
       root.dataset.runId = data.run_id;
@@ -626,10 +676,9 @@
   async function stream(path, body) {
     clearError();
     setBusy(true);
-    const before = root.dataset.runStatus || "";
     root.dataset.runStatus = "running";
     scheduleSteps();
-    state.reviewing = Boolean(body && body.review);
+    let sent = false;
     let ended = false;
     const controller = new AbortController();
     let quietTimer = 0;
@@ -638,8 +687,10 @@
       quietTimer = window.setTimeout(() => controller.abort(), STREAM_QUIET_MS);
     };
     try {
+      if (!navigator.onLine) throw new TypeError("offline");
       const authorization = "Bearer " + (await token());
       heard();
+      sent = true;
       const response = await fetch(root.dataset.aiUrl + path, {
         method: "POST",
         headers: {
@@ -679,22 +730,16 @@
     } catch (error) {
       if (error instanceof RunError && error.status) {
         // The AI service said no before anything started.
-        setBusy(false);
-        root.dataset.runStatus = state.runId ? before : "";
-        scheduleSteps();
-        retryButton.hidden = root.dataset.runStatus !== "failed";
         const refused = error.status === 403 || error.status === 429;
-        showError(error.message, refused && error.message.includes("Gemini key"));
-        if (state.reviewing) loadReview(); // put the review back so nothing is lost
-      } else if (state.runId) {
-        startPolling(); // the run exists: follow it from the database
+        putBack(error.message, refused && error.message.includes("Gemini key"));
+      } else if (sent && state.runId) {
+        // The run exists: follow it from the database. If it turns out this click never
+        // arrived, the page goes back (htmx:oobBeforeSwap below).
+        startPolling();
+      } else if (navigator.onLine) {
+        putBack("We couldn't reach our AI service. Please try again.");
       } else {
-        setBusy(false);
-        root.dataset.runStatus = "";
-        scheduleSteps();
-        showError(
-          error instanceof RunError ? error.message : "We couldn't reach our AI service. Please try again.",
-        );
+        putBack("You're offline, so nothing was sent. Try again when you're connected.");
       }
     } finally {
       window.clearTimeout(quietTimer);
@@ -705,7 +750,10 @@
     const button = event.target.closest("button[data-action]");
     if (!button || state.busy) return;
     const action = button.dataset.action;
-    if (["start", "decide", "approve", "retry"].includes(action)) state.following = true;
+    if (!["start", "decide", "approve", "retry"].includes(action)) return;
+    if (action !== "start" && !state.runId) return;
+    state.before = pageNow();
+    state.following = true;
     if (action === "start") {
       timeline.replaceChildren();
       if (stepsBox) delete stepsBox.dataset.open;
@@ -715,14 +763,14 @@
       state.runId = null;
       state.lastSeq = 0;
       stream("/v1/runs", { job_id: root.dataset.jobId });
-    } else if (action === "decide" && state.runId) {
+    } else if (action === "decide") {
       questionBox.replaceChildren();
       stream(`/v1/runs/${state.runId}/resume`, { decision: button.dataset.decision });
-    } else if (action === "approve" && state.runId) {
+    } else if (action === "approve") {
       const review = reviewAnswer();
       closeReview();
       stream(`/v1/runs/${state.runId}/resume`, { review });
-    } else if (action === "retry" && state.runId) {
+    } else if (action === "retry") {
       stream(`/v1/runs/${state.runId}/resume`, {});
     }
   });
@@ -734,6 +782,23 @@
     const detail = event.detail || {};
     stopped(detail.status || "completed");
     if (detail.message) showError(detail.message);
+  });
+
+  // The connection broke while a click was on its way, so the page asked the database. If
+  // the run is where it was, with nothing new, the click never arrived: the page goes back
+  // to before it, instead of taking a fresh review without the reader's edits. (The status
+  // comes in the response's HX-Trigger, before its swaps; new events come before #question.)
+  document.body.addEventListener("htmx:oobBeforeSwap", (event) => {
+    if (!state.before || event.detail.target !== questionBox) return;
+    const status = root.dataset.runStatus;
+    if (["queued", "running"].includes(status)) return; // moving, or not known yet
+    syncSeq();
+    if (status !== state.before.status || state.lastSeq > state.before.lastSeq) {
+      state.before = null; // it did arrive, and the run went on
+      return;
+    }
+    event.detail.shouldSwap = false;
+    putBack("That didn't reach us, so nothing has changed. Please try again.");
   });
 
   // The polling fallback costs a server call each time (delta 2026-12-09): none while

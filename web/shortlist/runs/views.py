@@ -81,7 +81,7 @@ def run_events(request: HttpRequest, run_id: UUID) -> HttpResponse:
     )
     if run.is_finished or run.status == Run.Status.AWAITING_INPUT:
         stopped: dict[str, str] = {"status": run.status}
-        if run.error_code == "stale":  # closed here: no event in the timeline says so
-            stopped["message"] = run.error_message
+        if run.closed_because:  # no event in the timeline says so
+            stopped["message"] = run.closed_because
         response["HX-Trigger"] = json.dumps({"run-stopped": stopped})
     return response

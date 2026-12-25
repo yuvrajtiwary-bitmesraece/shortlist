@@ -65,7 +65,7 @@
       {# "Your application is ready": drawn here for a finished run, loaded by run.js when one finishes. #}
       <div id="run-ready" class="scroll-mt-32 md:scroll-mt-24">{% if run.status == "completed" and resume and resume.run_id == run.id %}{% include "resumes/_ready.html" %}{% endif %}</div>
       <div id="question" class="mt-5 scroll-mt-32 md:scroll-mt-24">{% if question %}{% include "runs/_question.html" %}{% endif %}</div>
-      <p id="run-error" class="alert-error mt-4" role="alert" hidden></p>
+      <p id="run-error" class="alert-error mt-4" role="alert" {% if not run.closed_because %}hidden{% endif %}>{{ run.closed_because }}</p>
       <div id="poller"></div>
     </div>
   {% endif %}

@@ -10,7 +10,7 @@
   <p class="mt-1 text-sm text-ink-300">Google doesn't allow sign-in inside {% if inapp.app %}{{ inapp.app }}'s{% else %}an app's{% endif %} built-in browser. Use the app's menu (⋯ or ⋮) and choose “Open in browser”, or copy the link.</p>
   <div class="mt-3 flex flex-wrap items-center gap-2">
     {% if inapp.android %}<a class="btn btn-primary" href="intent://{{ request.get_host }}{{ page_path|default:request.get_full_path }}#Intent;scheme=https;package=com.android.chrome;end">Open in Chrome</a>{% endif %}
-    <button type="button" class="btn btn-secondary" data-action="copy-link">Copy link</button>
+    <button type="button" class="btn btn-secondary" data-action="copy-page-link">Copy link</button>
   </div>
 </div>
 {% endif %}

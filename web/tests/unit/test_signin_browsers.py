@@ -76,7 +76,7 @@ def test_inside_linkedin_the_sign_in_box_says_how_to_get_out(client: Client) -> 
         'href="intent://testserver/?next=/jobs/#Intent;scheme=https;package=com.android.chrome;end"'
         in body
     )
-    assert 'data-action="copy-link"' in body
+    assert 'data-action="copy-page-link"' in body
     # Still there, in case the guess is wrong, but no longer the big button.
     assert 'action="/accounts/google/login/?next=%2Fjobs%2F"' in body
     assert "Try signing in here anyway" in body
