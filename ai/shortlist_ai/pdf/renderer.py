@@ -151,6 +151,10 @@ def _font_set() -> Any:
     )
 
 
+# Emoji, their joiners, and icon-font characters: the PDF's fonts would print a box.
+_NO_GLYPH = re.compile("[\U0001f000-\U0001faff\ue000-\uf8ff\ufe0f\u200d]")
+
+
 def unmask(text: str, header: Header, phone: str) -> str:
     for token, url in header.url_map.items():
         text = text.replace(token, url)
@@ -391,7 +395,7 @@ def document(
     """The JSON the template reads."""
 
     def plain(text: str) -> str:
-        return " ".join(unmask(text or "", header, phone).split())
+        return " ".join(_NO_GLYPH.sub("", unmask(text or "", header, phone)).split())
 
     first: list[dict[str, Any]] = []
     if header.city:

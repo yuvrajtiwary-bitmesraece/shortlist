@@ -26,7 +26,7 @@ from ..embed.search import search
 from ..llm import Generation, LLMClient
 from ..profile.extract import prompt
 from ..verify.checks import bullet_problems
-from .why_me import strip_tags, tone_problems, words
+from .why_me import strip_tags, tone_problems, without_links, words
 
 MAX_QUESTIONS = 5
 MAX_QUESTION_CHARS = 500
@@ -42,6 +42,10 @@ MAX_OUTPUT_TOKENS = 4096
 _LIMIT = re.compile(
     r"(?<![\d,.])(\d{1,3}(?:,\d{3})+|\d{2,5})[\s-]*(words?|characters?|chars?)\b", re.IGNORECASE
 )
+_LEAST_BEFORE = re.compile(
+    r"(?:\bmin(?:imum)?|\bat least|\b(?:no|not) less than)\W*(?:of\s+)?$", re.I
+)
+_LEAST_AFTER = re.compile(r"[\s(]*(?:min(?:imum)?|or more)\b", re.I)
 # Questions about why this job, this company or this candidate: their search also
 # looks for evidence matching the job, since the question's own words match little.
 _MOTIVATION = re.compile(
@@ -105,12 +109,28 @@ class Answer:
 class Limit:
     words: int  # what the model is asked for, and checked against
     chars: int | None = None  # when the question counts characters
+    least: int = 0  # the fewest words, when the question sets a minimum
+
+
+def _is_least(question: str, m: re.Match[str]) -> bool:
+    """Whether this length is a minimum: "minimum 100 words", "100 words or more"."""
+    return bool(
+        _LEAST_BEFORE.search(question[: m.start()]) or _LEAST_AFTER.match(question[m.end() :])
+    )
 
 
 def limit_for(question: str) -> Limit:
     """The length the question asks for; 80 words when it says none. "100-150 words"
-    reads as 150 (the last number before the unit)."""
-    m = _LIMIT.search(question)
+    reads as 150 (the last number before the unit). "Minimum 100 words" asks for 100 to
+    150, unless the question names a maximum too."""
+    stated = list(_LIMIT.finditer(question))
+    at_least = [m for m in stated if _is_least(question, m)]
+    m = next((m for m in stated if m not in at_least), None)
+    if m is None and at_least:
+        n = int(at_least[0].group(1).replace(",", ""))
+        words_asked = at_least[0].group(2).casefold().startswith("word")
+        least = min(n if words_asked else n // CHARS_PER_WORD, MAX_ASKED_WORDS)
+        return Limit(max(MAX_WORDS, least * 3 // 2), least=least)
     n = int(m.group(1).replace(",", "")) if m else 0
     if m is None or n < 10:  # "1 000 characters" ends in "000"
         return Limit(MAX_WORDS)
@@ -187,12 +207,14 @@ def user_prompt(job: dict[str, Any], questions: list[str], found: Found) -> str:
         shorts = ", ".join(found.short_ids[i] for i in ids) or "none"
         limit = limit_for(question)
         size = f"at most {limit.words} words"
+        if limit.least:
+            size = f"at least {limit.least} and " + size
         if limit.chars:
             size += f" and {limit.chars} characters"
         lines.append(f"q{n}: {strip_tags(question)} (evidence: {shorts}; {size})")
     lines += ["</questions>", "<evidence>"]
     for evidence_id, short in found.short_ids.items():
-        lines.append(f"{short}: {strip_tags(found.texts[evidence_id])}")
+        lines.append(f"{short}: {without_links(strip_tags(found.texts[evidence_id]))}")
     lines.append("</evidence>")
     return "\n".join(lines)
 
@@ -207,7 +229,7 @@ def check(output: DraftAnswers, questions: list[str], found: Found, post: str = 
     for n, question in enumerate(questions, start=1):
         limit = limit_for(question)
         draft = drafts.get(f"q{n}")
-        text = " ".join((draft.answer or "").split()) if draft else ""
+        text = without_links(draft.answer or "") if draft else ""
         if draft is None or draft.insufficient_evidence or not text:
             answers.append(Answer(question, word_limit=limit.words, char_limit=limit.chars))
             continue

@@ -41,6 +41,9 @@ CLICHES = (
     "dream job",
 )
 _EMOJI = re.compile("[\U0001f000-\U0001faff☀-➿️]")
+# A hidden link in the user's evidence. It means nothing in a message or an answer, and
+# the model is told to keep such tokens, so they're taken out before and after.
+_LINK_TOKEN = re.compile(r"\s*[(\[]?\[URL_\d+\][)\]]?")
 _TAGS = re.compile(r"</?\s*(job|proven|evidence|questions)\s*>", re.I)
 
 
@@ -65,6 +68,10 @@ class Line:
 def strip_tags(text: str) -> str:
     """Untrusted text can't open or close the prompt's own sections."""
     return " ".join(_TAGS.sub(" ", text).split())
+
+
+def without_links(text: str) -> str:
+    return " ".join(_LINK_TOKEN.sub("", text).split())
 
 
 def words(text: str) -> int:
@@ -114,14 +121,14 @@ def user_prompt(
         lines.append(f"{row['id']}: {strip_tags(row['text'])} (shown by {ids})")
     lines += ["</proven>", "<evidence>"]
     for evidence_id, short in short_ids.items():
-        lines.append(f"{short}: {strip_tags(texts[evidence_id])}")
+        lines.append(f"{short}: {without_links(strip_tags(texts[evidence_id]))}")
     lines.append("</evidence>")
     return "\n".join(lines)
 
 
 def check(output: WhyMe, short_ids: dict[str, str], texts: dict[str, str]) -> Line:
     by_short = {short: evidence_id for evidence_id, short in short_ids.items()}
-    text = " ".join((output.line or "").split())
+    text = without_links(output.line or "")
     if not text:
         return Line(left_out="Nothing in your proven must-haves made a strong line.")
     cites = [by_short[c.strip().lower()] for c in output.cites if c.strip().lower() in by_short]

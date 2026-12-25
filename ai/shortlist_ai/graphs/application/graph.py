@@ -408,7 +408,8 @@ def build(deps: Deps) -> StateGraph[RunState]:
     async def make_pdf(state: RunState) -> RunState:
         emit("step_started", "render_pdf", "Making your one-page PDF…")
         user_id = UUID(state["user_id"])
-        header = await resume_store.header(deps.db, user_id)
+        upload_id = (state.get("material") or {}).get("upload_id")
+        header = await resume_store.header(deps.db, user_id, upload_id)
         phone = crypto.decrypt(deps.settings, header.phone_enc) if deps.settings else ""
         rendered = await asyncio.to_thread(renderer.render, state["final_content"], header, phone)
         parsed = state.get("parsed") or {}

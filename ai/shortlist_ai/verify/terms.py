@@ -114,9 +114,12 @@ class Number:
 
 
 # The digits (1,00,000 as well as 100,000), then what they count in. "L" and "B" only right
-# after the digits and in capitals, so "16 GB", "2 B2B" and "5 b" aren't scales.
+# after the digits and in capitals, so "16 GB", "2 B2B" and "5 b" aren't scales. What
+# comes before may be a full stop or a rupee sign in letters ("Rs.50,000", "Rs50,000",
+# "No.1"), but not a letter or "_" ("K8s", "[URL_5]"), or the rest of a longer number.
 _NUMBER = re.compile(
-    r"(?<![A-Za-z0-9.])((?:\d{1,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)"
+    r"(?:(?<![A-Za-z0-9_])(?<!\d\.)|(?<=\b[Rr][Ss])|(?<=\bINR))"
+    r"((?:\d{1,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)"
     r"(?:\s?(%|(?i:per\s?cent|x|k|millions?|mn|billions?|bn|thousands?|lakhs?|lacs?|crores?|cr)\b"
     r"|×|M\b|\+)|([BL])\b)?"  # noqa: RUF001
 )

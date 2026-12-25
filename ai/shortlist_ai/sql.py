@@ -258,11 +258,13 @@ FOR UPDATE
 """
 
 # Resume (awaiting_input) or retry (failed): back to running, if still in that state.
-# A retried trial run holds a trial again if the failure gave its own back.
+# A retried trial run holds a trial again if the failure gave its own back. `billing`
+# changes when the user saved their own key after the failure.
 RESTART_RUN = """
 UPDATE runs
 SET status = 'running', started_at = now(), finished_at = NULL,
-    error_code = '', error_message = '', trial_reserved = trial_reserved OR %(reserve)s
+    error_code = '', error_message = '', trial_reserved = trial_reserved OR %(reserve)s,
+    billing = %(billing)s
 WHERE id = %(run_id)s AND user_id = %(user_id)s AND status = %(from_status)s
 RETURNING id
 """
@@ -339,12 +341,23 @@ ORDER BY created_at, id
 
 RESUME_SKILLS = "SELECT skills FROM profiles WHERE user_id = %(user_id)s"
 
-# Contact details for the PDF header only. They never go to the model.
+# The upload the profile's lines come from: their [URL_n] tokens are numbered in it.
+RESUME_UPLOAD = """
+SELECT id FROM resume_uploads
+WHERE user_id = %(user_id)s AND confirmed_at IS NOT NULL
+ORDER BY confirmed_at DESC LIMIT 1
+"""
+
+# Contact details for the PDF header only. They never go to the model. The links come
+# from the upload the run was drafted from, even if another was confirmed since; the
+# latest one when that isn't known (runs from before 2026-12-25) or is gone.
 RESUME_HEADER = """
 SELECT p.full_name, p.contact_email, p.phone_enc, p.city, p.links,
        (SELECT u.url_map FROM resume_uploads AS u
-        WHERE u.user_id = p.user_id AND u.confirmed_at IS NOT NULL
-        ORDER BY u.confirmed_at DESC LIMIT 1) AS url_map
+        WHERE u.user_id = p.user_id
+          AND (u.confirmed_at IS NOT NULL OR u.id = %(upload_id)s::uuid)
+        ORDER BY (u.id = %(upload_id)s::uuid) IS TRUE DESC, u.confirmed_at DESC
+        LIMIT 1) AS url_map
 FROM profiles AS p
 WHERE p.user_id = %(user_id)s
 """
@@ -465,6 +478,7 @@ ALL_STATEMENTS = {
     "RESUME_ENTRIES": RESUME_ENTRIES,
     "RESUME_EVIDENCE": RESUME_EVIDENCE,
     "RESUME_SKILLS": RESUME_SKILLS,
+    "RESUME_UPLOAD": RESUME_UPLOAD,
     "RESUME_HEADER": RESUME_HEADER,
     "UPSERT_RESUME_DRAFT": UPSERT_RESUME_DRAFT,
     "RESUME_VERSION_FOR_RUN": RESUME_VERSION_FOR_RUN,

@@ -36,23 +36,24 @@ _FIRST_PERSON = re.compile(
 # Base forms and irregular past forms. Any other word ending in -ed also counts.
 _VERBS = """
     accelerate achieve adapt add administer analyse analyze architect assemble assess
-    audit automate balance benchmark boost bring brought build built centralise centralize champion
+    audit automate balance began benchmark boost bring brought build built centralise
+    centralize champion
     clean coach code collaborate compile compose configure consolidate construct
     contribute convert coordinate create cut debug decrease define deliver deploy design
     detect develop devise diagnose direct document double draft drive drove eliminate
     enable engineer enhance establish evaluate expand experiment extend extract
     facilitate fix forecast formalise formalize found gather generate grew grow guide
-    halve handle harden identify implement improve increase index initiate innovate
+    halve handle harden held identify implement improve increase index initiate innovate
     install instrument integrate introduce investigate launch lead led learn lower
-    maintain manage map mentor merge migrate model modernise modernize monitor
+    made maintain manage map mentor merge migrate model modernise modernize monitor
     negotiate onboard operate optimise optimize orchestrate organise organize oversaw
     oversee own parallelise parallelize partner pilot plan port present prioritise prioritize
     process produce profile program prototype publish raise ran rebuild rebuilt
     recommend redesign reduce refactor release remove replace report research resolve
     restructure revamp review rewrite rewrote run scale schedule scope secure set ship
     simplify slash solve spearhead sped speed split standardise standardize streamline
-    strengthen supervise support teach taught test track train transform translate
-    triage troubleshoot tune unify upgrade use validate verify visualise visualize
+    strengthen supervise support taught teach test took track train transform translate
+    triage troubleshoot tune undertook unify upgrade use used validate verify visualise visualize
     win won write wrote
     """
 ACTION_VERBS = frozenset(_VERBS.split())
@@ -60,11 +61,14 @@ _PREFIX = re.compile(r"^\W*(?:co|re|pre|auto)-(?=[a-z])", re.I)  # "Co-founded",
 
 
 def starts_with_action_verb(text: str) -> bool:
-    words = re.findall(r"[A-Za-z]+", _PREFIX.sub("", text))
-    if not words:
+    word = re.search(r"[A-Za-z]+(?:-[A-Za-z]+)*", _PREFIX.sub("", text))
+    if word is None:
         return False
-    first = words[0].casefold()
-    return first in ACTION_VERBS or (len(first) > 4 and first.endswith("ed"))
+    parts = word.group().casefold().split("-")  # "Fine-tuned" and "Load-tested" are verbs too
+    return any(
+        part in ACTION_VERBS or (len(part) > 4 and part.endswith("ed"))
+        for part in (parts[0], parts[-1])
+    )
 
 
 def _overlap(a: set[str], b: set[str]) -> float:
