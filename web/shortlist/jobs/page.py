@@ -14,7 +14,8 @@ Rubrik, Databricks, Built In and others). Two things on the page give them back:
 
 The page's text stays the body, because the published description can leave parts out
 (Amazon's has no qualifications). The published one is used when the page's text is
-missing (drawn by JavaScript), much shorter, or longer than we keep.
+missing (drawn by JavaScript), much shorter, or longer than we keep. Two kinds of career
+site publish nothing but still say where the job is: jobs/drawn.py.
 """
 
 import html
@@ -23,10 +24,23 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
-from . import ats
+from . import ats, drawn, fetch
 from .models import DESCRIPTION_MAX
 from .text import MIN_JOB_CHARS, html_to_text, page_to_text, printable
 
+# What a page says about a job that was taken down, often with a 200.
+_GONE = re.compile(
+    r"\b404\b|\bnot found\b|\bno longer (?:available|accepting|active|open)\b"
+    r"|\bnot available any ?more\b|\bbeen (?:filled|closed|removed)\b|\bcouldn.t find\b",
+    re.I,
+)
+# Some boards send the link of a job that's gone to a search page instead.
+_LIST = re.compile(r"\bjobs (?:in|near)\b|^\W*[\d,]+\+? .{0,60}\bjobs\b", re.I)
+A_LIST = (
+    "That link opens a list of jobs, not one job. Open the job and copy its link, or paste "
+    "its text."
+)
+_NOWHERE = {"", "unavailable", "n/a", "null", "none"}  # Accenture's region: "unavailable"
 MAX_NAME = 200
 MAX_PLACES = 10
 _EXTRAS = (
@@ -94,7 +108,7 @@ def _place(place: Any) -> str:
     if not isinstance(address, dict):
         return _line(address)
     parts = [_name(address.get(k)) for k in ("addressLocality", "addressRegion", "addressCountry")]
-    return ", ".join(dict.fromkeys(p for p in parts if p))
+    return ", ".join(dict.fromkeys(p for p in parts if p.lower() not in _NOWHERE))
 
 
 def _places(job: dict[str, Any]) -> str:
@@ -141,14 +155,24 @@ def _flat(text: str) -> str:
     return re.sub(r"\W+", " ", text).strip().casefold()
 
 
-def _page_name(tree: Any, text: str) -> str:
-    """What the page calls itself, and its heading when neither that nor the text has it.
-    Of a page's two titles, the longer is the one that also names the company."""
-    social = tree.xpath("//meta[@property='og:title']/@content")
-    titles = [_line(tree.findtext("head/title")), _line(str(social[0]) if social else "")]
-    name = max(titles, key=len)
+def _social(tree: Any, key: str) -> str:
+    found = tree.xpath("//meta[@property=$key]/@content", key=f"og:{key}")
+    return _line(str(found[0])) if found else ""
+
+
+def _title(tree: Any) -> str:
+    """Of a page's two titles, the longer is the one that also names the company."""
+    return max(_line(tree.findtext("head/title")), _social(tree, "title"), key=len)
+
+
+def _heading(tree: Any) -> str:
     h1 = next(tree.iter("h1"), None)
-    heading = _line(h1.text_content()) if h1 is not None else ""
+    return _line(h1.text_content()) if h1 is not None else ""
+
+
+def _page_name(tree: Any, text: str) -> str:
+    """What the page calls itself, and its heading when neither that nor the text has it."""
+    name, heading = _title(tree), _heading(tree)
     if heading and _flat(heading) not in _flat(f"{name} {text[:1000]}"):
         name = f"{heading} · {name}" if name else heading
     return "" if _flat(text).startswith(_flat(name)) else name
@@ -156,14 +180,20 @@ def _page_name(tree: Any, text: str) -> str:
 
 def read(body: bytes, url: str, encoding: str | None = None) -> ats.JobPost | None:
     """The job on a career page, or None when there's no job text on it."""
-    text = page_to_text(body, url)
     tree = _tree(body, encoding)
-    job = posting(tree) if tree is not None else None
+    if tree is None:
+        return None
+    job = posting(tree)
+    found = drawn.find(tree, body, url) if job is None else None
+    job, text = job or found, "" if found else page_to_text(body, url)
     if job is None:
+        if _GONE.search(_title(tree)) or (len(text) < MIN_JOB_CHARS and _GONE.search(text)):
+            raise fetch.FetchError(ats.GONE, 404)
         if len(text) < MIN_JOB_CHARS:
             return None
-        name = _page_name(tree, text) if tree is not None else ""
-        return ats.JobPost("", "", "", url, ats.assemble(name, [], text))
+        if _LIST.search(_title(tree)) and _LIST.search(_heading(tree)):
+            raise fetch.FetchError(A_LIST)
+        return ats.JobPost("", "", "", url, ats.assemble(_page_name(tree, text), [], text))
     published = description(job)
     if len(published) >= MIN_JOB_CHARS and (
         len(text) < len(published) * 0.6 or len(text) > DESCRIPTION_MAX
@@ -172,5 +202,6 @@ def read(body: bytes, url: str, encoding: str | None = None) -> ats.JobPost | No
     if len(text) < MIN_JOB_CHARS:
         return None
     title, places = _line(job.get("title")), _places(job)
-    header = [_name(job.get("hiringOrganization")), places, _remote(job), _kind(job)]
+    company = _name(job.get("hiringOrganization")) or _social(tree, "site_name") or _title(tree)
+    header = [company, places, _remote(job), _kind(job)]
     return ats.JobPost(title, "", places, url, ats.assemble(title, header, text))

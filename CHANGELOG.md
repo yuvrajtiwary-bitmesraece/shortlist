@@ -8,11 +8,13 @@ Notable changes to Shortlist. The format follows [Keep a Changelog](https://keep
 
 - **Link previews.** Sharing the site on LinkedIn, WhatsApp, X or Slack shows a card with the product picture, title and a one-line description (Open Graph tags).
 - **Launch warm-up and uptime check.** A GitHub Actions workflow, run by hand with a number of hours, checks both services every minute so they stay loaded while a busy post brings people in. On its own it checks every 3 hours, and GitHub emails when the site fails 3 checks in a row.
-- **More job links work.** Workable links, and Greenhouse jobs shown on a company's own site, are read from their public job data. Career pages drawn by JavaScript are read when they publish their job data for search engines.
+- **More job links work.** Workable links, and Greenhouse jobs shown on a company's own site, are read from their public job data. Career pages drawn by JavaScript are read when they publish their job data for search engines, and so are Zoho Recruit and Oracle career sites.
 
 ### Fixed
 
 - A job read from a career page keeps its title and company, which the page's main text often leaves out.
+- A link to a job that was taken down, or to a list of jobs, says so instead of saving that page as the job.
+- The Stats page and long file names fit a phone's screen.
 - A short link that leads to LinkedIn or Naukri asks for the post's text, like a direct one.
 - A resume link is read as your LinkedIn profile only when it's on linkedin.com or one of its subdomains, not any address that ends in "linkedin.com".
 

@@ -89,7 +89,12 @@ def read_url(url: str) -> ats.JobPost:
     post = _from_board(url)
     if post is not None:
         return post
-    got = fetch.fetch(url, check=_refuse_paste_only)
+    try:
+        got = fetch.fetch(url, check=_refuse_paste_only)
+    except fetch.FetchError as exc:
+        if exc.status in (404, 410):
+            raise fetch.FetchError(ats.GONE, exc.status) from exc
+        raise
     ref = ats.parse_ats_url(got.url)
     if ref is not None:
         return ats.read(ref, got.url)
