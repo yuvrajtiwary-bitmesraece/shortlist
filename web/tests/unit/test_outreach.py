@@ -179,6 +179,22 @@ def test_answers_form_takes_one_question_per_line() -> None:
     assert form.cleaned_data["questions"] == ["Why this role?", "Describe an API you built."]
 
 
+def test_a_limit_on_its_own_line_belongs_to_the_question_above() -> None:
+    pasted = (
+        "Why this role? *\n0/300\nDescribe an API you built.\n(Max 150 words)\nOptional\n"
+        "Character limit: 500\nWhat words describe you?\nIn 100 words or less, who are you?"
+    )
+    form = AnswersForm(data={"questions": pasted})
+    assert form.is_valid()
+    assert form.cleaned_data["questions"] == [
+        "Why this role? * 0/300",
+        "Describe an API you built. (Max 150 words) Optional Character limit: 500",
+        "What words describe you?",
+        "In 100 words or less, who are you?",
+    ]
+    assert not AnswersForm(data={"questions": "0/300\n(150 words)"}).is_valid()  # no question
+
+
 @pytest.mark.parametrize(
     ("text", "error"),
     [
