@@ -620,7 +620,7 @@ def test_stats_per_channel(signed_in: Client, user: User) -> None:
     assert (result.total.applications, result.total.callbacks, result.total.percent) == (5, 2, 40)
     assert (result.median_days_to_reply, result.replies) == (3.0, 2)
     page = signed_in.get("/stats").content.decode()
-    assert "40%" in page and "100%" in page and "Small sample: under 20 applications." in page
+    assert "40%" in page and "100%" in page and "Small sample<span" in page
 
 
 def test_stats_with_nothing_yet(signed_in: Client) -> None:
