@@ -480,6 +480,22 @@ async def test_the_prompt_lists_each_questions_evidence(monkeypatch: pytest.Monk
         ("Answer in a 150-word paragraph", 150, None),
         ("Keep to the 500-character limit", 71, 500),
         ("Up to 1 000 characters", 80, None),  # not read as "000"
+        # The unit first, as forms label it.
+        ("Why us? Character limit: 300", 42, 300),
+        ("Why us? (Word limit - 50)", 50, None),
+        ("Why us? Word limit 200", 200, None),
+        ("Why us? Max words: 60", 60, None),
+        ("Why us? Characters: 1,000 max", 142, 1000),
+        ("Why us? Minimum characters: 100, maximum characters: 500", 71, 500),
+        ("Why us? Characters left: 1500", 214, 1500),
+        # A form's counter counts characters.
+        ("Why us? 0/300", 42, 300),
+        ("Why us? 0 / 200 words", 200, None),
+        ("Why us? Max length: 250", 35, 250),
+        # Numbers that aren't limits.
+        ("In your own words, what did you learn in 2025?", 80, None),
+        ("How did you handle 10/500 failing tests?", 80, None),
+        ("150 words - 30 examples at most", 150, None),
     ],
 )
 def test_the_limit_comes_from_the_question(question: str, words: int, chars: int | None) -> None:

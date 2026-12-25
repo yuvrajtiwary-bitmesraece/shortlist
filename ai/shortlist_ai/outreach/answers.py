@@ -38,9 +38,20 @@ EVIDENCE_FOR_MOTIVATION = 6
 MAX_JOB_CHARS = 4000  # of the post's text, for "why us" answers
 MAX_OUTPUT_TOKENS = 4096
 
+_COUNT = r"(?<![\d,.])(?P<n>\d{1,3}(?:,\d{3})+|\d{2,5})(?!\d)"
+_UNIT = r"(?P<unit>words?|characters?|chars?)\b"
 # "(150 words)", "in 100-150 words", "a 150-word answer", "1,000 characters", "300 chars".
-_LIMIT = re.compile(
-    r"(?<![\d,.])(\d{1,3}(?:,\d{3})+|\d{2,5})[\s-]*(words?|characters?|chars?)\b", re.IGNORECASE
+_LIMIT = re.compile(rf"{_COUNT}[\s-]*{_UNIT}", re.IGNORECASE)
+# "Character limit: 300", "Word limit 200", "Max words: 60", "Characters: 300 max".
+_LIMIT_AFTER = re.compile(
+    rf"\b{_UNIT}(?:(?:\s+(?:allowed|count|left|limit|max|maximum|remaining)\b)+\s*(?:is|of|[:=(\u2013-])?"
+    rf"|\s*[:=(\u2013-])\s*(?:max(?:imum)?\b\W*)?{_COUNT}",
+    re.IGNORECASE,
+)
+# A form's counter ("0/300") or "Max length: 250": characters, which is what forms count.
+_COUNTER = re.compile(
+    rf"(?:(?<!\d)0\s*/\s*|\bmax(?:imum)?\.? length\s*(?:is|of|[:=(\u2013-])?\s*){_COUNT}",
+    re.IGNORECASE,
 )
 # The words just before a length, put back with single spaces, that make it a minimum.
 _LEAST_BEFORE = re.compile(r"(?:^| )(?:min|minimum|at least|not? less than)(?: of)?$", re.I)
@@ -111,6 +122,18 @@ class Limit:
     least: int = 0  # the fewest words, when the question sets a minimum
 
 
+def _stated(question: str) -> list[re.Match[str]]:
+    """Every length the question states, in order."""
+    found = list(_LIMIT.finditer(question))
+    units = {m.start("unit") for m in found}
+    found += [m for m in _LIMIT_AFTER.finditer(question) if m.start("unit") not in units]
+    return sorted(found, key=lambda m: m.start()) or list(_COUNTER.finditer(question))
+
+
+def _in_words(m: re.Match[str]) -> bool:
+    return (m.groupdict().get("unit") or "").casefold().startswith("word")
+
+
 def _is_least(question: str, m: re.Match[str]) -> bool:
     """Whether this length is a minimum: "minimum 100 words", "100 words or more"."""
     before = " ".join(re.findall(r"\w+", question[: m.start()])[-4:])
@@ -122,18 +145,17 @@ def limit_for(question: str) -> Limit:
     """The length the question asks for; 80 words when it says none. "100-150 words"
     reads as 150 (the last number before the unit). "Minimum 100 words" asks for 100 to
     150, unless the question names a maximum too."""
-    stated = list(_LIMIT.finditer(question))
+    stated = _stated(question)
     at_least = [m for m in stated if _is_least(question, m)]
     m = next((m for m in stated if m not in at_least), None)
     if m is None and at_least:
-        n = int(at_least[0].group(1).replace(",", ""))
-        words_asked = at_least[0].group(2).casefold().startswith("word")
-        least = min(n if words_asked else n // CHARS_PER_WORD, MAX_ASKED_WORDS)
+        n = int(at_least[0]["n"].replace(",", ""))
+        least = min(n if _in_words(at_least[0]) else n // CHARS_PER_WORD, MAX_ASKED_WORDS)
         return Limit(max(MAX_WORDS, least * 3 // 2), least=least)
-    n = int(m.group(1).replace(",", "")) if m else 0
+    n = int(m["n"].replace(",", "")) if m else 0
     if m is None or n < 10:  # "1 000 characters" ends in "000"
         return Limit(MAX_WORDS)
-    if m.group(2).casefold().startswith("word"):
+    if _in_words(m):
         return Limit(max(20, min(n, MAX_ASKED_WORDS)))
     chars = max(100, min(n, MAX_ASKED_WORDS * CHARS_PER_WORD))
     return Limit(max(15, chars // CHARS_PER_WORD), chars)
