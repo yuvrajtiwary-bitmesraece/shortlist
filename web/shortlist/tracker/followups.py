@@ -57,7 +57,9 @@ Action = Application.Action
 @dataclass(frozen=True)
 class Target:
     """Someone to follow up with. Without a person (the user ticked a channel but didn't
-    mark anyone here), the follow-up greets "there" and the user picks who gets it."""
+    mark anyone here), the follow-up greets "there" and the user picks who gets it. When
+    the people they marked can't be reached (the email bounced, the connection request
+    isn't accepted), there's nobody: a follow-up would be written to no one."""
 
     id: UUID  # what the AI service echoes back
     channel: str  # email | linkedin
@@ -77,24 +79,37 @@ def targets(application: Application) -> list[Target]:
     user_id, job_id = application.user_id, application.job_id
     out: list[Target] = []
     if Application.Channel.EMAIL in application.channels:
-        sent = list(
-            EmailContact.objects.filter(user_id=user_id, job_id=job_id, sent_at__isnull=False)
-            .exclude(outcome=EmailContact.Outcome.BOUNCED)  # no follow-up to a bounce
-            .order_by("sent_at")[:MAX_PER_CHANNEL]
+        marked = list(
+            EmailContact.objects.filter(
+                user_id=user_id, job_id=job_id, sent_at__isnull=False
+            ).order_by("sent_at")
         )
-        out += [Target(c.id, EMAIL, first_name(c.full_name), contact=c) for c in sent]
-        if not sent:
+        sent = [c for c in marked if c.outcome != EmailContact.Outcome.BOUNCED]
+        out += [
+            Target(c.id, EMAIL, first_name(c.full_name), contact=c) for c in sent[:MAX_PER_CHANNEL]
+        ]
+        if not marked or (not sent and _sent_generic(application) is not None):
             out.append(Target(uuid.uuid5(application.id, EMAIL), EMAIL, ""))
     if Application.Channel.REFERRAL in application.channels:
-        connected = list(
+        asked = list(
             ReferrerCandidate.objects.filter(
-                user_id=user_id, job_id=job_id, status__in=services.CONNECTED
-            ).order_by("rank")[:MAX_PER_CHANNEL]
+                user_id=user_id, job_id=job_id, status__in=services.ASKED
+            ).order_by("rank")
         )
-        out += [Target(p.id, LINKEDIN, first_name(p.full_name), candidate=p) for p in connected]
-        if not connected:
+        connected = [p for p in asked if p.status in services.CONNECTED]
+        out += [
+            Target(p.id, LINKEDIN, first_name(p.full_name), candidate=p)
+            for p in connected[:MAX_PER_CHANNEL]
+        ]
+        if not asked:
             out.append(Target(uuid.uuid5(application.id, LINKEDIN), LINKEDIN, ""))
     return out
+
+
+def _sent_generic(application: Application) -> OutreachDraft | None:
+    """The job's own cold email, if the user marked it sent (to someone they found)."""
+    emails = services.generic_emails(application.user, application.job)
+    return next((d for d in emails if services.sent_at(d) is not None), None)
 
 
 def _subject(application: Application, target: Target) -> str:
@@ -105,7 +120,8 @@ def _subject(application: Application, target: Target) -> str:
             target.contact.id
         )
     else:
-        sent = services.generic_email(application.user, application.job)
+        written = services.generic_emails(application.user, application.job)
+        sent = _sent_generic(application) or (written[0] if written else None)
     if sent is not None and sent.subject:
         return ("Re: " + sent.subject.removeprefix("Re: "))[:300]
     role = application.job.display_title

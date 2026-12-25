@@ -341,8 +341,11 @@ def test_with_earlybird_off_its_schedule_is_skipped_and_explained() -> None:
     ],
 )
 def test_a_follow_up_is_promised_only_when_someone_can_get_it(
-    channels: list[str], action: str, said: str
+    channels: list[str], action: str, said: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Who can get one is read from the database: tests/integration/test_tracker.py.
+    reached = {"email", "referral"} & set(channels)
+    monkeypatch.setattr(views.followups, "targets", lambda application: list(reached))
     applied = datetime(2026, 12, 11, 15, tzinfo=plan.IST)
     application = Application(
         job=Job(title="Software Engineer", company="AiPrise"),

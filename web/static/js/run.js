@@ -527,6 +527,12 @@
     }
   }
   document.body.addEventListener("job-changed", refreshCards);
+  // The share link was revoked: nothing on the page may offer it any more.
+  document.body.addEventListener("share-revoked", () => {
+    load(root.dataset.messagesUrl, "#messages");
+    if (readyBox?.children.length) loadReady();
+    refreshCards();
+  });
 
   function showQuestion(payload) {
     if (payload.kind === "review") {

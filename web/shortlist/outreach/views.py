@@ -34,7 +34,7 @@ from shortlist.tracker import services as tracker
 from shortlist.tracker.models import Application, ApplicationEvent
 from shortlist.tracker.reminder_views import card_context as reminders_card_context
 
-from . import brief, gmail, templates
+from . import brief, gmail, revoked, templates
 from .forms import AnswersForm, MessageSettingsForm
 from .models import OutreachDraft
 
@@ -128,6 +128,8 @@ def messages_context(user: User, job_id: UUID) -> dict[str, Any]:
             user=user, run_id=version.run_id, kind__in=MESSAGE_KINDS
         ):
             drafts[draft.kind] = draft
+        if version.share_token and not version.share_enabled:
+            revoked.clean(list(drafts.values()), [version.share_token])
     answers = list(
         OutreachDraft.objects.filter(
             user=user, job_id=job_id, kind=OutreachDraft.Kind.APPLICATION_ANSWER

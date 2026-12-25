@@ -24,7 +24,7 @@ from shortlist.accounts.models import User
 from shortlist.emails.models import EmailContact
 from shortlist.jobs import prep
 from shortlist.jobs.models import Job, UserJob
-from shortlist.outreach import gmail
+from shortlist.outreach import gmail, revoked
 from shortlist.outreach.models import OutreachDraft
 from shortlist.profiles.services import get_profile
 from shortlist.referrers.models import ReferrerCandidate
@@ -74,7 +74,7 @@ def next_step(application: Application, days: dict[str, int]) -> str:
     if not application.is_open or not application.next_action:
         return ""
     action, at = application.next_action, application.next_action_at
-    if action in FOLLOWUPS and not application.has_people:
+    if action in FOLLOWUPS and not followups.targets(application):
         # Nobody to write to: those days pass quietly, up to the close.
         action, at = Application.Action.CLOSE, plan.due(application.applied_at, days["close"])
     text = NEXT_STEP.get(action, "")
@@ -179,6 +179,8 @@ class FollowupBox:
 
 def followup_boxes(application: Application) -> list[FollowupBox]:
     drafts = followups.drafts_for(application)
+    if drafts:
+        revoked.clean(drafts, revoked.tokens(application.user, application.job_id))
     contact_ids = [d.meta.get("contact_id") for d in drafts if (d.meta or {}).get("contact_id")]
     contacts = {
         str(c.id): c

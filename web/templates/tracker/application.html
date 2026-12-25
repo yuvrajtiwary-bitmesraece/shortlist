@@ -81,7 +81,7 @@
       {% endfor %}
     </ul>
   {% else %}
-    <p class="mt-2 text-sm text-ink-400">{% if a.is_open %}On days {{ days.followup1 }} and {{ days.followup2 }}, follow-ups appear here for the people you emailed or asked for a referral. Applied on their site only? There's nobody to follow up with, and that's fine.{% else %}None for this application.{% endif %}</p>
+    <p class="mt-2 text-sm text-ink-400">{% if a.is_open and not a.next_action %}None: setting a status stopped the automatic steps, and reopening doesn't start them again.{% elif a.is_open %}On days {{ days.followup1 }} and {{ days.followup2 }}, follow-ups appear here for the people you emailed or asked for a referral. Applied on their site only? There's nobody to follow up with, and that's fine.{% else %}None for this application.{% endif %}</p>
   {% endif %}
 </section>
 

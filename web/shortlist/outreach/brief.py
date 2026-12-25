@@ -27,6 +27,12 @@ MAX_OWNERS = 3
 _CURRENT = re.compile(r"^\s*$|present|current|now|ongoing|till date|to date", re.I)
 
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+# "Jun '27", "Jun 27", "06/27": the year as two digits, at the end.
+_SHORT_YEAR = re.compile(
+    r"(?:['\u2018\u2019`]|\b(?:" + "|".join(_MONTHS) + r")[a-z]*\.?[ ,-]*"
+    r"|\b(?:0?[1-9]|1[0-2]) ?[/.-] ?)(\d\d)\s*$",
+    re.I,
+)
 
 
 def _ended(end: str, today: date) -> bool:
@@ -34,14 +40,15 @@ def _ended(end: str, today: date) -> bool:
     counts as working there; a year alone is past once that year begins."""
     if _CURRENT.search(end):
         return False
-    year = re.search(r"\b(?:19|20)\d\d\b", end)
+    year = re.search(r"\b((?:19|20)\d\d)\b", end) or _SHORT_YEAR.search(end)
     if year is None:
         return True
-    rest = end[: year.start()] + end[year.end() :]
+    rest = end[: year.start(1)] + end[year.end(1) :]
     name = re.search(r"\b(" + "|".join(_MONTHS) + r")", rest.casefold())
     number = re.search(r"\b(0?[1-9]|1[0-2])\b", rest)
     month = _MONTHS.index(name.group(1)) + 1 if name else int(number.group(1)) if number else 0
-    return (int(year.group()), month) < (today.year, today.month)
+    full = int(year.group(1)) + (2000 if len(year.group(1)) == 2 else 0)
+    return (full, month) < (today.year, today.month)
 
 
 def _owner(url: str) -> str:

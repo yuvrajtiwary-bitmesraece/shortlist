@@ -279,6 +279,24 @@ def test_the_job_page_fills_in_the_brief(signed_in: Client, user: User) -> None:
     assert get_profile(user).brief_line == "SDE Intern @UKG"
 
 
+def test_messages_drop_a_revoked_resume_link(signed_in: Client, user: User) -> None:
+    user_job, run, version = _approved(user)
+    _drafts(user, run)
+    assert version.share_token
+    link = f"/r/{version.share_token}"
+    messages = reverse("job_messages", args=[user_job.job_id])
+    assert link in signed_in.get(messages).content.decode()
+
+    reply = signed_in.post(reverse("resume_revoke", args=[version.id]))
+    assert reply["HX-Trigger"] == "share-revoked"  # run.js loads the messages again
+
+    body = signed_in.get(messages).content.decode()
+    assert version.share_token not in body and "Resume:" not in body
+    assert "2,000 merchants." in body  # the rest is as it was written
+    stored = OutreachDraft.objects.get(run=run, kind=OutreachDraft.Kind.COLD_EMAIL)
+    assert stored.body == EMAIL
+
+
 # Application answers -----------------------------------------------------------------
 
 REPLY = {
