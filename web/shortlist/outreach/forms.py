@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The Settings page's message settings (spec 3.8, 3.16) and the answers form."""
 
+import re
 from typing import Any
 
 from django import forms
@@ -68,6 +69,16 @@ class MessageSettingsForm(forms.Form):
         return cleaned
 
 
+# A line that only states a limit: "0/300", "(max 150 words)", "Character limit: 500 *".
+# Copied off a form, it comes on its own line under the question it belongs to.
+_ONLY_A_LIMIT = re.compile(
+    r"[\W\d]*(?:(?:allowed|and|answer|at|char(?:acter)?s?|count|exceed|in|including|is|least|left"
+    r"|length|less|limit|max(?:imum)?|min(?:imum)?|more|most|not|of|optional|or|remaining"
+    r"|required|spaces|than|to|under|up|words?)\b[\W\d]*)*",
+    re.IGNORECASE,
+)
+
+
 class AnswersForm(forms.Form):
     questions = LongTextField(
         label="Questions from the application",
@@ -81,7 +92,12 @@ class AnswersForm(forms.Form):
 
     def clean_questions(self) -> list[str]:
         lines = [" ".join(q.split()) for q in self.cleaned_data["questions"].splitlines()]
-        questions = [q for q in lines if q]
+        questions: list[str] = []
+        for line in filter(None, lines):
+            if not _ONLY_A_LIMIT.fullmatch(line):
+                questions.append(line)
+            elif questions:
+                questions[-1] += f" {line}"
         if not questions:
             raise forms.ValidationError("Paste at least one question.")
         if len(questions) > MAX_QUESTIONS:
