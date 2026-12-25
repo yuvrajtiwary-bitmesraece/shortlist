@@ -7,6 +7,11 @@ review, an application prepared but not sent (an approved resume, no "I applied"
 tracked applications whose next step is due (the day-5 check, the day-7 and day-14
 follow-ups, the day-21 close). The daily task still does the work behind those steps
 (writing follow-ups, notifications); this list makes sure nothing waits unseen.
+
+That task runs at 10:15 and moves each application on to its next step, before the
+reminders go out at 10:45. So a step isn't over for the user when it's over for the
+task: a check stays here until it's answered (or the first follow-up is due), and a
+follow-up until it's marked sent (or the next one takes its place).
 """
 
 from dataclasses import dataclass
@@ -14,15 +19,20 @@ from datetime import datetime
 from typing import Any
 
 from django.db import models
+from django.db.models import Q
 from django.urls import reverse
 
 from shortlist.jobs.models import Job, UserJob
+from shortlist.outreach.models import OutreachDraft
+from shortlist.profiles.services import get_profile
 from shortlist.resumes.models import ResumeVersion
 from shortlist.runs.models import Run
 
-from .models import Application
+from . import followups, plan
+from .models import Application, ApplicationEvent
 from .plan import day_number
 
+FOLLOWUPS = (Application.Action.FOLLOWUP1, Application.Action.FOLLOWUP2)
 MAX_SHOWN = 6
 LOOKED_AT = 50  # rows read per kind; nobody has that many waiting
 # Each to-do shows a job's title and company, never its post (up to 12 KB) or what the
@@ -118,27 +128,71 @@ def _unsent(user: Any, now: datetime) -> list[Todo]:
     return out
 
 
+def _to_send(user: Any) -> dict[str, OutreachDraft]:
+    """Follow-ups written and not yet marked sent: one per application, by its id."""
+    drafts = (
+        OutreachDraft.objects.filter(user=user, kind__in=followups.KINDS)
+        .exclude(meta__has_key="sent_at")
+        .only("meta", "created_at")
+        .order_by("-created_at")[:LOOKED_AT]
+    )
+    return {str((d.meta or {}).get("application_id")): d for d in drafts}
+
+
+def _answered(applications: list[Application]) -> set[Any]:
+    """Which of these already had their "Any reply?" answered."""
+    if not applications:
+        return set()
+    events = ApplicationEvent.objects.filter(
+        application__in=applications, type=ApplicationEvent.Type.CHECK_ANSWERED
+    )
+    return set(events.values_list("application_id", flat=True))
+
+
 def _due(user: Any, now: datetime) -> list[Todo]:
-    """Tracked applications whose next step is due."""
-    found = (
+    """Tracked applications with a step for the user to take."""
+    to_send = _to_send(user)
+    found = list(
         Application.objects.filter(
+            Q(next_action_at__lte=now)
+            | Q(next_action=Application.Action.FOLLOWUP1)  # its check may be unanswered
+            | Q(pk__in=list(to_send)),
             user=user,
             status=Application.Status.APPLIED,
             next_action__in=Application.Action.values,
-            next_action_at__lte=now,
         )
         .select_related("job")
         .defer("notes", *JOB_TEXT)
         .fetch_mode(models.FETCH_PEERS)
         .order_by("next_action_at")[:LOOKED_AT]
     )
+    asked = [a for a in found if a.next_action_at and a.next_action_at > now]
+    asked = [a for a in asked if a.next_action == Application.Action.FOLLOWUP1]
+    answered = _answered(asked)
     out = []
     for application in found:
         company = _company(application.job)
         day = day_number(application.applied_at, now)
         since = application.next_action_at or application.applied_at
         detail_url = reverse("application", args=[application.id])
-        if application.next_action == Application.Action.CHECK:
+        action = str(application.next_action)
+        if since > now:  # the daily task has moved it on: what did it leave to do?
+            draft = to_send.get(str(application.id))
+            if draft is not None:
+                second = (draft.meta or {}).get("round") == 2
+                action = Application.Action.FOLLOWUP2 if second else Application.Action.FOLLOWUP1
+                since = draft.created_at
+            elif application in asked and application.pk not in answered:
+                days = plan.days_of(get_profile(user).followup_days)
+                action = Application.Action.CHECK
+                since = plan.due(application.applied_at, days["check"])
+                if since > now:
+                    continue  # the user made the days longer since
+            else:
+                continue
+        elif action in FOLLOWUPS and not followups.targets(application):
+            continue  # nobody to write to: the daily task just moves it on
+        if action == Application.Action.CHECK:
             out.append(
                 Todo(
                     "check",
@@ -149,12 +203,7 @@ def _due(user: Any, now: datetime) -> list[Todo]:
                     f"check:{application.id}",
                 )
             )
-        elif application.next_action in (
-            Application.Action.FOLLOWUP1,
-            Application.Action.FOLLOWUP2,
-        ):
-            if not application.has_people:
-                continue  # nobody to write to: the daily task just moves it on
+        elif action in FOLLOWUPS:
             out.append(
                 Todo(
                     "followup",
@@ -162,7 +211,7 @@ def _due(user: Any, now: datetime) -> list[Todo]:
                     f"Day {day} since you applied: a short, polite nudge.",
                     detail_url,
                     since,
-                    f"{application.next_action}:{application.id}",
+                    f"{action}:{application.id}",
                 )
             )
         else:

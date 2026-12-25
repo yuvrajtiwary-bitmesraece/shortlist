@@ -15,11 +15,11 @@ from shortlist.accounts.models import User
 from shortlist.jobs.models import Job
 from shortlist.resumes.models import ResumeVersion
 from shortlist.runs.models import Run
-from shortlist.tracker import services, todo
+from shortlist.tracker import followups, services, todo
 from shortlist.tracker.models import Application
 
 from .test_jobs import make_run
-from .test_tracker import job_for
+from .test_tracker import contact, ist, job_for, run_at
 
 pytestmark = pytest.mark.django_db
 
@@ -101,6 +101,50 @@ def test_what_is_done_or_not_due_drops_out(user: User) -> None:
     due(user, later, "followup1", now, now + timedelta(days=7))
 
     assert todo.for_user(user, now) == ([], 0)
+
+
+def kinds(user: User, now: datetime) -> list[tuple[str, str]]:
+    return [(t.kind, t.key.split(":")[0]) for t in todo.waiting(user, now)]
+
+
+def test_the_daily_pass_leaves_the_users_part_on_the_list(user: User) -> None:
+    # The pass (10:15) moved each application on before the reminders (10:45) looked, so
+    # they never mentioned a day-5 check or a follow-up ready to send.
+    job = job_for(user)
+    contact(user, job, "Priya Shah", "priya@northwind.example", sent_at=ist(2026, 12, 1, 12))
+    application, _ = services.apply(user, job, ["email"], now=ist(2026, 12, 1, 12))
+
+    assert kinds(user, ist(2026, 12, 5, 10, 45)) == []
+    run_at(ist(2026, 12, 6, 10, 15))
+    assert kinds(user, ist(2026, 12, 6, 10, 45)) == [("check", "check")]
+    assert kinds(user, ist(2026, 12, 7, 10, 45)) == [("check", "check")]  # same key: no new email
+    run_at(ist(2026, 12, 8, 10, 15))
+    assert kinds(user, ist(2026, 12, 8, 10, 45)) == [("followup", "followup1")]
+    run_at(ist(2026, 12, 15, 10, 15))
+    assert kinds(user, ist(2026, 12, 16, 10, 45)) == [("followup", "followup2")]
+
+    (draft,) = followups.drafts_for(application)
+    draft.meta["sent_at"] = ist(2026, 12, 16, 11).isoformat()
+    draft.save()
+    assert kinds(user, ist(2026, 12, 16, 12)) == []
+
+
+def test_an_answered_check_and_a_closed_application_ask_for_nothing(user: User) -> None:
+    job = job_for(user)
+    contact(user, job, "Priya Shah", "priya@northwind.example", sent_at=ist(2026, 12, 1, 12))
+    application, _ = services.apply(user, job, ["email"], now=ist(2026, 12, 1, 12))
+    run_at(ist(2026, 12, 6, 10, 15))
+    application.refresh_from_db()
+    services.answer_check(application, services.NO_REPLY, ist(2026, 12, 6, 11))
+    assert kinds(user, ist(2026, 12, 6, 12)) == []
+
+    run_at(ist(2026, 12, 8, 10, 15))
+    application.refresh_from_db()
+    services.set_status(application, Application.Status.INTERVIEW)
+    assert kinds(user, ist(2026, 12, 8, 12)) == []
+    # Reopened: the automatic steps are over, so an old follow-up isn't asked for.
+    services.set_status(application, Application.Status.APPLIED)
+    assert kinds(user, ist(2026, 12, 8, 12)) == []
 
 
 def test_only_the_users_own(user: User) -> None:

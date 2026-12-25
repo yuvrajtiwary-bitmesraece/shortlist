@@ -83,18 +83,28 @@ def for_job(user: User, job: Job) -> Application | None:
     return Application.objects.filter(user=user, job=job).first()
 
 
-def generic_email(user: User, job: Job) -> OutreachDraft | None:
-    """The job's own cold email (written with the resume, to nobody in particular)."""
-    return (
+def sent_at(draft: OutreachDraft) -> datetime | None:
+    """When the user marked this message sent, if they did."""
+    value = (draft.meta or {}).get("sent_at")
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return draft.created_at
+
+
+def generic_emails(user: User, job: Job) -> list[OutreachDraft]:
+    """The job's own cold emails (written with a resume, to nobody in particular), newest
+    first: each run writes one, and the one the user sent may not be the last."""
+    return list(
         OutreachDraft.objects.filter(
             user=user,
             job=job,
             kind=OutreachDraft.Kind.COLD_EMAIL,
             candidate_id__isnull=True,
             run__isnull=False,
-        )
-        .order_by("-created_at")
-        .first()
+        ).order_by("-created_at")
     )
 
 
@@ -113,14 +123,10 @@ def facts(user: User, job: Job) -> list[Fact]:
         out.append(
             Fact(Event.EMAIL_SENT, Channel.EMAIL, contact.sent_at or contact.created_at, data)
         )
-    draft = generic_email(user, job)
-    sent = (draft.meta or {}).get("sent_at") if draft else None
-    if draft is not None and isinstance(sent, str):
-        try:
-            when = datetime.fromisoformat(sent)
-        except ValueError:
-            when = draft.created_at
-        out.append(Fact(Event.EMAIL_SENT, Channel.EMAIL, when, {"draft_id": str(draft.id)}))
+    for draft in generic_emails(user, job):
+        sent = sent_at(draft)
+        if sent is not None:
+            out.append(Fact(Event.EMAIL_SENT, Channel.EMAIL, sent, {"draft_id": str(draft.id)}))
     return sorted(out, key=lambda f: f.at)
 
 

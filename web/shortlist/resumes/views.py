@@ -165,7 +165,10 @@ def revoke(request: HttpRequest, version_id: UUID) -> HttpResponse:
     )
     ResumeVersion.objects.filter(id=version.id).update(share_enabled=False)
     version.share_enabled = False
-    return render(request, "resumes/_card.html", card_context(request, version))
+    response = render(request, "resumes/_card.html", card_context(request, version))
+    # The messages and the "ready" strip have the link too: run.js loads them again.
+    response["HX-Trigger"] = "share-revoked"
+    return response
 
 
 def _not_found(request: HttpRequest) -> HttpResponse:

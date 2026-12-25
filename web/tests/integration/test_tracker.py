@@ -20,6 +20,7 @@ import respx
 from django.core.management import call_command
 from django.db import connection
 from django.test import Client
+from django.urls import reverse
 from django.utils import timezone
 
 from shortlist.accounts.models import User
@@ -33,7 +34,7 @@ from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 from shortlist.tracker import followups, notify, plan, services, stats
 from shortlist.tracker.models import Application, ApplicationEvent, Notification
 
-from .test_jobs import AI, JOB_TEXT, PARSED, add
+from .test_jobs import AI, JOB_TEXT, PARSED, add, make_run
 from .test_outreach import _approved
 
 pytestmark = pytest.mark.django_db
@@ -675,3 +676,75 @@ def test_events_keep_ids_not_contact_details(user: User) -> None:
     stored = json.dumps(list(application.events.values_list("data", flat=True)))
     assert "priya" not in stored.lower() and "meera" not in stored.lower()
     assert ApplicationEvent.objects.filter(application=application).count() == 4
+
+
+# --- Follow-ups only to someone who can get them ---
+
+
+def test_no_follow_up_after_every_email_bounced(user: User) -> None:
+    job = job_for(user)
+    bounced = contact(user, job, "Priya Shah", "priya@northwind.example", sent_at=timezone.now())
+    EmailContact.objects.filter(pk=bounced.pk).update(outcome=EmailContact.Outcome.BOUNCED)
+    application, _ = services.apply(user, job, ["email"])
+    assert followups.targets(application) == []
+
+
+def test_no_follow_up_while_no_request_is_accepted(user: User) -> None:
+    job = job_for(user)
+    asked = person(user, job, "Meera Iyer", "request_sent", when=timezone.now())
+    application, _ = services.apply(user, job, ["referral"])
+    assert followups.targets(application) == []
+    ReferrerCandidate.objects.filter(pk=asked.pk).update(status="accepted")
+    assert [t.first_name for t in followups.targets(application)] == ["Meera"]
+
+
+def test_a_channel_ticked_with_nobody_marked_still_gets_one(user: User) -> None:
+    application, _ = services.apply(user, job_for(user), ["email", "referral"])
+    assert [(t.channel, t.first_name) for t in followups.targets(application)] == [
+        ("email", ""),
+        ("linkedin", ""),
+    ]
+
+
+def test_an_email_sent_before_another_run_is_remembered(user: User) -> None:
+    user_job, run = _approved(user)[:2]
+    job = user_job.job
+    sent = OutreachDraft.objects.create(
+        user=user,
+        job=job,
+        run=run,
+        kind=OutreachDraft.Kind.COLD_EMAIL,
+        subject="Backend Engineer application",
+        body="Hi there",
+        meta={"sent_at": timezone.now().isoformat()},
+    )
+    OutreachDraft.objects.create(
+        user=user,
+        job=job,
+        run=make_run(user, job),
+        kind=OutreachDraft.Kind.COLD_EMAIL,
+        subject="Another draft",
+        body="Hi there",
+        meta={},
+    )
+    assert "email" in services.suggested_channels(user, job)
+    application, _ = services.apply(user, job, ["cold_apply", "email"])
+    event = application.events.get(type=ApplicationEvent.Type.EMAIL_SENT)
+    assert event.data == {"draft_id": str(sent.id)}
+    (target,) = followups.targets(application)
+    assert followups._subject(application, target) == "Re: Backend Engineer application"
+    # A bounce elsewhere doesn't end it: this one went to someone the user found.
+    gone = contact(user, job, "Priya Shah", "priya@northwind.example", sent_at=timezone.now())
+    EmailContact.objects.filter(pk=gone.pk).update(outcome=EmailContact.Outcome.BOUNCED)
+    assert [t.first_name for t in followups.targets(application)] == [""]
+
+
+def test_a_reopened_application_promises_no_follow_ups(signed_in: Client, user: User) -> None:
+    application, _ = services.apply(user, job_for(user), ["email"])
+    page = reverse("application", args=[application.id])
+    assert "follow-ups appear here" in signed_in.get(page).content.decode()
+    services.set_status(application, Application.Status.INTERVIEW)
+    services.set_status(application, Application.Status.APPLIED)
+    body = signed_in.get(page).content.decode()
+    assert "follow-ups appear here" not in body
+    assert "setting a status stopped the automatic steps" in body
