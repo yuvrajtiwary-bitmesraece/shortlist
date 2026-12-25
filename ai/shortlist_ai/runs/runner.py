@@ -177,14 +177,25 @@ async def create_run(
 
 
 async def _payer_for_run(
-    db: Database, settings: Settings, user_id: UUID, job_id: UUID, billing: str, app: AppClients
+    db: Database,
+    settings: Settings,
+    user_id: UUID,
+    job_id: UUID,
+    billing: str,
+    app: AppClients,
+    *,
+    retry: bool = False,
 ) -> quota.Payer:
-    """A resumed run keeps its billing. An own-key run needs the key to still work."""
-    if billing != quota.OWN_KEY:
+    """A resumed run keeps its billing. An own-key run needs the key to still work. A
+    failed run tried again moves to the user's own key if they saved one since: the
+    message that stopped it may have asked for exactly that."""
+    if billing != quota.OWN_KEY and not retry:
         return quota.app_payer(db, billing, app.llm, app.embedder)
     found = await quota.account(db, user_id, job_id)
     key = quota.own_key(settings, found) if found is not None else None
     if key is None:
+        if billing != quota.OWN_KEY:
+            return quota.app_payer(db, billing, app.llm, app.embedder)
         raise RunRejected(403, quota.KEY_INVALID)
     return quota.own_payer(db, settings, user_id, key, app.llm, app.embedder)
 
@@ -222,21 +233,23 @@ async def prepare_resume(
         raise RunRejected(409, "This run is still going.")
     else:
         raise RunRejected(409, "This run has finished. Start a new check instead.")
-    payer = await _payer_for_run(db, settings, user_id, run.job_id, run.billing, app)
+    payer = await _payer_for_run(
+        db, settings, user_id, run.job_id, run.billing, app, retry=run.status == "failed"
+    )
     try:
         outcome = await store.restart(
             db,
             run_id,
             user_id,
             run.status,
-            billing=run.billing,
+            billing=payer.billing,
             cap=settings.app_max_concurrent_runs,
             stale_s=STALE_RUN_S,
         )
     except store.ActiveRunExists as exc:
         raise RunRejected(409, ACTIVE) from exc
     _outcome(outcome, settings)
-    return graph_input, initial_state(run_id, user_id, run.job_id, run.billing), payer
+    return graph_input, initial_state(run_id, user_id, run.job_id, payer.billing), payer
 
 
 BACKGROUND_NEEDS_KEY = (
@@ -298,6 +311,11 @@ def settle_for(
     return "keep"
 
 
+def _all_done(values: dict[str, Any]) -> bool:
+    """The graph reached its end: its last step says so, or the user chose to stop."""
+    return bool(values.get("done_message")) or values.get("decision") == "no"
+
+
 async def _execute(
     deps: Deps,
     settings: Settings,
@@ -336,21 +354,28 @@ async def _execute(
             settings, run_id=run_id, user_id=user_id, kind=kind, billing=billing, user_name=name
         ) as traced:
             async with asyncio.timeout(settings.run_segment_timeout_s):
-                if graph_input is None and not (await graph.aget_state(config)).next:
+                snapshot = await graph.aget_state(config) if graph_input is None else None
+                if snapshot is not None and not snapshot.next and not _all_done(snapshot.values):
                     graph_input = initial  # a retry with nothing checkpointed: start over
-                async for mode, payload in graph.astream(
-                    graph_input,
-                    traced.config(config),
-                    stream_mode=["updates", "custom"],
-                    durability="sync",
-                ):
-                    event = cast("dict[str, Any]", payload)
-                    if mode == "custom":
-                        await record(event["type"], event["step"], event["message"], event["data"])
-                    elif "__interrupt__" in event:
-                        value = event["__interrupt__"][0].value
-                        await record("awaiting_input", value["step"], value["question"], value)
-                snapshot = await graph.aget_state(config)
+                    snapshot = None
+                # A retry where every step had run, and only the run's last write failed,
+                # has nothing left to do but write it.
+                if snapshot is None or snapshot.next:
+                    async for mode, payload in graph.astream(
+                        graph_input,
+                        traced.config(config),
+                        stream_mode=["updates", "custom"],
+                        durability="sync",
+                    ):
+                        event = cast("dict[str, Any]", payload)
+                        if mode == "custom":
+                            await record(
+                                event["type"], event["step"], event["message"], event["data"]
+                            )
+                        elif "__interrupt__" in event:
+                            value = event["__interrupt__"][0].value
+                            await record("awaiting_input", value["step"], value["question"], value)
+                    snapshot = await graph.aget_state(config)
         if snapshot.interrupts:
             status = "awaiting_input"
             value = snapshot.interrupts[0].value

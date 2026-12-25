@@ -143,18 +143,44 @@ def drop_job_id(template: str) -> str:
     return template.replace("{job_id}", "")
 
 
+# "Remote", "Hybrid, Pune": how the job is done, so "role in Remote" isn't a place.
+_NOT_A_PLACE = re.compile(
+    r"\W*(?:(?:fully|100%)\s+)?"
+    r"(?:remote|hybrid|on-?\s?site|anywhere|worldwide|work from home|wfh)\b",
+    re.I,
+)
+_ENDS_IN_S = re.compile(r"['\u2019]s$", re.I)  # "Dr. Reddy's", "BYJU'S"
+
+
 def prepare(template: str, given: dict[str, str]) -> str:
     """Take out the phrases around job details this job doesn't have, so a missing
     company reads "the Backend Engineer role", not "'s Backend Engineer role"."""
-    if not given.get("company"):
+    company = given.get("company") or ""
+    if not company:
         template = drop_company(template)
+    elif _ENDS_IN_S.search(company):
+        template = re.sub(r"\{company\}['\u2019]s\b", "{company}", template)
     if not given.get("role"):
         template = drop_role(template)
-    if not given.get("location"):
+    location = given.get("location") or ""
+    if not location or _NOT_A_PLACE.match(location):
         template = drop_location(template)
     if not given.get("job_id"):
         template = drop_job_id(template)
     return template
+
+
+# What a shortened brief can't end on: "B.Tech student @Vellore Institute of".
+_LOOSE_END = re.compile(
+    r"(?:\s+(?:of|at|in|and|the|for|with|to|a|an|&|@|[-\u2013\u2014])|[\s,;:(/&@-]+)$", re.I
+)
+
+
+def _whole(words_kept: list[str]) -> str:
+    text = " ".join(words_kept)
+    while (shorter := _LOOSE_END.sub("", text)) != text:
+        text = shorter
+    return text
 
 
 def brief_cuts(brief: str) -> list[str]:
@@ -163,8 +189,8 @@ def brief_cuts(brief: str) -> list[str]:
     parts = [p.strip() for p in brief.split("|") if p.strip()]
     cuts = [" | ".join(parts[:n]) for n in range(len(parts) - 1, 0, -1)]
     first = parts[0].split() if parts else []
-    cuts += [" ".join(first[:n]) for n in range(len(first) - 1, 1, -1)]
-    return cuts
+    shorter = (_whole(first[:n]) for n in range(len(first) - 1, 1, -1))
+    return [*cuts, *dict.fromkeys(text for text in shorter if " " in text)]
 
 
 def cut(text: str, limit: int) -> str:

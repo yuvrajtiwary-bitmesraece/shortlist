@@ -49,7 +49,7 @@ def resumes(monkeypatch: pytest.MonkeyPatch, world: World) -> Resumes:  # noqa: 
     async def material(_db: Any, _user: uuid.UUID) -> dict[str, Any]:
         return resume_data.material()
 
-    async def header(_db: Any, _user: uuid.UUID) -> resume_store.Header:
+    async def header(_db: Any, _user: uuid.UUID, _upload: str | None) -> resume_store.Header:
         return resume_data.header()
 
     async def save_draft(_db: Any, **kwargs: Any) -> uuid.UUID:

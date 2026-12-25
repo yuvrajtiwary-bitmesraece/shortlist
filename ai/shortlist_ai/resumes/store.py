@@ -28,6 +28,7 @@ async def material(db: Database, user_id: UUID) -> dict[str, Any]:
         entries = await (await conn.execute(sql.RESUME_ENTRIES, {"user_id": user_id})).fetchall()
         evidence = await (await conn.execute(sql.RESUME_EVIDENCE, {"user_id": user_id})).fetchall()
         skills_row = await (await conn.execute(sql.RESUME_SKILLS, {"user_id": user_id})).fetchone()
+        upload = await (await conn.execute(sql.RESUME_UPLOAD, {"user_id": user_id})).fetchone()
 
     by_entry: dict[UUID, list[dict[str, Any]]] = {}
     others: list[dict[str, Any]] = []
@@ -94,6 +95,7 @@ async def material(db: Database, user_id: UUID) -> dict[str, Any]:
         "achievements": achievements,
         "skill_lines": [text for _, text in sorted(skill_lines, key=lambda s: s[0])],
         "skills": list(skills_row["skills"] or []) if skills_row else [],
+        "upload_id": str(upload["id"]) if upload else None,  # whose [URL_n] these are
     }
 
 
@@ -117,9 +119,11 @@ class Header:
     url_map: dict[str, str] = field(default_factory=dict)
 
 
-async def header(db: Database, user_id: UUID) -> Header:
+async def header(db: Database, user_id: UUID, upload_id: str | None = None) -> Header:
+    """`upload_id`: the resume the content was drafted from (material()["upload_id"])."""
     async with db.connection() as conn:
-        row = await (await conn.execute(sql.RESUME_HEADER, {"user_id": user_id})).fetchone()
+        params = {"user_id": user_id, "upload_id": upload_id}
+        row = await (await conn.execute(sql.RESUME_HEADER, params)).fetchone()
     if row is None:
         return Header()
     return Header(

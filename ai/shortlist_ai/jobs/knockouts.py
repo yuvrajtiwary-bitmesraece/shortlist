@@ -55,6 +55,7 @@ _CITY_ALIASES = {
     "mangalore": "mangaluru",
     "baroda": "vadodara",
 }
+_NCR = ["delhi", "gurugram", "noida", "greater noida", "ghaziabad", "faridabad"]
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,8 @@ def _city_keys(place: str) -> list[str]:
     for part in re.split(r"[,/|()]|\s-\s", place.casefold()):
         name = " ".join(part.split())
         name = re.sub(r"^greater (.+) area$", r"\1", name)  # as LinkedIn writes it
+        if re.search(r"\bncr\b|\bnational capital region\b", name):
+            keys += _NCR
         name = re.sub(r"(?<=\w) (?:ncr|urban|suburban)$", "", name)
         if name:
             keys.append(_CITY_ALIASES.get(name, name))

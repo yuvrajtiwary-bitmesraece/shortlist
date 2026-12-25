@@ -208,6 +208,7 @@ async def restart(
                     "user_id": user_id,
                     "from_status": from_status,
                     "reserve": reserve,
+                    "billing": billing,
                 },
             )
             if await cursor.fetchone() is None:

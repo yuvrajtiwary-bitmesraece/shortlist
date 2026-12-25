@@ -95,6 +95,7 @@ SAMPLE_PARAMS = {
         "user_id": uuid.uuid4(),
         "from_status": "failed",
         "reserve": False,
+        "billing": "own_key",
     },
     "FINISH_SEGMENT": {
         "run_id": uuid.uuid4(),
@@ -127,7 +128,8 @@ SAMPLE_PARAMS = {
     "RESUME_ENTRIES": {"user_id": uuid.uuid4()},
     "RESUME_EVIDENCE": {"user_id": uuid.uuid4()},
     "RESUME_SKILLS": {"user_id": uuid.uuid4()},
-    "RESUME_HEADER": {"user_id": uuid.uuid4()},
+    "RESUME_UPLOAD": {"user_id": uuid.uuid4()},
+    "RESUME_HEADER": {"user_id": uuid.uuid4(), "upload_id": None},
     "UPSERT_RESUME_DRAFT": {
         "id": uuid.uuid4(),
         "user_id": uuid.uuid4(),

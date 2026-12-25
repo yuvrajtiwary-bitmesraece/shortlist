@@ -35,6 +35,7 @@ from shortlist_ai.embed.embedder import FakeEmbedder
 from shortlist_ai.embed.store import embed_pending
 from shortlist_ai.graphs.application.graph import READY
 from shortlist_ai.llm import FakeLLM, Generation, LLMError, LLMKeyInvalid, Task
+from shortlist_ai.resumes import store as resume_store
 from shortlist_ai.runs import store as run_store
 from shortlist_ai.settings import Settings
 from shortlist_ai.setup_db import setup
@@ -664,6 +665,65 @@ async def test_retrying_a_run_whose_free_run_went_back_needs_one(
     retry = await post(make_app(FakeLLM()), f"/v1/runs/{run_id}/resume", {}, user_headers(carol))
     assert retry.status_code == 403
     assert (await run_row(db, run_id))["status"] == "failed"
+
+
+async def test_retrying_a_failed_free_run_uses_a_key_saved_since(
+    db: Database, world: dict[str, uuid.UUID]
+) -> None:
+    """The failure asked for the user's own key; "Try again" must then use it."""
+    carol, job = world["carol"], world["carol_job"]
+    llm = FakeLLM({"parse_job": [PARSED], "fit_check": [LLMError()]})
+    response = await post(make_app(llm), "/v1/runs", {"job_id": str(job)}, user_headers(carol))
+    run_id = events(response)[0][1]["run_id"]
+    await _execute(db, "UPDATE profiles SET trial_runs_left = 0 WHERE user_id = %s", carol)
+    await save_key(db, carol)
+    before = await app_requests(db)
+
+    works = FakeLLM({"fit_check": [FIT], "draft_resume": [DRAFT], "verify_claims": [VERIFIED]})
+    app = make_app(works, field_encryption_keys=FERNET_KEY)
+    retry = await post(app, f"/v1/runs/{run_id}/resume", {}, user_headers(carol))
+    assert events(retry)[-1][1]["status"] == "awaiting_input"
+    row = await run_row(db, run_id)
+    assert row["billing"] == "own_key"
+    assert row["trial_used"] is False and row["trial_reserved"] is False
+    assert await trials_left(db, carol) == 0
+    assert await app_requests(db) == before
+
+
+async def test_a_paused_run_keeps_the_links_of_the_resume_it_came_from(
+    db: Database, world: dict[str, uuid.UUID]
+) -> None:
+    """Each upload numbers its hidden links from [URL_1], so a resume confirmed while a
+    run waits for its review must not lend the run its links."""
+    owner = world["owner"]
+
+    async def confirm(url: str) -> None:
+        await _execute(
+            db,
+            """INSERT INTO resume_uploads (id, user_id, sha256, page_count, url_map,
+                   confirmed_at, created_at)
+               VALUES (%s, %s, %s, 1, %s, clock_timestamp(), now())""",
+            uuid.uuid4(),
+            owner,
+            uuid.uuid4().hex * 2,
+            json.dumps({"[URL_1]": url}),
+        )
+
+    try:
+        assert (await resume_store.material(db, owner))["upload_id"] is None
+        assert (await resume_store.header(db, owner, None)).url_map == {}
+        await confirm("https://github.com/asha/ledger")
+        drafted_from = (await resume_store.material(db, owner))["upload_id"]
+        await confirm("https://github.com/asha/chat-app")
+        for upload, repo in (
+            (drafted_from, "ledger"),
+            (None, "chat-app"),  # a run from before the id was kept
+            (str(uuid.uuid4()), "chat-app"),  # an upload deleted since
+        ):
+            found = await resume_store.header(db, owner, upload)
+            assert found.url_map == {"[URL_1]": f"https://github.com/asha/{repo}"}
+    finally:
+        await _execute(db, "DELETE FROM resume_uploads WHERE user_id = %s", owner)
 
 
 class SlowLLM:
