@@ -336,3 +336,101 @@ def test_a_shared_past_employer_is_named_as_the_user_writes_it() -> None:
     assert people.worked_together(person, ["Fabrikam"]) == ""
     # Their own company isn't a past employer, even if the user interned there.
     assert people.worked_together(person, ["Northwind Labs"]) == ""
+
+
+# --- Mix-ups found on 2026-12-25 ---
+
+IIT = "Indian Institute of Technology"
+NIT = "National Institute of Technology"
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        (f"{IIT}, Bombay", f"{IIT}, Delhi"),
+        (f"{NIT}, Warangal", f"{NIT}, Silchar"),
+        (f"{NIT}, Warangal", f"{NIT} Karnataka"),
+        (f"{IIT}, Bombay", IIT),  # which one?
+        ("Amity University, Noida", "Amity University, Jaipur"),
+        ("Birla Institute of Technology, Mesra", "Birla Institute of Technology, Patna"),
+    ],
+)
+def test_another_campus_is_another_college(a: str, b: str) -> None:
+    assert not people.same_school(a, b) and not people.same_school(b, a)
+    profile = f"B.Tech, {b}, 2019"
+    assert not people.names_school(profile, people.College.of(a).phrases)
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        (f"{IIT}, Bombay", "IIT Bombay"),
+        (f"{IIT}, Bombay", f"{IIT} Bombay"),
+        ("Birla Institute of Technology, Mesra, Ranchi", "Birla Institute of Technology, Ranchi"),
+        ("Birla Institute of Technology, Mesra, Ranchi", "BIT Mesra"),
+        ("Birla Institute of Technology, Mesra", "Birla Institute of Technology"),
+    ],
+)
+def test_the_same_campus_still_matches(a: str, b: str) -> None:
+    assert people.same_school(a, b) and people.same_school(b, a)
+
+
+@pytest.mark.parametrize(
+    ("company", "domain", "theirs", "same"),
+    [
+        ("Tech Mahindra", "", "Tech Mahindra Ltd", True),
+        ("Tech Mahindra", "", "Mahindra Finance", False),
+        ("Mahindra", "", "Mahindra Finance", False),
+        ("Tata Technologies", "", "Tata Consultancy Services", False),
+        ("Tata Technologies", "", "Tata Technologies Ltd.", True),
+        ("Tata Consultancy Services (TCS)", "", "Tata Consultancy Services", True),
+        ("Tata Consultancy Services", "", "TCS", True),
+        ("TCS", "tcs.com", "Tata Consultancy Services", True),
+        ("TCS", "tcs.com", "Tata Consultancy Services Limited", True),
+        ("HCLTech", "hcltech.com", "HCL Technologies", True),
+        ("HCL Technologies", "", "HCLTech", True),
+        ("Northwind", "", "Northwind (YC W22)", True),
+        ("Razor", "", "Razorpay", False),
+        ("The Souled Store", "", "Souled Store", True),
+    ],
+)
+def test_companies_with_names_alike(company: str, domain: str, theirs: str, same: bool) -> None:
+    assert people.Company.of(company, domain).matches(theirs) is same
+
+
+def test_time_at_a_company_counts_from_the_first_role_there() -> None:
+    found = result(title="Engineering Manager", start="2025-10")
+    history = found["entities"][0]["properties"]["workHistory"]
+
+    def role(start: str, end: str) -> dict[str, Any]:
+        dates = {"from": start, "to": end}
+        return {"title": "Engineer", "company": {"name": "Northwind Labs"}, "dates": dates}
+
+    history += [role("2021-06", "2025-10"), role("2019-06", "2021-05")]
+    person = people.parse(found, COMPANY)
+    assert person is not None and person.start == date(2019, 6, 1)
+    # Someone who left and came back joined when they came back.
+    history[2]["dates"]["to"] = "2020-01"
+    person = people.parse(found, COMPANY)
+    assert person is not None and person.start == date(2021, 6, 1)
+
+
+@pytest.mark.parametrize(
+    ("title", "levels"),
+    [
+        ("Founder's Office Intern", ()),
+        ("Executive Assistant to CEO", ()),
+        ("Program Lead, Office of the CTO", ("senior",)),
+        ("Co-Founder & CTO", ("cxo",)),
+        ("Engineering Manager", ("manager",)),
+    ],
+)
+def test_working_for_a_founder_is_not_being_one(title: str, levels: tuple[str, ...]) -> None:
+    assert people.levels(title) == levels
+
+
+def test_freelancing_is_not_a_shared_employer() -> None:
+    person = people.parse(result(past=("Freelance", "Self-employed", "Ledgerly")), COMPANY)
+    assert person is not None
+    assert people.worked_together(person, ["Freelance", "Self Employed"]) == ""
+    assert people.worked_together(person, ["Freelancer", "Ledgerly"]) == "Ledgerly"

@@ -30,6 +30,14 @@ _COMPANY_NOISE = frozenset(
      "india", "services", "group", "global", "the"}
 )  # fmt: skip
 
+# Names many different companies start with: "Tata Technologies" isn't "Tata Consultancy
+# Services", so nothing in such a name is left out, and the bare name is only itself.
+HOUSES = frozenset(
+    {"tata", "mahindra", "reliance", "adani", "aditya", "bajaj", "godrej", "larsen", "jindal",
+     "hinduja", "murugappa", "piramal"}
+)  # fmt: skip
+_LEGAL = frozenset({"pvt", "private", "ltd", "limited", "inc", "llc", "llp", "corp", "co", "the"})
+
 HR = re.compile(
     r"\b(recruit\w*|talent|hr|hrbp|human resources|people partner|people operations|"
     r"staffing)\b",
@@ -39,7 +47,10 @@ RECRUITER = re.compile(r"\b(recruit\w*|talent acquisition|sourc\w*|staffing)\b",
 # Managers of something other than people ("Product Manager"): not a level.
 _NOT_A_LEVEL = re.compile(
     r"\b(product|program|project|account|relationship|success|marketing|sales|hr|talent|"
-    r"community|office|brand)\s+manager\b",
+    r"community|office|brand)\s+manager\b"
+    # Nor is working for a founder or a chief being one.
+    r"|\bfounder['\u2019]?s['\u2019]?\s+office\b|\boffice of (?:the )?[a-z-]+\b"
+    r"|\b(?:executive|personal)\s+(?:assistant|secretary)\b.*|\bassistant to\b.*",
     re.I,
 )
 LEVELS = (
@@ -51,6 +62,7 @@ LEVELS = (
 )
 _LINKEDIN_TAIL = re.compile(r"\s*[|\-–—]\s*linkedin\s*$", re.I)
 _SEPARATOR = re.compile(r"\s+[|\-–—·]\s+")
+MAX_BREAK_DAYS = 92  # between two roles at one company; dates are often just months
 _OPEN_END = frozenset({"", "present", "current", "now", "none", "null"})
 
 
@@ -72,9 +84,41 @@ def _contains(haystack: Sequence[str], needle: Sequence[str]) -> bool:
 # --- Companies ---
 
 
+def _name_words(name: object) -> list[str]:
+    """The words of a company's name: not what's in brackets ("(TCS)", "(YC W22)"), and not
+    a leading "The"."""
+    text = str(name or "")
+    found = words(re.sub(r"\([^()]*\)", " ", text)) or words(text)
+    return found[1:] if len(found) > 1 and found[0] == "the" else found
+
+
 def company_key(name: object) -> tuple[str, ...]:
-    """ "Razorpay Software Pvt. Ltd." → ("razorpay",)."""
-    return tuple(w for w in words(name) if w not in _COMPANY_NOISE)
+    """ "Razorpay Software Pvt. Ltd." → ("razorpay",). The first word always counts:
+    "Tech Mahindra" isn't "Mahindra"."""
+    found = _name_words(name)
+    noise = _LEGAL if found[:1] and found[0] in HOUSES else _COMPANY_NOISE
+    return tuple(w for i, w in enumerate(found) if i == 0 or w not in noise)
+
+
+def run_together(label: str, name: object) -> bool:
+    """Whether `label` is the company's name as a web address writes it: "techmahindra",
+    or cut short in a word like "Technologies": "hcltech" for "HCL Technologies"."""
+    found = _name_words(name)
+    for i in range(1, len(found) + 1):
+        head = "".join(found[:i])
+        if label == head and i == len(found):
+            return True
+        rest = label[len(head) :] if label.startswith(head) else ""
+        cut_short = i < len(found) and found[i] in _COMPANY_NOISE and found[i].startswith(rest)
+        if cut_short and len(rest) >= 4:
+            return True
+    return False
+
+
+def _initials_of(short: Sequence[str], name: Sequence[str]) -> bool:
+    """("tcs",) for ("tata", "consultancy", "services"): three words or more."""
+    letters = "".join(w[0] for w in name if w not in _LEGAL)
+    return len(short) == 1 and len(letters) >= 3 and short[0] == letters
 
 
 # A web address's ending written into a company's name: "Parsewave.ai", "Cal.com",
@@ -122,6 +166,7 @@ class Company:
 
     keys: tuple[tuple[str, ...], ...]
     aliases: tuple[tuple[str, ...], ...] = ()
+    name: str = ""
 
     @classmethod
     def of(cls, name: str, domain: str = "") -> "Company":
@@ -130,17 +175,27 @@ class Company:
         if host:
             keys.append((host.split(".")[0],))
         found = tuple(dict.fromkeys(k for k in keys if k))
-        return cls(found, tuple(a for a in company_aliases(name) if a not in found))
+        return cls(found, tuple(a for a in company_aliases(name) if a not in found), name)
 
     def matches(self, name: object) -> bool:
         """The whole name is this company (maybe with more words after it), or exactly
-        one of its other names."""
+        one of its other names, or its initials ("TCS")."""
         key = company_key(name)
         if not key:
             return False
         if key in self.aliases:
             return True
-        return any(key[: len(t)] == t or "".join(key) == "".join(t) for t in self.keys)
+        mine, theirs = _name_words(self.name), _name_words(name)
+        if _initials_of(key, mine) or any(_initials_of(t, theirs) for t in self.keys):
+            return True
+        if len(key) == 1 and run_together(key[0], self.name):
+            return True  # "HCLTech" for "HCL Technologies"
+        for t in self.keys:
+            if "".join(key) == "".join(t) or (len(t) == 1 and run_together(t[0], name)):
+                return True
+            if key[: len(t)] == t and not (len(t) == 1 and t[0] in HOUSES):
+                return True
+        return False
 
     def named_in(self, text: object) -> bool:
         found = words(text)
@@ -150,9 +205,20 @@ class Company:
 # --- Colleges ---
 
 
+# Names that are many colleges until their place is added.
+_MANY_CAMPUSES = (
+    ["indian", "institute", "technology"], ["iit"],
+    ["national", "institute", "technology"], ["nit"],
+    ["indian", "institute", "information", "technology"], ["iiit"],
+    ["indian", "institute", "management"], ["iim"],
+    ["amity", "university"],
+)  # fmt: skip
+
+
 def _school_forms(name: object) -> list[list[str]]:
-    """ "Birla Institute of Technology, Mesra, Ranchi" → its name, then with each part
-    after a comma added: [birla institute technology], [... mesra], [... mesra ranchi]."""
+    """ "Birla Institute of Technology, Mesra, Ranchi" → its name, then with the parts
+    after its commas: [birla institute technology], [... ranchi], [... mesra],
+    [... mesra ranchi]. The last one is the full name."""
     text = re.sub(r"\([^)]*\)", " ", _ascii(name))
     forms: list[list[str]] = []
     so_far: list[str] = []
@@ -160,6 +226,8 @@ def _school_forms(name: object) -> list[list[str]]:
         found = [w for w in words(part) if w not in _STOP]
         if found:
             so_far = so_far + found
+            if len(forms) > 1:
+                forms.insert(1, forms[0] + found)  # the name and just this part
             forms.append(so_far)
     return forms
 
@@ -183,20 +251,32 @@ def _covers(short: Sequence[str], long: Sequence[str]) -> bool:
 
 def same_school(a: object, b: object) -> bool:
     """ "BIT Mesra" and "Birla Institute of Technology, Mesra" are the same; "BIT Mesra"
-    and "Birla Institute of Technology and Science, Pilani" aren't."""
-    for fa in _school_forms(a):
-        for fb in _school_forms(b):
-            if fa == fb or _covers(fa, fb) or _covers(fb, fa):
-                return True
-    return False
+    and "Birla Institute of Technology and Science, Pilani" aren't, and nor are two
+    campuses: one of the two names has to match in full, place included."""
+    mine, theirs = _school_forms(a), _school_forms(b)
+    if not mine or not theirs:
+        return False
+    if mine[-1] == theirs[-1]:
+        return True
+    if mine[-1] in _MANY_CAMPUSES or theirs[-1] in _MANY_CAMPUSES:
+        return False  # "Indian Institute of Technology": which one?
+    return any(
+        (fa is mine[-1] or fb is theirs[-1]) and (fa == fb or _covers(fa, fb) or _covers(fb, fa))
+        for fa in mine
+        for fb in theirs
+    )
 
 
 def school_phrases(names: Iterable[str]) -> list[tuple[str, ...]]:
-    """Ways a profile's text may name the college, at least 2 words each: its forms,
-    and each with its first 3+ words as initials ("bit mesra")."""
+    """Ways a profile's text may name the college, at least 2 words each: its forms (with
+    a place, if it has one: without it, the words begin other colleges' names too), and
+    each with its first 3+ words as initials ("bit mesra")."""
     found: set[tuple[str, ...]] = set()
     for name in names:
-        for form in _school_forms(name):
+        forms = _school_forms(name)
+        for form in forms[1:] or forms:
+            if form in _MANY_CAMPUSES:
+                continue
             found.add(tuple(form))
             for k in range(3, len(form)):
                 found.add(("".join(w[0] for w in form[:k]), *form[k:]))
@@ -241,6 +321,21 @@ def _is_current(item: dict[str, Any], *, first: bool) -> bool:
     if not span:
         return first
     return str(span.get("to") or "").strip().lower() in _OPEN_END
+
+
+def _joined(role: dict[str, Any], there: Sequence[dict[str, Any]]) -> date | None:
+    """When they joined: the start of the first of their roles there that led to this one
+    without a break. A promotion starts a new role, not a new job."""
+    start = _date(_span(role).get("from"))
+    spans = [(_date(_span(w).get("from")), _date(_span(w).get("to"))) for w in there]
+    dated = [(began, ended) for began, ended in spans if began is not None]
+    for began, ended in sorted(dated, key=lambda e: e[0], reverse=True):
+        if start is None or began >= start:
+            continue
+        if ended is not None and (start - ended).days > MAX_BREAK_DAYS:
+            break  # they left, and came back
+        start = began
+    return start
 
 
 def _company_name(item: dict[str, Any]) -> str:
@@ -326,7 +421,7 @@ def parse(result: dict[str, Any], company: Company) -> Person | None:
             return None
         role = max(current, key=lambda w: _date(_span(w).get("from")) or date.min)
         title = " ".join(str(role.get("title") or "").split())[:200]
-        start = _date(_span(role).get("from"))
+        start = _joined(role, [w for w in work if company.matches(_company_name(w))])
         name = clean_name(
             props.get("name") or f"{props.get('firstName') or ''} {props.get('lastName') or ''}"
         )
@@ -431,10 +526,19 @@ def choose(found: Sequence[tuple[Person, q.Facts]], t: q.Target) -> list[Pick]:
     return pool
 
 
+_NO_EMPLOYER = re.compile(
+    r"^\W*(?:freelanc\w*|self[- ]?employed|independent|upwork|fiverr|stealth|confidential|"
+    r"personal projects?|various)\b",
+    re.I,
+)
+
+
 def worked_together(person: Person, my_companies: Sequence[str]) -> str:
     """The first of the user's past employers this person also worked at, as the user
-    writes it, or ""."""
+    writes it, or "". Working for oneself isn't a shared employer."""
     for mine in my_companies:
+        if _NO_EMPLOYER.search(mine):
+            continue
         target = Company.of(mine)
         if target.keys and any(target.matches(theirs) for theirs in person.past_companies):
             return mine

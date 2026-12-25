@@ -39,9 +39,10 @@ _URL = re.compile(
 )
 _URL_TRAILING = ".,;:!?)]}'\""
 # Any domain, only in the header: "ashaverma.dev" next to an email is a personal site,
-# while "socket.io" in a bullet is a library, so the body only uses the list above.
+# while "socket.io" in a bullet is a library, so the body only uses the list above. The
+# name before the ending has 2+ letters: "B.Tech" and "M.Com" are degrees, not sites.
 _HEADER_DOMAIN = re.compile(
-    r"\b(?:[a-z0-9-]+\.)+(?:com|in|dev|io|me|app|tech|xyz|org|net|co|ai|site|page|blog"
+    r"\b(?!(?:asp|ado|vb)\.net\b)(?:[a-z0-9-]+\.)*[a-z0-9-]{2,}\.(?:com|in|dev|io|me|app|tech|xyz|org|net|co|ai|site|page|blog"
     r"|online|codes|cloud|live|space|work|info)(?:/[^\s<>()\[\]{}|\"']*)?(?![\w@])",
     re.IGNORECASE,
 )
@@ -52,9 +53,12 @@ _SECTION_HEADING = re.compile(
     re.IGNORECASE,
 )
 
-# A run of digits with phone-style separators, optionally led by + or (+91).
+# A run of digits with phone-style separators, optionally led by + or (+91). A dot may
+# come before it only as in "Mob.98…", and a slash only between two numbers.
 _PHONE_CANDIDATE = re.compile(
-    r"(?<![\w/@.+])(?:\(\+?\d{1,4}\)|\+)?[\s.-]?\d[\d\s().-]{6,22}\d(?![\w/@])"
+    r"(?<![\w@+])(?<!(?<!\bno)(?<!\bph)(?<!\bmob)(?<!\btel)(?<!\bcell)(?<!\bphone)\.)(?<!\D/)"
+    r"(?:\(\+?\d{1,4}\)|\+)?[\s.-]?\d[\d\s().\u2010\u2013-]{6,22}\d(?![\w@]|/(?!\s*\+?\d))",
+    re.IGNORECASE,
 )
 _DIGIT_RUN = re.compile(r"\d+")
 # Signs that a run of digits is a grade and its years ("8.5 2019 - 2023"), not a phone.
@@ -62,7 +66,7 @@ _GRADE = re.compile(r"(?<!\d)\d\.\d|\d\.\d(?!\d)")
 _YEAR = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
 _US_STYLE = re.compile(r"^\(?\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}$")
 
-_NAME_WORD = re.compile(r"^[A-Za-z][A-Za-z.'-]*$")
+_NAME_WORD = re.compile(r"^[A-Za-z][A-Za-z.'\u2019-]*$")
 _NOT_NAME_WORDS = frozenset(
     {
         "resume", "curriculum", "vitae", "cv", "profile", "summary", "objective",
@@ -210,10 +214,17 @@ def _mask_phones(text: str, contact: ContactDetails) -> str:
     return "".join(out)
 
 
+def _name_word(word: str) -> str:
+    """One word of a name as a pattern: "S." also as "S", "D'Souza" with either '."""
+    bare = word.rstrip(".") or word
+    dot = r"\.?" if bare != word else ""
+    return re.sub(r"['\u2019]", "['\u2019]", re.escape(bare)) + dot
+
+
 def _mask_name(text: str, name: str) -> str:
     if not name.strip():
         return text
-    pattern = r"\b" + r"\s+".join(re.escape(w) for w in name.split()) + r"\b"
+    pattern = r"(?<!\w)" + r"\s+".join(map(_name_word, name.split())) + r"(?!\w)"
     return re.sub(pattern, NAME_TOKEN, text, flags=re.IGNORECASE)
 
 

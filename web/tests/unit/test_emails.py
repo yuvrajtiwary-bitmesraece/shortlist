@@ -751,3 +751,20 @@ def test_the_next_guess_skips_what_was_tried_and_puts_bounces_last() -> None:
     # A one-word name only fits firstname@; once tried, there's nothing left.
     assert finder.next_guess("Meera", DOMAIN, order) == ("first", f"meera@{DOMAIN}")
     assert finder.next_guess("Meera", DOMAIN, order, tried={"first"}) is None
+
+
+@pytest.mark.parametrize(
+    ("domain", "company", "theirs"),
+    [
+        ("hcltech.com", "HCL Technologies", True),
+        ("techmahindra.com", "Tech Mahindra", True),
+        ("mahindra.com", "Tech Mahindra", False),
+        ("mahindra.com", "Mahindra Finance", False),
+        ("tatatechnologies.com", "Tata Technologies", True),
+        ("razorpay.com", "Razorpay Software Pvt Ltd", True),
+    ],
+)
+def test_a_site_named_like_the_company_or_like_its_group(
+    domain: str, company: str, theirs: bool
+) -> None:
+    assert finder.names_company(domain, company) is theirs

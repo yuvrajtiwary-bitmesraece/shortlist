@@ -52,7 +52,7 @@ from urllib.robotparser import RobotFileParser
 from shortlist.common import outside
 from shortlist.jobs import fetch
 from shortlist.referrers import exa
-from shortlist.referrers.people import company_key
+from shortlist.referrers.people import HOUSES, company_key, run_together
 from shortlist.referrers.ranking import TITLES
 
 logger = logging.getLogger(__name__)
@@ -498,8 +498,10 @@ def names_company(domain: str, company: str) -> bool:
     joined = "".join(company_key(company))
     if not label or not joined:
         return False
-    if label == joined:
+    if label == joined or run_together(label, company):
         return True
+    if label in HOUSES or joined in HOUSES:
+        return False  # mahindra.com isn't Mahindra Finance's
     shorter = min(label, joined, key=len)
     return len(shorter) >= 5 and (joined.startswith(label) or label.startswith(joined))
 
