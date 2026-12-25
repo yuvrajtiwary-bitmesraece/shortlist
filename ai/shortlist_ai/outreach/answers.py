@@ -42,9 +42,8 @@ MAX_OUTPUT_TOKENS = 4096
 _LIMIT = re.compile(
     r"(?<![\d,.])(\d{1,3}(?:,\d{3})+|\d{2,5})[\s-]*(words?|characters?|chars?)\b", re.IGNORECASE
 )
-_LEAST_BEFORE = re.compile(
-    r"(?:\bmin(?:imum)?|\bat least|\b(?:no|not) less than)\W*(?:of\s+)?$", re.I
-)
+# The words just before a length, put back with single spaces, that make it a minimum.
+_LEAST_BEFORE = re.compile(r"(?:^| )(?:min|minimum|at least|not? less than)(?: of)?$", re.I)
 _LEAST_AFTER = re.compile(r"[\s(]*(?:min(?:imum)?|or more)\b", re.I)
 # Questions about why this job, this company or this candidate: their search also
 # looks for evidence matching the job, since the question's own words match little.
@@ -114,9 +113,8 @@ class Limit:
 
 def _is_least(question: str, m: re.Match[str]) -> bool:
     """Whether this length is a minimum: "minimum 100 words", "100 words or more"."""
-    return bool(
-        _LEAST_BEFORE.search(question[: m.start()]) or _LEAST_AFTER.match(question[m.end() :])
-    )
+    before = " ".join(re.findall(r"\w+", question[: m.start()])[-4:])
+    return bool(_LEAST_BEFORE.search(before) or _LEAST_AFTER.match(question[m.end() :]))
 
 
 def limit_for(question: str) -> Limit:
