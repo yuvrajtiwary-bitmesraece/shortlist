@@ -29,46 +29,61 @@ MAX_BULLET_CHARS = 180
 COVERAGE_TARGET = 0.9
 DUPLICATE_OVERLAP = 0.8
 
+# "I" isn't one in "Phase I", "I/O" or "I-beam", nor a capital "My" inside a line, which
+# is part of a name ("Shipped the My Notes app").
 _FIRST_PERSON = re.compile(
-    r"\bI\b(?!/O)|\b(?:me|my|mine|we|our|ours|us)\b|\b(?:Me|My|We|Our|Ours)\b"
+    r"(?<!\b[Pp]hase )(?<!\b[Tt]ype )(?<!\b[Cc]lass )(?<!\b[Pp]art )(?<!\b[Ll]evel )"
+    r"(?<!\b[Tt]ier )(?<!\b[Ss]tage )(?<!\b[Gg]rade )(?<!\bWar )(?<!\bPhysics )"
+    r"(?<!\bChemistry )(?<!\bCalculus )(?<!\bMathematics )\bI\b(?![/-])"
+    r"|\b(?:me|my|mine|we|our|ours|us)\b"
+    r"|(?:^|[.!?;:]\s)(?:Me|My|We|Our|Ours)\b"
 )
 
 # Base forms and irregular past forms. Any other word ending in -ed also counts.
 _VERBS = """
     accelerate achieve adapt add administer analyse analyze architect assemble assess
-    audit automate balance began benchmark boost bring brought build built centralise
-    centralize champion
+    audit automate balance beat began benchmark boost bring broke brought build built
+    centralise centralize champion chose
     clean coach code collaborate compile compose configure consolidate construct
-    contribute convert coordinate create cut debug decrease define deliver deploy design
-    detect develop devise diagnose direct document double draft drive drove eliminate
+    contribute convert coordinate create cut dealt debug decrease define deliver deploy
+    design detect develop devise diagnose did direct document double dove draft drew drive
+    drove eliminate
     enable engineer enhance establish evaluate expand experiment extend extract
-    facilitate fix forecast formalise formalize found gather generate grew grow guide
-    halve handle harden held identify implement improve increase index initiate innovate
-    install instrument integrate introduce investigate launch lead led learn lower
-    made maintain manage map mentor merge migrate model modernise modernize monitor
-    negotiate onboard operate optimise optimize orchestrate organise organize oversaw
-    oversee own parallelise parallelize partner pilot plan port present prioritise prioritize
-    process produce profile program prototype publish raise ran rebuild rebuilt
+    facilitate fed fix forecast formalise formalize found gather gave generate grew grow
+    guide halve handle harden held hid hit identify implement improve increase index initiate
+    innovate install instrument integrate introduce investigate kept laid launch lead led learn
+    lower made maintain manage map mentor merge met migrate model modernise modernize monitor
+    negotiate onboard operate optimise optimize orchestrate organise organize overcame oversaw
+    oversee own paid parallelise parallelize partner pilot plan port present prioritise prioritize
+    process produce profile program prototype publish put raise ran rebuild rebuilt
     recommend redesign reduce refactor release remove replace report research resolve
-    restructure revamp review rewrite rewrote run scale schedule scope secure set ship
-    simplify slash solve spearhead sped speed split standardise standardize streamline
-    strengthen supervise support taught teach test took track train transform translate
+    restructure rethought revamp review rewrite rewrote run saw scale schedule scope secure
+    sent set ship shrank shrunk simplify slash sold solve sought spearhead sped speed split
+    spoke spun standardise standardize stood streamline
+    strengthen supervise support taught teach test tied took track train transform translate
     triage troubleshoot tune undertook unify upgrade use used validate verify visualise visualize
     win won write wrote
     """
 ACTION_VERBS = frozenset(_VERBS.split())
 _PREFIX = re.compile(r"^\W*(?:co|re|pre|auto)-(?=[a-z])", re.I)  # "Co-founded", "Re-architected"
+_VERB = r"[A-Za-z]+(?:-[A-Za-z]+)*"
+# What may come before the verb: "Successfully migrated", "End-to-end tested", "A/B tested".
+_BEFORE_VERB = re.compile(
+    rf"^\W*(?:[a-z]+(?:-[a-z]+)*ly|also|then|[a-z]+(?:[-/][a-z]+)+)\s+(?={_VERB})", re.I
+)
 
 
 def starts_with_action_verb(text: str) -> bool:
-    word = re.search(r"[A-Za-z]+(?:-[A-Za-z]+)*", _PREFIX.sub("", text))
-    if word is None:
-        return False
-    parts = word.group().casefold().split("-")  # "Fine-tuned" and "Load-tested" are verbs too
-    return any(
-        part in ACTION_VERBS or (len(part) > 4 and part.endswith("ed"))
-        for part in (parts[0], parts[-1])
-    )
+    for start in (text, _BEFORE_VERB.sub("", text)):
+        word = re.search(_VERB, _PREFIX.sub("", start))
+        # "Fine-tuned" and "Load-tested" are verbs too.
+        parts = word.group().casefold().split("-") if word else [""]
+        if any(
+            part in ACTION_VERBS or (len(part) > 4 and part.endswith("ed"))
+            for part in (parts[0], parts[-1])
+        ):
+            return True
+    return False
 
 
 def _overlap(a: set[str], b: set[str]) -> float:

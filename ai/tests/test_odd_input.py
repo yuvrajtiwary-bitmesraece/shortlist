@@ -90,13 +90,25 @@ def test_another_spelling_of_the_same_tool_is_fine(evidence: str, line: str) -> 
         "Made the nightly import idempotent",
         "Load-tested the checkout API",
         "Co-founded the robotics club",
+        "Kept uptime at 99.9% for 6 months",
+        "Gave 12 talks on Python",
+        "Broke a monolith into 6 services",
+        "Stood up a CI pipeline in 2 days",
+        "Successfully migrated 3 services to Kubernetes",
+        "Single-handedly built the mobile app",
+        "End-to-end tested the payment flow",
+        "A/B tested 4 layouts",
+        "Also wrote the docs",
     ],
 )
 def test_these_are_action_verbs(line: str) -> None:
     assert starts_with_action_verb(line)
 
 
-@pytest.mark.parametrize("line", ["Full-stack developer", "End-to-end pipeline", "The service"])
+@pytest.mark.parametrize("line", [
+    "Full-stack developer", "End-to-end pipeline", "The service", "Early stage startup",
+    "Currently leading a team of 4", "Full-stack development of a portal",
+])  # fmt: skip
 def test_these_are_not(line: str) -> None:
     assert not starts_with_action_verb(line)
 
