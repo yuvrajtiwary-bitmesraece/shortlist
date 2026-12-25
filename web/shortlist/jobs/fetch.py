@@ -18,7 +18,7 @@ import functools
 import ipaddress
 import socket
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from urllib.parse import SplitResult, urljoin, urlsplit
@@ -153,8 +153,10 @@ def fetch(
     max_bytes: int = MAX_HTML_BYTES,
     accept: str = "text/html",
     timeout: float = TIMEOUT_S,
+    check: Callable[[str], None] | None = None,
 ) -> Fetched:
-    """`timeout` (at most TIMEOUT_S) covers the whole fetch, redirects included."""
+    """`timeout` (at most TIMEOUT_S) covers the whole fetch, redirects included. `check`
+    sees each address before it's opened, redirects too, and raises to refuse one."""
     import httpx
 
     outside.guard("a job link")
@@ -164,6 +166,8 @@ def fetch(
     with client() as http:
         for _ in range(MAX_REDIRECTS + 1):
             parts = check_url(current)
+            if check is not None:
+                check(current)
             public_addresses(parts.hostname or "", 443)  # early, clear error; connect re-checks
             remaining = deadline - time.monotonic()
             if remaining <= 0:

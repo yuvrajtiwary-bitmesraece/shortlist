@@ -55,6 +55,12 @@ def public_dns(monkeypatch: pytest.MonkeyPatch) -> None:
         ),
         (f"https://jobs.lever.co/palantir/{LEVER_ID}", AtsRef("lever", "palantir", LEVER_ID)),
         (
+            "https://apply.workable.com/acme-1/j/81b46579fe/apply/",
+            AtsRef("workable", "acme-1", "81B46579FE"),
+        ),
+        ("https://apply.workable.com/acme-1/", None),
+        ("https://apply.workable.com/j/81B46579FE", None),  # a short link: its redirect tells
+        (
             f"https://jobs.lever.co/palantir/{LEVER_ID.upper()}/apply",
             AtsRef("lever", "palantir", LEVER_ID),
         ),

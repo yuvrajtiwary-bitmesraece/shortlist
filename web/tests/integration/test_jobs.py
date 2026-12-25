@@ -222,7 +222,7 @@ def test_a_text_file_with_an_unknown_charset_is_read(
         body=JOB_TEXT.encode(),
         encoding=charset,
     )
-    monkeypatch.setattr(fetch, "fetch", lambda url: page)
+    monkeypatch.setattr(fetch, "fetch", lambda url, **_: page)
     response = signed_in.post(reverse("jobs_new"), {"text": "", "url": page.url})
     assert response.status_code == 302
     assert Job.objects.get(owner=user).source == Job.Source.URL
