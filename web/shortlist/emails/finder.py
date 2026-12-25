@@ -99,9 +99,21 @@ SKIP = "skip"  # support@, privacy@, noreply@: not for this
 _HIRING = frozenset(
     {"careers", "career", "jobs", "job", "hiring", "hire", "recruiting", "recruitment",
      "recruiter", "recruiters", "talent", "hr", "people", "join", "joinus", "work",
-     "workwithus", "internships", "internship", "interns", "campus", "ta"}
+     "workwithus", "internships", "internship", "interns", "campus", "ta", "resume",
+     "resumes", "cv", "cvs", "apply", "applications", "hrd", "hrteam", "hrdesk", "hrdept",
+     "hrindia", "hrops", "hradmin", "hroffice", "hrmanager", "hrhead", "hrinfo"}
 )  # fmt: skip
-_HIRING_START = ("career", "recruit", "talent", "hiring", "jobs", "intern")
+_HIRING_START = ("career", "recruit", "talent", "hiring", "jobs", "internship")
+# The same as one word of several: "hr.india", "campus.hiring". Not "job" or "cv", which
+# are also in names ("job.varghese", "cv.raman").
+_HIRING_WORDS = frozenset(
+    {"careers", "career", "jobs", "hiring", "recruiting", "recruitment", "recruiter",
+     "recruiters", "talent", "hr", "hrd", "internships", "internship", "resume", "resumes"}
+)  # fmt: skip
+_SKIP_WORDS = frozenset(
+    {"support", "helpdesk", "security", "legal", "billing", "sales", "press", "grievance",
+     "abuse", "eeo", "eeoc", "benefits", "ethics", "compliance", "gdpr", "dpo", "protection"}
+)  # fmt: skip
 _GENERAL = frozenset({"hello", "hi", "hey", "contact", "info", "team", "founders", "office"})
 _SKIP = frozenset(
     {"support", "help", "privacy", "security", "legal", "abuse", "dpo", "press", "media",
@@ -116,17 +128,22 @@ _SKIP = frozenset(
      "customercare", "customer", "enquiry", "enquiries", "inquiries", "bugs", "bug",
      "reports", "report", "vulnerability", "hackerone", "bounty", "store", "shop"}
 )  # fmt: skip
+# Job posts also name an address for "reasonable accommodations", privacy, or fake recruiters.
 _SKIP_PARTS = ("noreply", "no-reply", "donotreply", "do-not-reply", "bounce", "unsubscribe",
-               "mailer", "daemon")  # fmt: skip
+               "mailer", "daemon", "accommodat", "accomodat", "accessib", "disabilit",
+               "privacy", "fraud", "phish")  # fmt: skip
 
 
 def kind(email: str) -> str:
     local = email.split("@", 1)[0].split("+", 1)[0]
-    if local in _HIRING or local.startswith(_HIRING_START):
+    if any(p in local for p in _SKIP_PARTS):
+        return SKIP
+    words = set(re.split(r"[._\d-]+", local))
+    if local in _HIRING or local.startswith(_HIRING_START) or words & _HIRING_WORDS:
         return HIRING
     if local in _GENERAL:
         return GENERAL
-    if local in _SKIP or any(p in local for p in _SKIP_PARTS):
+    if local in _SKIP or words & _SKIP_WORDS:
         return SKIP
     if re.fullmatch(r"[0-9a-f]{12,}|\d+", local) or len(local) > 40:
         return SKIP
@@ -340,6 +357,12 @@ def guess_order(learned: Counter[str] | None = None) -> list[str]:
     return sorted(start, key=lambda f: (-counts.get(f, 0), start.index(f)))
 
 
+def guess_parts(name: object) -> tuple[str, str]:
+    """name_parts() for guessing: "S Karthik" is Karthik, with S as the initial."""
+    first, last = name_parts(name)
+    return (last, first) if len(first) == 1 and len(last) > 1 else (first, last)
+
+
 def next_guess(
     name: object,
     domain: str,
@@ -351,7 +374,7 @@ def next_guess(
     """(form, address) to try next for this person: the first form in `order` that fits
     their name and wasn't tried for them; forms that bounced for someone else at this
     domain come last, since that person may simply have left."""
-    first, last = name_parts(name)
+    first, last = guess_parts(name)
     done, later = set(tried), set(bounced_here)
     ranked = sorted((f for f in order if f not in done), key=lambda f: f in later)
     for form in ranked:

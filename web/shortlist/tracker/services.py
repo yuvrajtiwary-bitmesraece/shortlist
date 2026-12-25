@@ -11,6 +11,7 @@
   an interview or an offer is a callback.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -209,6 +210,7 @@ def record(
         if channel and channel not in application.channels:
             application.channels = clean_channels([*application.channels, channel])
             application.save(update_fields=["channels"])
+            data = {**data, "added_channel": True}  # for unrecord()
         ApplicationEvent.objects.create(
             application=application,
             type=event,
@@ -217,6 +219,29 @@ def record(
             created_at=now or timezone.now(),
         )
     return True
+
+
+def unrecord(user: User, job: Job, *, events: Collection[str], data: dict[str, Any]) -> None:
+    """ "Undo": these events leave the history, and so does a channel that only they
+    brought (one the user ticked themselves stays)."""
+    application = for_job(user, job)
+    if application is None or not events:
+        return
+    about = {f"data__{key}": value for key, value in data.items()}
+    with transaction.atomic():
+        found = list(application.events.filter(type__in=events, **about))
+        brought = {e.channel for e in found if (e.data or {}).get("added_channel")}
+        application.events.filter(pk__in=[e.pk for e in found]).delete()
+        gone = {c for c in brought if not application.events.filter(channel=c).exists()}
+        if gone:
+            set_channels(application, [c for c in application.channels if c not in gone])
+
+
+def has_event(user: User, job: Job, *, event: str, data: dict[str, Any]) -> bool:
+    about = {f"data__{key}": value for key, value in data.items()}
+    return ApplicationEvent.objects.filter(
+        application__user=user, application__job=job, type=event, **about
+    ).exists()
 
 
 def set_channels(application: Application, channels: list[str]) -> None:

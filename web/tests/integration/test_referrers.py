@@ -23,6 +23,7 @@ from shortlist.profiles.services import get_profile
 from shortlist.referrers import services
 from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 from shortlist.referrers.views import NOTES_FAILED
+from shortlist.tracker import services as tracker
 
 from .test_jobs import AI, PARSED, add
 
@@ -161,6 +162,29 @@ def test_someone_who_left_moves_down_and_can_be_put_back(signed_in: Client, user
     assert "left the company." not in page
     rohan.refresh_from_db()
     assert rohan.status == "shown"
+
+
+def test_undo_goes_back_a_step_in_the_tracker_too(signed_in: Client, user: User) -> None:
+    job = job_for(user)
+    meera, _ = found(user, job)
+    application, _ = tracker.apply(user, job, channels=["cold_apply"])
+    url = f"/jobs/{job.id}/referrers/{meera.id}/status"
+
+    def press(status: str) -> list[str]:
+        assert signed_in.post(url, {"status": status}).status_code == 200
+        application.refresh_from_db()
+        types = ["referral_requested", "request_accepted"]
+        events = application.events.filter(type__in=types).order_by("created_at")
+        return list(events.values_list("type", flat=True))
+
+    assert press("request_sent") == ["referral_requested"]
+    assert press("accepted") == ["referral_requested", "request_accepted"]
+    assert press("request_sent") == ["referral_requested"]  # Undo: not a second request
+    assert "referral" in application.channels
+    # Leaving the company, and being put back, changes nothing that was done.
+    assert press("left") == press("shown") == ["referral_requested"]
+    press("request_sent")
+    assert press("shown") == [] and application.channels == ["cold_apply"]
 
 
 # --- Per-person notes (AI service) ---
