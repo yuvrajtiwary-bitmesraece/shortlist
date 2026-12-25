@@ -34,6 +34,9 @@ class Run(models.Model):
 
     ACTIVE = (Status.QUEUED, Status.RUNNING)
     FINISHED = (Status.COMPLETED, Status.FAILED, Status.CANCELLED)
+    # error_code values set by runs/stale.py, the AI service's EXPIRE_STALE_RUNS and
+    # EarlyBird's autoprepare.py, not by the run itself.
+    CLOSED_FROM_OUTSIDE = ("stale", "unanswered", "publish", "background")
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     user = models.ForeignKey(
@@ -76,6 +79,12 @@ class Run(models.Model):
     @property
     def is_finished(self) -> bool:
         return self.status in self.FINISHED
+
+    @property
+    def closed_because(self) -> str:
+        """Why a run ended without its own last event: it stopped moving, nobody answered
+        it, or it never started. The timeline doesn't say, so the page has to."""
+        return self.error_message if self.error_code in self.CLOSED_FROM_OUTSIDE else ""
 
 
 class RunEvent(models.Model):

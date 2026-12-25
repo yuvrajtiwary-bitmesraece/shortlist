@@ -19,6 +19,7 @@ from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import escape
 
 from shortlist.accounts.models import User
 from shortlist.common import ratelimit
@@ -548,6 +549,34 @@ def test_a_run_that_stopped_moving_is_closed_and_its_free_run_returned(
     # A second look changes nothing more.
     signed_in.get(reverse("run_events", args=[run.id]))
     assert get_profile(user).trial_runs_left == left + 1
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "why"),
+    [
+        (Run.Status.CANCELLED, "unanswered", stale.UNANSWERED),
+        (Run.Status.FAILED, "stale", stale.STALE),
+        (Run.Status.FAILED, "background", "Shortlist couldn't prepare this."),
+    ],
+)
+def test_a_run_closed_from_outside_says_why_on_the_page(
+    signed_in: Client, user: User, status: str, code: str, why: str
+) -> None:
+    # Its timeline ends on "Does this look right?", so the page kept "Waiting for you".
+    evidence(user, "Built it.")
+    job = add(user).job
+    run = make_run(user, job, status)
+    page = reverse("job_detail", args=[job.id])
+    assert 'role="alert" hidden></p>' in signed_in.get(page).content.decode()
+
+    Run.objects.filter(pk=run.pk).update(error_code=code, error_message=why)
+
+    assert f'role="alert" >{escape(why)}</p>' in signed_in.get(page).content.decode()
+    polled = signed_in.get(reverse("run_events", args=[run.id]))
+    assert json.loads(polled["HX-Trigger"])["run-stopped"] == {"status": status, "message": why}
+    # A run that failed by itself has the reason in its timeline: not shown twice.
+    Run.objects.filter(pk=run.pk).update(error_code="timeout")
+    assert 'role="alert" hidden></p>' in signed_in.get(page).content.decode()
 
 
 # Isolation and the database --------------------------------------------------------

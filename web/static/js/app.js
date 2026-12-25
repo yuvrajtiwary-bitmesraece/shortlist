@@ -158,8 +158,9 @@
   });
 
   // "Copy link", for opening the page in a real browser (includes/google_signin.html).
+  // Not "copy-link": that's run.js's, for a resume's share link, and both would answer.
   document.addEventListener("click", async (event) => {
-    const button = event.target.closest?.('[data-action="copy-link"]');
+    const button = event.target.closest?.('[data-action="copy-page-link"]');
     if (!button) return;
     try {
       await navigator.clipboard.writeText(window.location.href);
