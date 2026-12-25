@@ -56,6 +56,9 @@ def test_requirements_get_ids_in_order_and_blanks_are_skipped() -> None:
 def test_search_query_adds_skills_the_text_doesnt_name() -> None:
     req = Requirement("r1", "must", "Build REST APIs", ("Django", "REST"))
     assert req.query() == "Build REST APIs Django"
+    # Whole names only: "good" isn't Go, "JavaScript" isn't Java.
+    req = Requirement("r1", "must", "Good JavaScript and C++ skills", ("Go", "Java", "C++", "C"))
+    assert req.query() == "Good JavaScript and C++ skills Go Java C"
 
 
 def test_short_ids_number_each_evidence_item_once() -> None:

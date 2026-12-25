@@ -22,6 +22,8 @@ Notable changes to Shortlist. The format follows [Keep a Changelog](https://keep
 - Messages leave out a place that isn't one place ("Bengaluru, India; Mumbai, India", "US - Remote", "Multiple Locations"), and write "bangalore" as "Bangalore".
 - Application answers follow a limit however the form writes it ("Character limit: 300", "Max words: 60", "0/300"), also when it's on the line under the question.
 - A tailored resume is no longer sent back for another AI round over lines such as "Successfully migrated…", "Kept uptime at…" or "Phase I", which are fine as they are.
+- The fit check looks for every skill a requirement names: "Go" was skipped when the text had "good" in it, and "Java" when it had "JavaScript".
+- The page where you confirm your resume no longer warns about lines whose words the PDF split over two lines ("imple-mentation").
 - The GitHub import leaves out your profile page's repo and empty repos.
 - A resume link is read as your LinkedIn profile only when it's on linkedin.com or one of its subdomains, not any address that ends in "linkedin.com".
 
