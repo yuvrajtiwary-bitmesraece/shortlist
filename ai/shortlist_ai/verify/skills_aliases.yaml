@@ -6,8 +6,8 @@
 #
 # This is a starter list (the spec's source, EarlyBird's skills.yaml, isn't available;
 # see docs/spec-deltas.md). "R", "C" and "Node" are left out on purpose: a false match
-# would flag honest bullets. Names that are also everyday words (Go, Rust, Helm, Oracle,
-# Bootstrap) count only when written as a name: list them in terms.py's _EVERYDAY too.
+# would flag honest bullets. Names that are also everyday words (Go, Rust, REST, React,
+# Spring, …) count only when written as a name: list them in terms.py's _EVERYDAY too.
 # Add terms as real resumes need them; tests/test_verify_unit.py checks the file loads
 # and has no clashes, tests/test_seeded_claims.py how many made-up claims it catches.
 
@@ -38,8 +38,8 @@ django rest framework: [Django REST Framework, DRF]
 flask: [Flask]
 fastapi: [FastAPI]
 spring boot: [Spring Boot, SpringBoot]
-spring: [Spring Framework]
-express: [Express.js, ExpressJS, Express JS]
+spring: [Spring Framework, Spring]
+express: [Express.js, ExpressJS, Express JS, Express]
 node.js: [Node.js, NodeJS, Node JS]
 nestjs: [NestJS, Nest.js]
 rails: [Ruby on Rails]
@@ -95,7 +95,7 @@ gcp: [GCP, Google Cloud, Google Cloud Platform]
 azure: [Azure, Microsoft Azure]
 s3: [S3, Amazon S3]
 ec2: [EC2]
-lambda: [AWS Lambda]
+lambda: [AWS Lambda, Lambda]
 docker: [Docker, Docker Compose, Dockerised, Dockerized, containerised, containerized, containerisation, containerization]
 kubernetes: [Kubernetes, K8s]
 helm: [Helm]

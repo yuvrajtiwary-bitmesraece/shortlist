@@ -19,14 +19,46 @@ import yaml
 _EDGE_BEFORE = r"(?<![A-Za-z0-9.])"  # "Node.js" doesn't also name "JS"
 _EDGE_AFTER = r"(?![A-Za-z0-9+#])"
 
-# Names that are also everyday words → what can't come right before and after them. In a
-# written line they count only as a name: "Go", never "go" or "Go-live".
+
+@dataclass(frozen=True)
+class _Everyday:
+    """What shows that a name is just the word. `before` and `after` count however it's
+    written; `prose_before` and `prose_after` only when it isn't written as the name."""
+
+    before: str = ""
+    after: str = ""
+    prose_before: str = ""
+    prose_after: str = ""
+
+
+# Names that are also everyday words. In a written line they count only as a name: "Go",
+# never "go" or "Go-live"; "REST", never "at rest" or "the rest of".
 _EVERYDAY = {
-    "Go": (r"(?<!no-)", r"(?![ /-](?:to|live|no|getter|above|ahead|beyond|through)\b)"),
-    "Rust": ("", ""),
-    "Helm": ("", ""),
-    "Oracle": ("", ""),
-    "Bootstrap": ("", ""),
+    "Go": _Everyday(
+        before=r"(?<!no-)",
+        after=r"(?![ /-](?:to|live|no|getter|above|ahead|beyond|through)\b)",
+    ),
+    "Rust": _Everyday(),
+    "Helm": _Everyday(),
+    "Oracle": _Everyday(),
+    "Bootstrap": _Everyday(),
+    "Spark": _Everyday(),
+    "Jest": _Everyday(),
+    "REST": _Everyday(before=r"(?<!at )", prose_before=r"(?<!the )", prose_after=r"(?! of\b)"),
+    "React": _Everyday(prose_after=r"(?! (?:to|fast|faster|quick|quicker|quickly|sooner)\b)"),
+    "Swift": _Everyday(prose_after=r"(?! (?:action|deliver|repl|resol|respon|turnaround))"),
+    "Express": _Everyday(
+        before=r"(?<!American )",
+        after=r"(?! (?:checkout|delivery|entry|highway|interest|shipping|train)\b)",
+    ),
+    "Spring": _Everyday(after=r"(?! (?:'?\d\d|break|fest|intern|season|semester|term\b))"),
+    "Snowflake": _Everyday(after=r"(?! schemas?\b)"),
+    "Lambda": _Everyday(after=r"(?! (?:calculus|expressions?)\b)"),
+    "Excel": _Everyday(prose_after=r"(?! (?:at|in)\b)"),
+    "Airflow": _Everyday(prose_after=r"(?! (?:analys|around|over|rate|sensor|simul|through))"),
+    "Angular": _Everyday(
+        prose_after=r"(?! (?:acceleration|displacement|momentum|position|resolution|velocity)\b)"
+    ),
 }
 
 
@@ -57,8 +89,11 @@ def _spelling(spelling: str, any_case: bool) -> str:
     escaped = re.escape(spelling)
     if spelling not in _EVERYDAY:
         return escaped
-    before, after = _EVERYDAY[spelling]
-    return before + (escaped if any_case else f"(?-i:{escaped})") + after
+    word = _EVERYDAY[spelling]
+    name = f"(?-i:{escaped})"
+    if any_case:
+        name = f"(?:{name}|{word.prose_before}{escaped}{word.prose_after})"
+    return word.before + name + word.after
 
 
 @cache
