@@ -108,6 +108,7 @@ class JobPost:
     location: str
     url: str
     text: str  # what the parser reads: a header line or two, then the description
+    domain: str = ""  # the company's website, when the job data names it
 
 
 def parse_ats_url(url: str) -> AtsRef | None:

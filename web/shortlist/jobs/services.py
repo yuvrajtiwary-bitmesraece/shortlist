@@ -139,6 +139,7 @@ def add_job(user: Any, *, text: str = "", url: str = "") -> UserJob:
                 "source": source,
                 "title": post.title[:300],  # empty: the parser fills it in
                 "company": post.company[:200],
+                "company_domain": post.domain[:200],
                 "location_raw": post.location[:300],
                 "url": post.url[:2000],
                 "description": post.text,

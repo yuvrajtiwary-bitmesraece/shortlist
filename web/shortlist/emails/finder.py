@@ -78,11 +78,24 @@ def cf_decode(hexed: str) -> str:
     return bytes(b ^ data[0] for b in data[1:]).decode("utf-8", "ignore")
 
 
+# Characters written as codes: in a page's scripts ("\\u003ecareers@", "\\ncareers@") and in
+# links ("mailto:%20careers%40"). Read as they stand, they glue onto the address or hide it.
+_CODED = re.compile(r"\\(?:u00|x)([0-7][0-9a-f])|\\[nrt]|%([2-7][0-9a-f]|0[9ad])", re.I)
+
+
+def _decoded(text: str) -> str:
+    def character(match: re.Match[str]) -> str:
+        code = match.group(1) or match.group(2)
+        return chr(int(code, 16)) if code else " "
+
+    return _CODED.sub(character, html.unescape(text))
+
+
 def addresses(text: str, domain: str) -> list[str]:
     """Addresses at exactly `domain` in text or HTML, lower-case, each once."""
     hidden = " ".join(cf_decode(a or b) for a, b in _CF_EMAIL.findall(text))
     found = []
-    for local, host in _EMAIL.findall(f"{text} {hidden}"):
+    for local, host in _EMAIL.findall(f"{_decoded(text)} {hidden}"):
         local, host = local.lower().strip("."), host.lower().rstrip(".")
         if host == domain and local and ".." not in local:
             found.append(f"{local}@{host}")
