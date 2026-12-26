@@ -22,6 +22,7 @@ Notable changes to Shortlist. The format follows [Keep a Changelog](https://keep
 - Your phone number and name stay hidden from the AI when the PDF has characters nobody sees between the letters, as Google Docs and Canva can leave. They used to slip through.
 - Links, GitHub names and emails with a hyphen are read right from PDFs that name it a "soft hyphen": "asha-verma" was saved as "ashaverma", which can be someone else's profile.
 - A resume whose font has an unreadable character no longer fails to upload, and one odd EarlyBird message no longer stops the ones after it.
+- The finished resume has no empty boxes where a symbol was (✅, ❌, ✨), "3✕" prints as "3×", and "10⁶" is raised again.
 - A power in a resume line stays one: "10⁶ rows" was read as "106 rows".
 - A job read from a career page keeps its title and company, which the page's main text often leaves out.
 - A link to a job that was taken down, or to a list of jobs, says so instead of saving that page as the job.

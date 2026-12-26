@@ -151,8 +151,28 @@ def _font_set() -> Any:
     )
 
 
-# Emoji, their joiners, and icon-font characters: the PDF's fonts would print a box.
-_NO_GLYPH = re.compile("[\U0001f000-\U0001faff\ue000-\uf8ff\ufe0f\u200d]")
+# Emoji, their joiners, icon-font characters, and the symbols among U+2600-27BF that
+# neither XCharter nor typst's own fonts have (rendered one by one, 2026-12-26): each
+# would print as an empty box.
+_NO_GLYPH = re.compile(
+    "[\U0001f000-\U0001faff\ue000-\uf8ff\ufe0f\u200d"
+    "\u2607\u2608\u2630-\u2637\u268c-\u268f\u269d-\u269f\u26a8\u26a9\u26b0\u26b1\u26b3-\u26ff"
+    "\u2700\u2705\u270a\u270b\u2727-\u2729\u274c\u274e\u2753-\u2755\u2757\u275f\u2760"
+    "\u2780-\u2793\u2795-\u2797\u27b0]"
+)
+_TIMES = str.maketrans("\u2715\u2716", "\u00d7\u00d7")  # "3\u2715 faster": the same box
+# A power reaches the evidence as "10^6" (the resume reader keeps it apart from "106"):
+# on the page it's raised again.
+_POWER = re.compile(r"(?<=[A-Za-z0-9)])\^(-?\d{1,3})(?![\w.])")
+_RAISED = str.maketrans(
+    "0123456789-", "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207b"
+)
+
+
+def _printed(text: str) -> str:
+    """The text with only what the PDF's fonts can print."""
+    text = _NO_GLYPH.sub("", text.translate(_TIMES))
+    return _POWER.sub(lambda m: m.group(1).translate(_RAISED), text)
 
 
 def unmask(text: str, header: Header, phone: str) -> str:
@@ -353,10 +373,11 @@ def _span(start: str, end: str) -> str:
 
 
 def _score(score: str) -> str:
-    """A bare CGPA reads "CGPA: 7.59"; anything else as written."""
+    """A bare CGPA reads "CGPA: 7.59", and one of 4 or less "GPA: 3.8" (the 4-point
+    scale); anything else as written."""
     s = score.strip()
     if re.fullmatch(r"\d{1,2}(?:\.\d+)?", s) and float(s) <= 10:
-        return f"CGPA: {s}"
+        return f"{'GPA' if float(s) <= 4 else 'CGPA'}: {s}"
     return s
 
 
@@ -395,7 +416,8 @@ def document(
     """The JSON the template reads."""
 
     def plain(text: str) -> str:
-        return " ".join(_NO_GLYPH.sub("", unmask(text or "", header, phone)).split())
+        # Before the contact details go back in: a link's own text is never changed.
+        return " ".join(unmask(_printed(text or ""), header, phone).split())
 
     first: list[dict[str, Any]] = []
     if header.city:

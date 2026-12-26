@@ -172,3 +172,44 @@ def test_a_pull_request_after_a_word_naming_it_reads_as_its_number() -> None:
     assert text == "Open source: PRs #851 #756"
     text, _ = _read(renderer.rich(f"Open source: {pr}851, {pr}756", labels=True))
     assert text == "Open source: PR #851, PR #756"
+
+
+def test_no_symbol_prints_as_an_empty_box() -> None:
+    # Every character of the symbol blocks people paste into a resume. A missing glyph
+    # reads back from the PDF as U+0000.
+    symbols = [chr(c) for c in range(0x2600, 0x27C0)]
+    doc = content()
+    texts = ["Rows " + " ".join(symbols[i : i + 40]) for i in range(0, len(symbols), 40)]
+    doc["sections"][0]["items"][0]["bullets"] = [
+        bullet(f"b{i}", text, "e1") for i, text in enumerate(texts)
+    ]
+    pdf = renderer.compile_pdf(renderer.document(doc, header(), ""))
+    assert "\x00" not in "".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages)
+
+
+@pytest.mark.parametrize(
+    ("written", "printed"),
+    [
+        ("\u2705 Shipped it \u2728", "Shipped it"),
+        ("3\u2715 faster, 2\u2716 cheaper", "3\u00d7 faster, 2\u00d7 cheaper"),
+        ("Handled 10^6 rows in O(n^2)", "Handled 10\u2076 rows in O(n\u00b2)"),
+        ("Errors under 10^-3", "Errors under 10\u207b\u00b3"),
+        ("Saved \u20b92,00,000 \u2192 \u2265 40%", "Saved \u20b92,00,000 \u2192 \u2265 40%"),
+        ("Wrote ^1.2 ranges and a^b", "Wrote ^1.2 ranges and a^b"),
+    ],
+)
+def test_symbols_on_the_page(written: str, printed: str) -> None:
+    doc = content()
+    doc["sections"][0]["items"][0]["bullets"] = [bullet("b1", written, "e1")]
+    data = renderer.document(doc, header(), "")
+    assert "".join(r["t"] for r in data["experience"][0]["bullets"][0]) == printed
+    assert printed in _text(renderer.compile_pdf(data))
+
+
+def test_a_link_keeps_its_address_whatever_is_in_it() -> None:
+    links = header()
+    links.url_map["[URL_1]"] = "https://github.com/example-asha/a^2"
+    doc = content()
+    doc["sections"][0]["items"][0]["bullets"] = [bullet("b1", "Built the ledger [URL_1]", "e1")]
+    (runs,) = renderer.document(doc, links, "")["experience"][0]["bullets"]
+    assert [r["url"] for r in runs if r["url"]] == ["https://github.com/example-asha/a^2"]
