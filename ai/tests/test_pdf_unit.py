@@ -221,6 +221,24 @@ def test_symbols_on_the_page(written: str, printed: str) -> None:
     assert printed in _text(renderer.compile_pdf(data))
 
 
+@pytest.mark.parametrize(
+    ("line", "printed"),
+    [
+        ("LeetCode: https://leetcode.com/u/a (Knight, 1900)", "LeetCode (Knight, 1900)"),
+        ("LeetCode: https://leetcode.com/u/a", "LeetCode"),
+        ("CodeChef: https://codechef.com/users/a 3 star", "CodeChef: 3 star"),
+        ("Codeforces - https://codeforces.com/profile/a, 1650", "Codeforces, 1650"),
+        ("Codeforces - https://codeforces.com/profile/a - 1650", "Codeforces - 1650"),
+        ("GitHub | https://github.com/a", "GitHub"),
+        ("GitHub: https://github.com/a LeetCode: https://leetcode.com/u/a", "GitHub, LeetCode"),
+        ("Rated 5 \u2605 on CodeChef https://codechef.com/users/a", "Rated 5 \u2605 on CodeChef"),
+    ],
+)
+def test_nothing_is_left_dangling_where_an_address_was(line: str, printed: str) -> None:
+    for labels in (False, True):
+        assert "".join(run["t"] for run in renderer.rich(line, labels=labels)) == printed
+
+
 def test_a_link_keeps_its_address_whatever_is_in_it() -> None:
     links = header()
     links.url_map["[URL_1]"] = "https://github.com/example-asha/a^2"
