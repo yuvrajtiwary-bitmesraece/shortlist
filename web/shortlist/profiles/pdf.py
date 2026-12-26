@@ -12,6 +12,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
+from math import hypot
 from typing import TYPE_CHECKING, Any
 
 from shortlist.common.text import printable
@@ -24,6 +25,7 @@ logger = logging.getLogger(__name__)
 MAX_BYTES = 3 * 1024 * 1024
 MAX_PAGES = 5
 TIMEOUT_S = 15.0
+BIG_SIZES, BIG_LINES = 2, 6  # how many sizes, and lines in each, may hold the name
 MIN_TEXT_CHARS = 50  # less than this from a whole resume means a scanned image
 
 NO_TEXT = "We couldn't read text from this PDF. Export your resume as a text PDF and try again."
@@ -49,6 +51,9 @@ class PdfText:
     links: list[str] = field(default_factory=list)  # link targets, in page order
     # Where each http(s) link sits: (offset in `text` just after the linked words, target).
     anchors: list[tuple[int, str]] = field(default_factory=list)
+    # The first page's lines in its biggest size, then those in the next: the name is
+    # nearly always there, wherever the layout puts it (a sidebar's text comes first).
+    big: list[list[str]] = field(default_factory=list)
 
 
 # Icon fonts (FontAwesome in LaTeX resumes) name their glyphs, and pypdf writes the name
@@ -59,6 +64,7 @@ _PRIVATE = re.compile("[\ue000-\uf8ff]")
 _WORD_BULLETS = "\uf0b7\uf0a7\uf0a8\uf0d8\uf076\uf0fc\uf06e\uf071"
 
 Chunk = tuple[str, float, float]  # a piece of text and where it starts on the page (x, y)
+Sized = tuple[str, float, float]  # a piece of text, its size on the page and its y
 Rect = tuple[float, float, float, float]  # x1, y1, x2, y2 with x1 <= x2 and y1 <= y2
 Anchor = tuple[int, str]  # offset just after the linked words, link target
 
@@ -100,17 +106,37 @@ def _plain(text: str) -> str:
     return _PRIVATE.sub(lambda m: "•" if m.group(0) in _WORD_BULLETS else " ", text)
 
 
-def _page_text(page: "PageObject") -> tuple[str, list[Chunk]]:
-    """The page's text, and each piece of it with its position on the page."""
+def _page_text(page: "PageObject") -> tuple[str, list[Chunk], list[Sized]]:
+    """The page's text, and each piece of it with its position and size on the page."""
     chunks: list[Chunk] = []
+    sized: list[Sized] = []
 
-    def visit(text: str, cm: list[float], tm: list[float], *_rest: Any) -> None:
+    def visit(text: str, cm: list[float], tm: list[float], _font: Any, size: float) -> None:
         if text.strip():
             x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
             y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
             chunks.append((text, x, y))
+            sized.append((text, size * hypot(tm[2], tm[3]) * hypot(cm[2], cm[3]), y))
+        elif sized:  # a space of its own, between two words
+            sized.append((text, sized[-1][1], sized[-1][2]))
 
-    return page.extract_text(visitor_text=visit) or "", chunks
+    return page.extract_text(visitor_text=visit) or "", chunks, sized
+
+
+def _biggest(sized: list[Sized]) -> list[list[str]]:
+    """The lines in each of the page's `BIG_SIZES` biggest sizes, biggest first. A size
+    with more than a few lines is the headings' or the text's, not a name's."""
+    lines: list[tuple[float, float, str]] = []  # size, y, text
+    for text, size, y in sized:
+        if lines and abs(lines[-1][0] - size) < 0.5 and abs(lines[-1][1] - y) < size / 2:
+            lines[-1] = (*lines[-1][:2], lines[-1][2] + text)
+        else:
+            lines.append((size, y, text))
+    by_size: dict[int, list[str]] = {}
+    for size, _y, text in lines:
+        by_size.setdefault(round(size), []).append(_plain(text).strip())
+    top = sorted(by_size, reverse=True)[:BIG_SIZES]
+    return [by_size[size] for size in top if len(by_size[size]) <= BIG_LINES]
 
 
 def _link_rects(page: "PageObject") -> list[tuple[str, Rect | None]]:
@@ -212,12 +238,15 @@ def _read(data: bytes) -> PdfText:
             raise ResumeFileError(TOO_MANY_PAGES)
         pages: list[tuple[str, list[Anchor]]] = []
         links: list[str] = []
-        for page in reader.pages:
+        big: list[list[str]] = []
+        for number, page in enumerate(reader.pages):
             try:
                 _blank_icons(page)
             except Exception as exc:  # an odd font list: read the page as it is
                 logger.info("pdf icon fonts unreadable: %s", type(exc).__name__)
-            page_text, chunks = _page_text(page)
+            page_text, chunks, sized = _page_text(page)
+            if number == 0:
+                big = _biggest(sized)
             page_links = _link_rects(page)
             for uri, _rect in page_links:
                 if uri not in links:
@@ -236,7 +265,7 @@ def _read(data: bytes) -> PdfText:
     text, anchors = _join([(_plain(page_text), found) for page_text, found in pages])
     if len("".join(text.split())) < MIN_TEXT_CHARS:
         raise ResumeFileError(NO_TEXT)
-    return PdfText(text=text, page_count=page_count, links=links, anchors=anchors)
+    return PdfText(text=text, page_count=page_count, links=links, anchors=anchors, big=big)
 
 
 def extract_text(data: bytes, timeout_s: float = TIMEOUT_S) -> PdfText:

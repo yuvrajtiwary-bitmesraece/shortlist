@@ -74,6 +74,8 @@ _NOT_NAME_WORDS = frozenset(
         "resume", "résumé", "curriculum", "vitae", "cv", "biodata", "bio-data", "profile",
         "summary", "objective", "experience", "education", "skills", "projects", "contact", "email",
         "phone", "mobile", "address", "linkedin", "github", "portfolio", "name", "page",
+        "personal", "details", "info", "touch", "core", "key", "strengths", "highlights",
+        "interests", "hobbies", "languages", "references", "competencies", "activities",
         # What people do or study, beside or above their name.
         "engineer", "engineering", "developer", "student", "intern", "software", "backend",
         "back-end", "frontend", "front-end", "full", "fullstack", "full-stack", "stack", "web",
@@ -298,13 +300,13 @@ def _fold(word: str) -> str:
 
 
 def _account_name(lines: list[str], account: str) -> str:
-    """The header's words that match the name on the user's account, with up to two
+    """The lines' words that match the name on the user's account, with up to two
     between them ("Asha K. Verma" for "Asha Verma"), or ""."""
     known = {f for w in account.split() if len(f := _fold(w)) > 1 and f.isalpha()}
     if len(known) < 2:
         return ""
     best = ""
-    for i, line in enumerate(lines[:HEADER_LINES]):
+    for i, line in enumerate(lines):
         # A big name is often set on two lines.
         words = " ".join([line, *lines[i + 1 : i + 2]]).split()
         at = [n for n, w in enumerate(words) if _fold(w) in known and _NAME_WORD.match(w)]
@@ -321,8 +323,68 @@ def _account_name(lines: list[str], account: str) -> str:
     return ""
 
 
-def _find_name(lines: list[str], account: str = "") -> tuple[str, str]:
-    """The name at the top of the resume, and how it's written there."""
+_HANDLE = re.compile(
+    r"(?:linkedin\.com/in|github\.com)/([\w%-]+)|(?<![\w.+-])([\w.+-]{1,64})@", re.IGNORECASE
+)
+
+
+def _handles(lines: list[str]) -> list[str]:
+    """What the person calls themselves in their links and email: "ashaverma12"."""
+    return [_fold(a or b) for a, b in _HANDLE.findall("\n".join(lines))]
+
+
+def _backed(name: str, handles: list[str]) -> bool:
+    """Whether a link or email of theirs is made of this name's words."""
+    words = [f for w in name.split() if len(f := _fold(w)) > 2]
+    return bool(words) and any(all(w in handle for w in words) for handle in handles)
+
+
+def _big_name(lines: list[str], big: list[list[str]], handles: list[str]) -> tuple[str, str]:
+    """The name among the page's biggest lines. One that their links don't back has to be
+    the only one of its size: several are headings or companies."""
+    text = " ".join(" ".join(lines).split())
+    for group in big:
+        rows = [row for row in group if not _SECTION_HEADING.match(row)]
+        found: dict[str, str] = {}  # the name -> how it's written
+        for row in [" ".join(rows), *rows]:  # a big name is often set on two lines
+            if spaced := _spaced_out(row):
+                found.setdefault(
+                    spaced, next((ln for ln in lines if spaced == _spaced_out(ln)), "")
+                )
+            elif (name := _leading_name(row)) and name in text:
+                found.setdefault(name, name)
+                if row not in rows:
+                    break
+            elif " " not in row and _is_name_word(row) and _backed(row, handles):
+                found.setdefault(row, row)
+        for name, written in found.items():
+            if written and (len(found) == 1 or _backed(name, handles)):
+                return name, written
+    return "", ""
+
+
+def _elsewhere(
+    lines: list[str], account: str, big: list[list[str]], handles: list[str]
+) -> tuple[str, str]:
+    """A name below the first lines, as in a resume with a sidebar, whose text comes
+    first: the account's, else the page's biggest words, else a line their links back."""
+    if known := _account_name(lines, account):
+        return known, known
+    name, written = _big_name(lines, big, handles)
+    if name:
+        return name, written
+    for line in lines:
+        name = _leading_name(line)
+        if name and _backed(name, handles):
+            return name, name
+    return "", ""
+
+
+def _find_name(
+    lines: list[str], account: str, big: list[list[str]], links: list[str]
+) -> tuple[str, str]:
+    """The name on the resume, and how it's written there. It's looked for in the first
+    lines, and in the rest of the page when no link of theirs backs what's found there."""
     top = [ln.strip() for ln in lines if ln.strip()]
     guess = ""
     for line in top[:3]:
@@ -332,9 +394,14 @@ def _find_name(lines: list[str], account: str = "") -> tuple[str, str]:
         guess = _leading_name(pieces[0]) if pieces else ""
         if guess:
             break
-    known = _account_name(top, account)
+    known = _account_name(top[:HEADER_LINES], account)
     if known and _fold(known) not in _fold(guess):
         return known, known
+    handles = _handles([*lines, *links])
+    if not known and not _backed(guess, handles):
+        name, written = _elsewhere(top, account, big, handles)
+        if name and _fold(name) not in _fold(guess):
+            return name, written
     if guess:
         return guess, guess
     # One word a line: "ASHA" over "VERMA", or a single name over the contact line.
@@ -409,14 +476,19 @@ def place_links(text: str, anchors: list[tuple[int, str]]) -> str:
 
 
 def split_contact(
-    text: str, link_targets: list[str] | None = None, account_name: str = ""
+    text: str,
+    link_targets: list[str] | None = None,
+    account_name: str = "",
+    big: list[list[str]] | None = None,
 ) -> MaskedResume:
     """Mask contact details in resume text. `link_targets` are the PDF's hyperlink
     targets (often hidden behind words like "LinkedIn"); they're recorded, not shown.
-    `account_name` (from the sign-in) helps to find the name in an unusual header."""
+    `account_name` (from the sign-in) and `big` (the page's biggest lines) help to find
+    the name when it isn't where most resumes have it."""
     contact = ContactDetails()
     text = normalize(text)
-    name, as_written = _find_name(text.splitlines(), account_name)
+    biggest = [[normalize(line) for line in group] for group in big or []]
+    name, as_written = _find_name(text.splitlines(), account_name, biggest, link_targets or [])
 
     # Emails first (their domains look like links), then links (they contain digits).
     text = _mask_emails(text, contact)
