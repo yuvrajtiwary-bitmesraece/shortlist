@@ -81,7 +81,7 @@
       {% endfor %}
     </ul>
   {% else %}
-    <p class="mt-2 text-sm text-ink-400">{% if a.is_open and not a.next_action %}None: setting a status stopped the automatic steps, and reopening doesn't start them again.{% elif a.is_open %}On days {{ days.followup1 }} and {{ days.followup2 }}, follow-ups appear here for the people you emailed or asked for a referral. Applied on their site only? There's nobody to follow up with, and that's fine.{% else %}None for this application.{% endif %}</p>
+    <p class="mt-2 text-sm text-ink-400">{% if a.is_open and not a.next_action %}None: the days for them have passed.{% elif a.is_open %}On days {{ days.followup1 }} and {{ days.followup2 }}, follow-ups appear here for the people you emailed or asked for a referral. Applied on their site only? There's nobody to follow up with, and that's fine.{% else %}None for this application.{% endif %}</p>
   {% endif %}
 </section>
 
@@ -100,7 +100,7 @@
 <div class="mt-6 grid gap-6 md:grid-cols-2">
   <section class="card" aria-labelledby="status-heading">
     <h2 id="status-heading" class="heading">Status</h2>
-    <p class="mt-1 text-sm text-ink-400">Setting one stops the automatic steps.{% if not a.is_open %} Reopen it to keep it open.{% endif %}</p>
+    <p class="mt-1 text-sm text-ink-400">Setting one stops the automatic steps.{% if not a.is_open %} Tapped the wrong one? Reopen it, and they pick up where they were.{% endif %}</p>
     <form method="post" action="{% url 'application_status' a.id %}" class="mt-3 flex flex-wrap gap-2">
       {% csrf_token %}
       {% for value, label in statuses %}

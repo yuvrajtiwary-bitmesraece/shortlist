@@ -173,7 +173,7 @@ def mark_sent(request: HttpRequest, job_id: UUID, contact_id: UUID) -> HttpRespo
         application = tracker.for_job(user, job)
         if application is None:
             message = SENT_LATER
-        else:  # a decided or reopened application has no follow-ups
+        else:  # a decided application has no follow-ups
             message = SENT_TRACKED if application.next_action else SENT_CLOSED
     if request.POST.get("card") == "referrers":
         return _referrers_card(request, job, message=message)

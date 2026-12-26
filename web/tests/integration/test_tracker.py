@@ -529,9 +529,9 @@ def test_statuses_and_reopening(signed_in: Client, user: User) -> None:
     signed_in.post(url, {"status": "offer"})
     application.refresh_from_db()
     assert application.callback_at == first_callback  # the first reply counts
-    signed_in.post(url, {"status": "applied"})  # reopen: open again, no automatic steps
+    signed_in.post(url, {"status": "applied"})  # reopened: the plan is where it was
     application.refresh_from_db()
-    assert application.is_open and application.next_action == ""
+    assert application.is_open and application.next_action == "check"
     bad = signed_in.post(url, {"status": "no_response"}, follow=True).content.decode()
     assert "That isn&#x27;t a status we know." in bad
     types = list(application.events.values_list("type", flat=True).order_by("created_at"))
@@ -739,12 +739,47 @@ def test_an_email_sent_before_another_run_is_remembered(user: User) -> None:
     assert [t.first_name for t in followups.targets(application)] == [""]
 
 
-def test_a_reopened_application_promises_no_follow_ups(signed_in: Client, user: User) -> None:
-    application, _ = services.apply(user, job_for(user), ["email"])
+def test_a_wrong_tap_costs_neither_the_follow_ups_nor_the_stats(user: User) -> None:
+    # The day-5 check is one tap. "They replied" by mistake, then Reopen, used to end the
+    # follow-ups for good and count a callback nobody made.
+    application, _ = services.apply(user, job_for(user), ["email"], now=ist(2026, 12, 1, 12))
+    services.answer_check(application, services.REPLIED, ist(2026, 12, 6, 11))
+    assert stats.compute(user).total.callbacks == 1
+    services.set_status(application, Application.Status.APPLIED, ist(2026, 12, 6, 11, 5))
+    application.refresh_from_db()
+    assert application.next_action == "followup1"  # the check has had its answer
+    assert application.next_action_at == ist(2026, 12, 8, 0)
+    assert stats.compute(user).total.callbacks == 0
+
+
+def test_a_reply_taken_back_days_later_still_counts(user: User) -> None:
+    application, _ = services.apply(user, job_for(user), ["email"], now=ist(2026, 12, 1, 12))
+    services.set_status(application, Application.Status.REPLIED, ist(2026, 12, 3, 11))
+    services.set_status(application, Application.Status.APPLIED, ist(2026, 12, 9, 11))
+    application.refresh_from_db()
+    assert (application.next_action, application.callback_at) == ("followup2", ist(2026, 12, 3, 11))
+    # Rejected after a reply, then reopened: they did reply.
+    services.set_status(application, Application.Status.REJECTED, ist(2026, 12, 9, 12))
+    services.set_status(application, Application.Status.APPLIED, ist(2026, 12, 9, 12, 5))
+    assert application.callback_at == ist(2026, 12, 3, 11)
+
+
+def test_reopened_after_its_last_day_it_promises_no_follow_ups(
+    signed_in: Client, user: User
+) -> None:
+    now = timezone.now()
+    application, _ = services.apply(user, job_for(user), ["email"], now=now)
     page = reverse("application", args=[application.id])
     assert "follow-ups appear here" in signed_in.get(page).content.decode()
-    services.set_status(application, Application.Status.INTERVIEW)
+    Application.objects.filter(pk=application.pk).update(
+        applied_at=now - timedelta(days=22),
+        status="no_response",
+        next_action="",
+        next_action_at=None,
+    )
+    application.refresh_from_db()
+    assert "Reopen it, and they pick up" in signed_in.get(page).content.decode()
     services.set_status(application, Application.Status.APPLIED)
     body = signed_in.get(page).content.decode()
-    assert "follow-ups appear here" not in body
-    assert "setting a status stopped the automatic steps" in body
+    assert application.next_action == "" and "follow-ups appear here" not in body
+    assert "the days for them have passed" in body

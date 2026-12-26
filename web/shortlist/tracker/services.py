@@ -13,7 +13,7 @@
 
 from collections.abc import Collection
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -52,6 +52,10 @@ CONNECTED = (
 # The check page's three answers.
 REPLIED, NO_REPLY, REJECTED = "replied", "no_reply", "rejected"
 ANSWERS = (REPLIED, NO_REPLY, REJECTED)
+
+# A reply marked and taken back this soon was a wrong tap (the check is one tap): it
+# doesn't count as a callback. Later than that, they did reply, and it stays counted.
+WRONG_TAP = timedelta(days=1)
 
 # What the user can set on the application page.
 SETTABLE = (
@@ -288,11 +292,18 @@ def answer_check(application: Application, answer: str, now: datetime | None = N
 
 
 def _set(application: Application, status: str, now: datetime) -> None:
-    """Any status the user sets ends the automatic steps; reopening ("applied") makes
-    it open again without them."""
+    """Any status the user sets ends the automatic steps. Reopening ("applied") picks
+    them up at the next one still to come: a wrong tap mustn't cost the follow-ups."""
+    step = None
+    if status == Status.APPLIED:
+        days = plan.days_of(get_profile(application.user).followup_days)
+        step = plan.upcoming(application.applied_at, now, days)
+        replied = application.callback_at if application.status in Application.CALLBACKS else None
+        if replied is not None and now - replied < WRONG_TAP:
+            application.callback_at = None
     application.status = status
-    application.next_action = ""
-    application.next_action_at = None
+    application.next_action = step.action if step else ""
+    application.next_action_at = step.at if step else None
     if status in Application.CALLBACKS:
         _callback(application, now)
     application.save(update_fields=["status", "next_action", "next_action_at", "callback_at"])

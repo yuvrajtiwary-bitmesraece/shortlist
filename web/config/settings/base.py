@@ -100,6 +100,7 @@ TEMPLATES = [
                 "shortlist.tracker.context.unread",
                 "shortlist.accounts.context.demo_flags",
                 "shortlist.accounts.context.nav",
+                "shortlist.accounts.context.wake_ai",
             ],
         },
     },
