@@ -19,6 +19,19 @@ def test_lines_drop_bullet_symbols_and_blanks() -> None:
     ]
 
 
+def test_lines_know_the_bullets_word_and_templates_use() -> None:
+    lines = "➢ Built X\n\uf0b7 Shipped Y\no Led Z\n– Won W\n✓ Ran V\norganised U\no-ring T"
+    assert forms._lines(lines) == [
+        "Built X",
+        "Shipped Y",
+        "Led Z",
+        "Won W",
+        "Ran V",
+        "organised U",
+        "o-ring T",
+    ]
+
+
 def test_items_split_on_commas_and_lines_without_duplicates() -> None:
     assert forms._items("Python, Django\npython ,  SQL,,") == ["Python", "Django", "SQL"]
 

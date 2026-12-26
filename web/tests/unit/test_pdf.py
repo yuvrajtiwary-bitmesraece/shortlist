@@ -5,6 +5,7 @@ import time
 import pytest
 
 from shortlist.profiles import pdf
+from shortlist.profiles.contact import split_contact
 from tests.pdfs import LINKED_RESUME, Run, blank_pdf, make_linked_pdf, make_pdf
 
 
@@ -14,6 +15,56 @@ def test_text_and_hidden_links_are_extracted() -> None:
     assert result.page_count == 1
     assert "Built an order-tracking API in Django REST Framework" in result.text
     assert result.links == ["https://www.linkedin.com/in/asha-test"]
+
+
+def icon_resume() -> bytes:
+    """A header as pdfLaTeX writes it with FontAwesome: the icons are glyphs named
+    "phone" and "linkedin" in their own font, right against the words, and the font maps
+    "/" to "♂" (its odd ToUnicode table)."""
+    line = (
+        "BT /F1 18 Tf 72 740 Td (Asha Verma) Tj ET\n"
+        "BT /F2 9 Tf 72 720 Td (\\001) Tj ET BT /F1 9 Tf 81 720 Td (+91 98765 43210) Tj ET\n"
+        "BT /F2 9 Tf 200 720 Td (\\002) Tj ET BT /F1 9 Tf 209 720 Td (linkedin.com/in/asha) Tj ET\n"
+        "BT /F1 10 Tf 72 690 Td (Experience) Tj ET\n"
+        "BT /F1 10 Tf 72 670 Td (Built Django REST APIs for 2,000 merchants) Tj ET\n"
+    ).encode("latin-1")
+    table = b"1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <2F> <2642> endbfchar"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R"
+        b" /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(line), line),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+FontAwesome5Free-Solid"
+        b" /FirstChar 1 /LastChar 2 /Widths [1000 1000] /ToUnicode 7 0 R"
+        b" /Encoding << /Type /Encoding /Differences [1 /phone /linkedin] >> >>",
+        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(table), table),
+    ]
+    out = b"%PDF-1.5\n"
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    xref = b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    size = len(objects) + 1
+    return out + (
+        b"xref\n0 %d\n0000000000 65535 f \n%strailer << /Size %d /Root 1 0 R >>\n"
+        b"startxref\n%d\n%%%%EOF" % (size, xref, size, len(out))
+    )
+
+
+def test_icons_dont_spell_their_names_into_the_text() -> None:
+    parsed = pdf.extract_text(icon_resume())
+    assert "/linkedin" not in parsed.text and "phone" not in parsed.text
+    contact = split_contact(parsed.text, parsed.links).contact
+    assert contact.linkedin == "https://linkedin.com/in/asha"  # was linkedinlinkedin.com
+    assert contact.phones == ["+91 98765 43210"]
+
+
+def test_private_characters_become_bullets_and_spaces() -> None:
+    word = "\uf0b7 Built REST APIs\n\uf0a7 Cut latency\nShortlist \uf08e"
+    assert pdf._plain(word) == "• Built REST APIs\n• Cut latency\nShortlist  "
 
 
 def test_five_pages_is_the_limit() -> None:

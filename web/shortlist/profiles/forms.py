@@ -25,11 +25,17 @@ MAX_LINK = 500
 _URL = URLValidator(schemes=["http", "https"])
 
 
+# What resumes use as bullets. "o" is Word's second level, when a capital follows it.
+_BULLET = re.compile(
+    r"^\s*(?:[•●○◦▪▫■□‣⁃∙·➢➤►▶❖◆♦✓✔✦➔➜\ue000-\uf8ff*>–—-]+\s*|o\s+(?=[A-Z]))"  # noqa: RUF001
+)
+
+
 def _lines(value: str) -> list[str]:
     """One item per line; leading bullet symbols and blank lines dropped."""
     out = []
     for line in value.splitlines():
-        line = re.sub(r"^\s*[•●○◦▪▫■□‣⁃∙·*>-]+\s*", "", line).strip()  # noqa: RUF001
+        line = _BULLET.sub("", line).strip()
         if line:
             out.append(line)
     return out
