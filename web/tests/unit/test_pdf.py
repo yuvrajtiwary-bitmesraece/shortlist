@@ -67,6 +67,20 @@ def test_private_characters_become_bullets_and_spaces() -> None:
     assert pdf._plain(word) == "• Built REST APIs\n• Cut latency\nShortlist  "
 
 
+def test_a_hyphen_named_as_a_soft_one_stays_a_hyphen() -> None:
+    # Fonts often share one glyph for both, and the exporter names the wrong one. Soft
+    # hyphens were dropped: linkedin.com/in/ashaverma and github.com/ashav, someone else's.
+    text = pdf._plain("asha\u00adv@example.com github.com/asha\u00adv full\u2010stack \u2011")
+    assert text == "asha-v@example.com github.com/asha-v full-stack -"
+    contact = split_contact(text).contact
+    assert (contact.github_username, contact.email) == ("asha-v", "asha-v@example.com")
+
+
+def test_characters_the_database_refuses_become_spaces() -> None:
+    # A font can map a glyph to U+0000; the saved links had it and the upload failed.
+    assert pdf._plain("github.com/asha\x00 | \x01Pune\n") == "github.com/asha  |  Pune\n"
+
+
 def test_five_pages_is_the_limit() -> None:
     assert pdf.extract_text(make_pdf(pages=5)).page_count == 5
     with pytest.raises(pdf.ResumeFileError, match="more than 5 pages"):

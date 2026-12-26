@@ -14,6 +14,8 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from shortlist.common.text import printable
+
 if TYPE_CHECKING:
     from pypdf import PageObject
 
@@ -86,8 +88,15 @@ def _blank_icons(page: "PageObject") -> None:
         font.pop("/ToUnicode", None)
 
 
+# Hyphens as some exporters write a plain "-" (its glyph is shared, and they name the
+# other one). A soft hyphen shows only where it's drawn, and in a PDF it is.
+_HYPHENS = str.maketrans("\u00ad\u2010\u2011", "---")
+
+
 def _plain(text: str) -> str:
-    """Private characters as a bullet or a space, one for one: link offsets stay right."""
+    """Private characters as a bullet or a space, control characters as spaces and every
+    hyphen as "-", one for one: link offsets stay right."""
+    text = printable(text).translate(_HYPHENS)
     return _PRIVATE.sub(lambda m: "•" if m.group(0) in _WORD_BULLETS else " ", text)
 
 

@@ -12,17 +12,27 @@ from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 from uuid import UUID
 
 import httpx
 import pytest
 import respx
 from confluent_kafka import KafkaError, KafkaException
+from django.db import DataError
 from django.test import Client, override_settings
 from django.utils import timezone
 
 from shortlist.accounts.models import User
-from shortlist.integrations.earlybird import autoprepare, consumer, deliver, linking, signing
+from shortlist.integrations.earlybird import (
+    autoprepare,
+    consumer,
+    deliver,
+    linking,
+    mapping,
+    signing,
+)
+from shortlist.integrations.earlybird.mapping import Applied
 from shortlist.integrations.earlybird.models import (
     AutoPrepare,
     ConsumerState,
@@ -266,6 +276,20 @@ def test_poison_goes_to_dead_letters_and_the_tick_goes_on() -> None:
     assert letter.error == "not JSON, expected a PostingDiscovered event"
     assert base64.b64decode(letter.payload) == poison
     assert fake.stored == [0, 1]  # both done: the poison one won't come back
+
+
+def test_a_message_the_database_refuses_doesnt_stop_the_rest() -> None:
+    # Its offset was never committed, so every tick met it again and stopped there.
+    odd = discovered(title="Backend\x00Engineer", description="Django\x00 and PostgreSQL")
+    assert tick(FakeConsumer(messages(odd)))["job"] == 1
+    assert Job.objects.get(eb_posting_id=POSTING).title == "Backend Engineer"
+
+    with patch.object(mapping, "apply", side_effect=[DataError("out of range"), Applied("job")]):
+        fake = FakeConsumer(messages(alert(), discovered()))
+        counts = tick(fake)
+    assert counts["dead_letter"] == 1 and counts["job"] == 1
+    assert DeadLetter.objects.get().error == "can't be stored: DataError"
+    assert fake.stored == [0, 1]
 
 
 def test_kafka_unreachable_three_times_tells_the_admins_once() -> None:

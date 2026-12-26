@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from shortlist.common import outside
+from shortlist.common.text import storable
 
 logger = logging.getLogger(__name__)
 
@@ -122,7 +123,7 @@ def fetch(username: str, token: str) -> dict[str, Any]:
     if response.status_code != 200:
         logger.warning("github import failed status=%s", response.status_code)
         raise GitHubError(UNREACHABLE)
-    body: dict[str, Any] = response.json()
+    body: dict[str, Any] = storable(response.json())
     errors = body.get("errors") or []
     if any(e.get("type") == "NOT_FOUND" for e in errors):
         raise GitHubError(f"We couldn't find the GitHub user “{username}”.")
@@ -200,7 +201,7 @@ def _get(url: str, params: dict[str, Any], username: str) -> Any:
     if response.status_code != 200:
         logger.warning("github public import failed status=%s", response.status_code)
         raise GitHubError(UNREACHABLE)
-    return response.json()
+    return storable(response.json())
 
 
 def fetch_public(username: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

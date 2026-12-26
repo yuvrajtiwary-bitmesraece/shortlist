@@ -13,6 +13,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from shortlist.common.text import drop_unseen, printable
+
 NAME_TOKEN = "[NAME]"  # noqa: S105 (placeholders, not secrets)
 EMAIL_TOKEN = "[EMAIL]"  # noqa: S105
 PHONE_TOKEN = "[PHONE]"  # noqa: S105
@@ -143,9 +145,11 @@ class MaskedResume:
 def normalize(text: str) -> str:
     """NFKC fixes PDF ligatures (ﬁ → fi), full-width characters and odd spaces. It would
     also flatten a power into another number (10⁶ → 106) and glue a trademark sign to its
-    word (AWS™ → AWSTM), so those go first."""
+    word (AWS™ → AWSTM), so those go first. Characters nobody sees go too: between two
+    digits they hid a phone number from the masking."""
     text = _POWER.sub(lambda m: "^" + m.group(0), text).replace("™", "").replace("℠", "")
-    text = unicodedata.normalize("NFKC", text).replace("­", "")  # soft hyphen
+    text = drop_unseen(printable(text))
+    text = unicodedata.normalize("NFKC", text).replace("\u00ad", "").replace("\u2010", "-")
     return "\n".join(line.rstrip() for line in text.splitlines())
 
 

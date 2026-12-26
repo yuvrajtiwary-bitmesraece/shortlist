@@ -22,6 +22,7 @@ from django.utils import timezone
 
 from shortlist.accounts.models import User
 from shortlist.common.forms import plain_newlines
+from shortlist.common.text import printable
 from shortlist.emails.models import EmailContact
 from shortlist.jobs.models import Job, UserJob
 from shortlist.outreach.models import OutreachDraft
@@ -254,7 +255,7 @@ def set_channels(application: Application, channels: list[str]) -> None:
 
 
 def set_notes(application: Application, notes: str) -> None:
-    application.notes = plain_newlines(notes).strip()[:2000]
+    application.notes = plain_newlines(printable(notes)).strip()[:2000]
     application.save(update_fields=["notes"])
 
 
