@@ -180,6 +180,21 @@
     noticeTimer = window.setTimeout(() => notice.replaceChildren(), 6000);
   });
 
+  // The AI service sleeps when nobody uses it, and its first answer then takes a few
+  // seconds longer. The first touch of a form that ends in an AI call (the resume upload,
+  // a new job, application answers) wakes it, so it's ready by the time the form is sent.
+  // It stays up for about five minutes, so a touch after four asks again.
+  const AWAKE_MS = 4 * 60 * 1000;
+  let wokenAt = -Infinity;
+  for (const type of ["pointerdown", "focusin", "dragenter"]) {
+    document.addEventListener(type, (event) => {
+      const url = event.target?.closest?.("[data-wakes-ai]")?.dataset.wakesAi;
+      if (!url || performance.now() - wokenAt < AWAKE_MS) return;
+      wokenAt = performance.now();
+      fetch(url + "/health?warm=1").catch(() => {});
+    });
+  }
+
   // The resume drop zone (onboarding): a dropped file goes into the zone's file input,
   // and the chosen file's name replaces the prompt. Delegated, so it keeps working after
   // HTMX swaps the form back in with an error.

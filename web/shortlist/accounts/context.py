@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 from typing import Any
 
+from django.conf import settings
 from django.http import HttpRequest
 
 from . import demo
@@ -21,6 +22,13 @@ NAV_SECTIONS = {
 def demo_flags(request: HttpRequest) -> dict[str, Any]:
     """`in_demo` for the read-only banner, `demo_enabled` for "Try the demo"."""
     return {"in_demo": demo.is_demo(getattr(request, "user", None)), "demo_enabled": demo.enabled()}
+
+
+def wake_ai(request: HttpRequest) -> dict[str, str]:
+    """`wake_ai_url`, for the forms app.js wakes the AI service from (data-wakes-ai).
+    Empty in the demo, which never calls it."""
+    in_demo = demo.is_demo(getattr(request, "user", None))
+    return {"wake_ai_url": "" if in_demo else settings.AI_BASE_URL}
 
 
 def nav(request: HttpRequest) -> dict[str, str]:

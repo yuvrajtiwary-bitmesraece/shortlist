@@ -142,9 +142,9 @@ def test_an_answered_check_and_a_closed_application_ask_for_nothing(user: User) 
     application.refresh_from_db()
     services.set_status(application, Application.Status.INTERVIEW)
     assert kinds(user, ist(2026, 12, 8, 12)) == []
-    # Reopened: the automatic steps are over, so an old follow-up isn't asked for.
-    services.set_status(application, Application.Status.APPLIED)
-    assert kinds(user, ist(2026, 12, 8, 12)) == []
+    # Reopened: the follow-up written that morning is waiting again.
+    services.set_status(application, Application.Status.APPLIED, ist(2026, 12, 8, 12))
+    assert kinds(user, ist(2026, 12, 8, 12)) == [("followup", "followup1")]
 
 
 def test_only_the_users_own(user: User) -> None:

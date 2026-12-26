@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Pages anonymous visitors see. None of these touch the database."""
 
+import pytest
 from django.test import Client, RequestFactory
 from django.urls import resolve
 
-from shortlist.accounts.context import nav
+from shortlist.accounts.context import nav, wake_ai
 
 
 def test_home_offers_google_sign_in(client: Client) -> None:
@@ -123,3 +124,10 @@ def test_footer_shows_app_links_when_signed_in() -> None:
     assert 'href="/jobs/"' in footer
     assert "Signed in as asha@example.com" in footer
     assert "How it works" not in footer
+
+
+def test_the_demo_never_wakes_the_ai_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    request = RequestFactory().get("/jobs/new/")
+    assert wake_ai(request) == {"wake_ai_url": "http://ai.test"}
+    monkeypatch.setattr("shortlist.accounts.demo.is_demo", lambda user: True)
+    assert wake_ai(request) == {"wake_ai_url": ""}

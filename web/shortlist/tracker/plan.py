@@ -61,6 +61,12 @@ def after(action: str, applied_at: datetime, days: dict[str, int]) -> Step | Non
     return Step(name, due(applied_at, days[name]))
 
 
+def upcoming(applied_at: datetime, now: datetime, days: dict[str, int]) -> Step | None:
+    """The first step still to come at `now`, or None when every day of it has passed."""
+    steps = (Step(name, due(applied_at, days[name])) for name in ORDER)
+    return next((step for step in steps if step.at > now), None)
+
+
 def day_number(applied_at: datetime, now: datetime) -> int:
     """Which day of the plan `now` is (the day of applying is day 0)."""
     return (now.astimezone(IST).date() - applied_at.astimezone(IST).date()).days

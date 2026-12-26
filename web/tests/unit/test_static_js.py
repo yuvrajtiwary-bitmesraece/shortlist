@@ -63,3 +63,14 @@ def test_each_copy_button_has_one_listener() -> None:
         for action in re.findall(r'data-action="(copy[\w-]*)"', path.read_text(encoding="utf-8"))
     ]
     assert sorted(heard) == sorted(set(heard)) and len(heard) >= 2, heard
+
+
+def test_a_form_that_needs_the_ai_wakes_it_at_the_first_touch() -> None:
+    # A sleeping AI service took 4 s to load what it needs (measured 2026-12-26), and a
+    # new user's resume and first job both paid that after pressing the button.
+    app = (JS / "app.js").read_text(encoding="utf-8")
+    assert 'fetch(url + "/health?warm=1").catch(() => {});' in app
+    templates = JS.parents[1] / "templates"
+    for name in ("profiles/_upload_form.html", "jobs/_new_form.html", "outreach/_answers.html"):
+        form = (templates / name).read_text(encoding="utf-8")
+        assert 'data-wakes-ai="{{ wake_ai_url }}"' in form, name

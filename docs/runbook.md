@@ -536,7 +536,7 @@ After you apply for a job, press **I applied** on its page. Shortlist then asks 
    - **Day 14:** the last follow-ups, marked "Last one", replace the first.
    - **Day 21:** the status is **No response**. The notification says how many connection requests are still pending, and the page lists them with **Open LinkedIn ↗** so you can withdraw them.
 7. On a follow-up, click **I sent it** (don't send to a real person just to test). It shows **Sent**, and the history gets "Sent a follow-up".
-8. Click **Reopen**, then **Interview**: the status changes and **Stats** counts a callback. The day-5 page's **Yes, they replied** does the same in one tap.
+8. Click **Reopen** (day 21 has passed, so no steps are left; reopened earlier, they pick up at the next one), then **Interview**: the status changes and **Stats** counts a callback. The day-5 page's **Yes, they replied** does the same in one tap.
 9. Click **Stats**: applications and callbacks per channel, the callback rate, the median days to a reply, and "Small sample" under 20 applications.
 
 ### B. QStash for the dev site (you do this)
