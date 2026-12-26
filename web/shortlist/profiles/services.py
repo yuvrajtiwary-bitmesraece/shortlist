@@ -42,7 +42,8 @@ MAX_MASKED_CHARS = 40_000  # the AI service's limit
 # 7: names in any style are hidden; icons and Word's bullets don't leave odd characters.
 # 8: every kind of hyphen is one; unseen characters don't hide a phone number or a name.
 # 9: a name beside a sidebar, or below a summary, is hidden.
-READER_VERSION = 9
+# 10: usernames and sites made of the name are links.
+READER_VERSION = 10
 TOO_LONG = "This resume has more text than we can read. Upload a shorter version."
 UPLOAD_LIMIT = (
     "You've uploaded 10 resumes today. Add your free Gemini key to keep going, or try "

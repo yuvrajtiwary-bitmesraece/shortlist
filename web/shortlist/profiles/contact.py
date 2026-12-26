@@ -110,6 +110,24 @@ _SOCIAL_HOSTS: tuple[str, ...] = (
     "codechef.com", "hackerrank.com", "kaggle.com", "x.com", "twitter.com",
     "stackoverflow.com", "youtube.com", "medium.com",
 )  # fmt: skip
+# Where a username written as plain words ("LeetCode: asha_verma") leads.
+_PROFILES = {
+    "github": "github.com/",
+    "gitlab": "gitlab.com/",
+    "linkedin": "linkedin.com/in/",
+    "leetcode": "leetcode.com/u/",
+    "codeforces": "codeforces.com/profile/",
+    "codechef": "codechef.com/users/",
+    "hackerrank": "hackerrank.com/profile/",
+    "kaggle": "kaggle.com/",
+}
+# The site, a link that sat on its name, the username, and a link that sat on that.
+_USERNAME = re.compile(
+    rf"\b(?P<site>{'|'.join(_PROFILES)})(?P<label> (?:profile|id|handle|username))?"
+    r"(?P<before> \[URL_\d{1,3}\])?(?P<sep> ?[:|@\u2013-]? ?@?)"
+    r"(?P<user>[a-z0-9][\w.-]{2,39})(?![\w@/'\u2019])(?P<after> \[URL_\d{1,3}\])?",
+    re.IGNORECASE,
+)
 _GITHUB_RESERVED = frozenset(
     {"orgs", "features", "topics", "collections", "trending", "sponsors", "settings", "about"}
 )
@@ -262,6 +280,41 @@ def _mask_name(text: str, name: str) -> str:
         return text
     pattern = r"(?<!\w)" + r"\s+".join(map(_name_word, name.split())) + r"(?!\w)"
     return re.sub(pattern, NAME_TOKEN, text, flags=re.IGNORECASE)
+
+
+def _named_after(text: str, name: str, *, whole: bool) -> bool:
+    """Whether a username or a site is made of the person's name: all of it (`whole`), or
+    one word long enough to mean them."""
+    words = [f for w in name.split() if len(f := _fold(w)) > 2]
+    folded = _fold(text)
+    if len(words) > 1 and all(w in folded for w in words):
+        return True
+    return not whole and any(len(w) > 3 and w in folded for w in words)
+
+
+def _mask_usernames(text: str, contact: ContactDetails, keys: dict[str, str]) -> str:
+    """Their name spelled as a username on a known site, or as their own site, becomes
+    that link's token, wherever it's written."""
+
+    def username(match: re.Match[str]) -> str:
+        user = match["user"].rstrip(".-")
+        if not _named_after(user, contact.name, whole=False):
+            return match.group(0)
+        start = match["site"] + (match["label"] or "")
+        if match["before"]:
+            return start + match["before"] + (match["after"] or "")
+        token = match["after"] or _add_url(_PROFILES[match["site"].lower()] + user, contact, keys)
+        return start + match["sep"].removesuffix("@") + token.strip() + match["user"][len(user) :]
+
+    def site(match: re.Match[str]) -> str:
+        url = match.group(0).rstrip(_URL_TRAILING)
+        if not _named_after(url, contact.name, whole=True):
+            return match.group(0)
+        return _add_url(url, contact, keys) + match.group(0)[len(url) :]
+
+    if not contact.name:
+        return text
+    return _HEADER_DOMAIN.sub(site, _USERNAME.sub(username, text))
 
 
 def _is_name_word(word: str) -> bool:
@@ -534,6 +587,13 @@ def split_contact(
     if name:
         contact.name = name.title() if name.isupper() else name
         text = _mask_name(_mask_name(text, as_written), name)
+        linked = len(contact.urls)
+        text = _mask_usernames(text, contact, url_keys)
+        # "ashaverma.dev" is their portfolio wherever it's written; a project's address
+        # on it ("radar.ashaverma.dev") isn't.
+        for url in list(contact.urls.values())[linked:]:
+            if _named_after(urlsplit(url).netloc.split(".")[0], name, whole=True):
+                hidden.append(url)
 
     _classify_links(contact, header_tokens, hidden)
     return MaskedResume(text=text, contact=contact)
@@ -568,4 +628,4 @@ def mask_known(text: str, contact: ContactDetails) -> str:
     url_keys = {_url_key(url): token for token, url in contact.urls.items()}
     text = _mask_urls(text, contact, url_keys)
     text = _mask_phones(text, contact)
-    return _mask_name(text, contact.name)
+    return _mask_usernames(_mask_name(text, contact.name), contact, url_keys)

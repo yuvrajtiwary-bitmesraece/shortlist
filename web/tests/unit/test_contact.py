@@ -260,6 +260,49 @@ def test_other_big_words_dont_replace_the_name_at_the_top(big: list[list[str]]) 
     assert "Asha" not in result.text
 
 
+@pytest.mark.parametrize(
+    ("line", "masked", "url"),
+    [
+        (
+            "LeetCode: asha_verma9 (Knight)",
+            "LeetCode: [URL_1] (Knight)",
+            "leetcode.com/u/asha_verma9",
+        ),
+        ("GitHub - ashav12.", "GitHub - [URL_1].", "github.com/ashav12"),
+        ("GitHub profile: @asha-verma", "GitHub profile: [URL_1]", "github.com/asha-verma"),
+        ("LinkedIn asha-verma-1a2b", "LinkedIn [URL_1]", "linkedin.com/in/asha-verma-1a2b"),
+        ("Live at radar.ashaverma.dev", "Live at [URL_1]", "radar.ashaverma.dev"),
+        ("instagram.com/asha.verma", "[URL_1]", "instagram.com/asha.verma"),
+        # A link that sat on the site's name or on the username isn't repeated.
+        ("Kaggle: ashaverma https://kaggle.com/av", "Kaggle: [URL_1]", "kaggle.com/av"),
+        ("Kaggle https://kaggle.com/av : ashaverma", "Kaggle [URL_1]", "kaggle.com/av"),
+    ],
+)
+def test_a_username_made_of_the_name_is_a_link(line: str, masked: str, url: str) -> None:
+    text = f"Asha Verma\nav01@example.com\nSkills\nPython\nExperience\nAcme\nTeam lead\n{line}"
+    result = split_contact(text)
+    assert result.text.splitlines()[-1] == masked
+    assert result.contact.urls == {"[URL_1]": f"https://{url}"}
+
+
+def test_the_persons_own_site_is_the_portfolio_and_a_project_on_it_is_not() -> None:
+    top = "Asha Verma\nav01@example.com\nSkills\nPython\nExperience\nAcme\nTeam lead\n"
+    result = split_contact(f"{top}Live at radar.ashaverma.dev\nashaverma.dev\nGitHub: ashav")
+    assert result.contact.portfolio == "https://ashaverma.dev"
+    assert result.contact.github_username == "ashav"
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["GitHub Actions, GitLab CI", "GitHub: Asha's bot", "HackerRank 5 star", "Node.js, ASP.NET"],
+)
+def test_other_words_after_a_site_stay(line: str) -> None:
+    text = f"Asha Verma\nav01@example.com\nSkills\nPython\nExperience\nAcme\nTeam lead\n{line}"
+    result = split_contact(text)
+    assert result.text.splitlines()[-1] == line
+    assert result.contact.urls == {}
+
+
 def test_a_company_above_the_name_is_not_the_name() -> None:
     text = f"Acme Payments\nBuilt REST APIs\nAsha Verma\nav01@example.com\n{BODY}"
     result = split_contact(text, None, "", [["Asha Verma"]])
@@ -359,6 +402,15 @@ def test_mask_known_reuses_tokens_and_adds_new_links() -> None:
     )
     assert out == f"{NAME_TOKEN}: [URL_1], [URL_2], {EMAIL_TOKEN}, {PHONE_TOKEN}"
     assert contact.urls["[URL_2]"] == "https://new.example/x"
+
+
+def test_mask_known_hides_a_username_typed_on_the_confirm_screen() -> None:
+    contact = ContactDetails(
+        name="Asha Verma", urls={"[URL_1]": "https://leetcode.com/u/ashaverma"}
+    )
+    text = mask_known("LeetCode: ashaverma, GitHub: ashaverma", contact)
+    assert text == "LeetCode: [URL_1], GitHub: [URL_2]"
+    assert contact.urls["[URL_2]"] == "https://github.com/ashaverma"
 
 
 def test_mask_private_keeps_project_links() -> None:
