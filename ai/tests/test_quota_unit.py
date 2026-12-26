@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from shortlist_ai import quota, sql
 from shortlist_ai.db import Database
-from shortlist_ai.embed.embedder import BATCH_SIZE, FakeEmbedder, GeminiEmbedder
+from shortlist_ai.embed.embedder import FakeEmbedder, GeminiEmbedder
 from shortlist_ai.llm import (
     FakeLLM,
     GeminiLLM,
@@ -129,13 +129,12 @@ async def test_a_counter_that_cant_be_written_doesnt_lose_the_answer() -> None:
     assert generation.value.text == "ok"
 
 
-async def test_embeddings_count_one_request_per_batch() -> None:
+async def test_embeddings_count_every_text_as_google_does() -> None:
     db = RecordingDB()
     embedder = quota.MeteredEmbedder(FakeEmbedder(), cast(Database, db), str(USER))
-    vectors = await embedder.embed([f"t{i}" for i in range(BATCH_SIZE * 2 + 1)], "document")
-    assert len(vectors) == BATCH_SIZE * 2 + 1
+    assert len(await embedder.embed([f"t{i}" for i in range(41)], "document")) == 41
     ((_, params),) = db.executed
-    assert params["requests"] == 3 and params["model"] == "fake-embedding"
+    assert params["requests"] == 41 and params["model"] == "fake-embedding"
     assert params["key_owner"] == str(USER)
     assert "embedding" in embedder.model  # how the budget tells embeddings apart
 
@@ -153,9 +152,9 @@ def account(**overrides: Any) -> quota.Account:
 @pytest.fixture
 def left(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """Shortlist's key today, and calls to the key's database helpers."""
-    world: dict[str, Any] = {"left": (400, 800), "touched": 0}
+    world: dict[str, Any] = {"left": 400, "touched": 0}
 
-    async def app_left(*_args: Any) -> tuple[int, int]:
+    async def app_left(*_args: Any) -> int:
         return world["left"]
 
     async def touch_key(*_args: Any) -> None:
@@ -175,7 +174,7 @@ async def choose(settings: Settings, found: quota.Account, **kwargs: Any) -> quo
 
 
 async def test_a_working_key_pays_for_everything(settings: Settings, left: dict[str, Any]) -> None:
-    left["left"] = (0, 0)  # Shortlist's budget doesn't matter
+    left["left"] = 0  # Shortlist's budget doesn't matter
     payer = await choose(settings, account(key_ciphertext="token", key_status="ok"))
     assert payer.billing == quota.OWN_KEY and payer.key_owner == str(USER)
     assert left["touched"] == 1
@@ -238,30 +237,28 @@ async def test_without_a_working_key_shortlists_key_pays(
 
 
 @pytest.mark.parametrize(
-    ("remaining", "calls", "embeds", "ok"),
+    ("remaining", "calls", "ok"),
     [
-        ((10, 2), quota.RUN_CALLS, quota.RUN_EMBEDS, True),
-        ((9, 800), quota.RUN_CALLS, quota.RUN_EMBEDS, False),  # less than one run
-        ((400, 1), quota.RUN_CALLS, quota.RUN_EMBEDS, False),
-        ((1, 0), 1, 0, True),  # one answer needs one call
-        ((0, 800), 1, 0, False),
+        (10, quota.RUN_CALLS, True),
+        (9, quota.RUN_CALLS, False),  # less than one run
+        (1, 1, True),  # one answer needs one call
+        (0, 1, False),
     ],
 )
 async def test_the_budget_needs_room_for_the_whole_request(
     settings: Settings,
     left: dict[str, Any],
-    remaining: tuple[int, int],
+    remaining: int,
     calls: int,
-    embeds: int,
     ok: bool,
 ) -> None:
     left["left"] = remaining
     found = account(is_staff=True)  # admins are inside the budget too
     if ok:
-        await choose(settings, found, calls=calls, embeds=embeds)
+        await choose(settings, found, calls=calls)
         return
     with pytest.raises(quota.Refused) as refused:
-        await choose(settings, found, calls=calls, embeds=embeds, now=utc(2026, 12, 7, 4, 30))
+        await choose(settings, found, calls=calls, now=utc(2026, 12, 7, 4, 30))
     assert refused.value.status_code == 429
     assert refused.value.message == quota.budget_used("1:30 pm IST")
 

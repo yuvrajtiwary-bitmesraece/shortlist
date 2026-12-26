@@ -53,7 +53,6 @@ class Settings(BaseSettings):
     # as web's, which shows the same answer before the click.
     trial_runs_per_user: int = 2
     app_daily_llm_budget: int = 400
-    app_daily_embed_budget: int = 800
     app_max_concurrent_runs: int = 2
 
     # Supabase Storage through its S3 API (private bucket). Unset: rendering a PDF fails

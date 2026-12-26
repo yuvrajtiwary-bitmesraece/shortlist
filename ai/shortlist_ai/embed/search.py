@@ -3,21 +3,30 @@
 """Hybrid evidence search (spec 3.4): vector top 20 + full-text top 20, fused with
 reciprocal rank fusion (k = 60), top 3 per query. Scoped to one user; archived items
 never match. All queries run concurrently.
+
+When Google won't embed the queries (its free limit is used up, or it's overloaded), the
+search goes by words alone instead of failing.
 """
 
 import asyncio
+import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
 from .. import sql
 from ..db import Database, vector_literal
+from ..llm import LLMError, LLMKeyInvalid
 from .embedder import Embedder
+
+logger = logging.getLogger(__name__)
 
 RRF_K = 60
 PER_LIST = 20
 MAX_QUERY_TERMS = 30
+WORDS_EXTRA = 2  # more hits per query when only words rank them, which they do less well
 
 
 @dataclass(frozen=True)
@@ -82,13 +91,38 @@ async def _search_one(
     return rrf(rows, top=top)
 
 
+async def _search_words(db: Database, user_id: UUID, query: str, top: int) -> list[Hit]:
+    async with db.connection() as conn:
+        cursor = await conn.execute(
+            sql.WORD_CANDIDATES,
+            {"user_id": user_id, "text_query": or_query(query), "per_list": PER_LIST},
+        )
+        rows = await cursor.fetchall()
+    return rrf(rows, top=top)
+
+
 async def search(
-    db: Database, embedder: Embedder, user_id: UUID, queries: list[str], top: int = 3
+    db: Database,
+    embedder: Embedder,
+    user_id: UUID,
+    queries: list[str],
+    top: int = 3,
+    by_words: Callable[[], None] | None = None,
 ) -> list[list[Hit]]:
-    """Top evidence per query, in query order. One embedding call for all queries."""
+    """Top evidence per query, in query order. One embedding call for all queries.
+    `by_words` is told when the search had to do without vectors."""
     if not queries:
         return []
-    embeddings = await embedder.embed(queries, "query")
+    try:
+        embeddings = await embedder.embed(queries, "query")
+    except LLMKeyInvalid:
+        raise  # the user has to add their key again; nothing else would tell them
+    except LLMError as exc:
+        logger.warning("searching by words only: %s", type(exc).__name__)
+        if by_words is not None:
+            by_words()
+        words = (_search_words(db, user_id, q, top + WORDS_EXTRA) for q in queries)
+        return list(await asyncio.gather(*words))
     return list(
         await asyncio.gather(
             *(_search_one(db, user_id, q, e, top) for q, e in zip(queries, embeddings, strict=True))

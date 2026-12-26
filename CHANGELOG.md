@@ -12,6 +12,8 @@ Notable changes to Shortlist. The format follows [Keep a Changelog](https://keep
 
 ### Fixed
 
+- Several people signing up in the same minute no longer stop each other's fit checks. Google counts every resume line as one of 100 searches a minute, so Shortlist now counts them the same way, waits out a short limit, and matches your lines by their words when the day's free limit is used up.
+- A resume with more than 100 lines is indexed for search. When the limit stopped it half-way, the finished half was thrown away on every try.
 - A job read from a career page keeps its title and company, which the page's main text often leaves out.
 - A link to a job that was taken down, or to a list of jobs, says so instead of saving that page as the job.
 - The Stats page and long file names fit a phone's screen.

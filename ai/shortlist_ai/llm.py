@@ -61,6 +61,20 @@ PACIFIC = ZoneInfo("America/Los_Angeles")  # Gemini's daily quotas reset at its 
 _SPENT_FOR_DAY: dict[tuple[str, str], float] = {}
 
 
+def spent_today(key: str, model: str) -> bool:
+    until = _SPENT_FOR_DAY.get((key, model))
+    if until is None:
+        return False
+    if _wall() >= until:
+        _SPENT_FOR_DAY.pop((key, model), None)
+        return False
+    return True
+
+
+def mark_spent(key: str, model: str) -> None:
+    _SPENT_FOR_DAY[(key, model)] = next_pacific_midnight(_wall())
+
+
 def next_pacific_midnight(now: float) -> float:
     today = datetime.fromtimestamp(now, PACIFIC).date()
     midnight = datetime.combine(today + timedelta(days=1), datetime.min.time(), tzinfo=PACIFIC)
@@ -90,6 +104,17 @@ class Backoff:
             return False
         await asyncio.sleep(self._pause)
         self._pause = min(self._pause * 2, MAX_TRANSIENT_WAIT_S)
+        return True
+
+    async def wait_out(self, seconds: float | None) -> bool:
+        """Wait as long as Google asked (a per-minute limit), if the budget has room for
+        that and one more attempt. Unknown: a pause like any other."""
+        if seconds is None:
+            return await self.wait()
+        pause = max(seconds, TRANSIENT_WAIT_S)
+        if self.remaining() - pause < MIN_ATTEMPT_S:
+            return False
+        await asyncio.sleep(pause)
         return True
 
 
@@ -276,15 +301,6 @@ class RetryingLLM:
         self._budget_s = budget_s  # web waits 55 s for its synchronous calls
         self._key = key  # key_tag(): whose daily limits _SPENT_FOR_DAY remembers
 
-    def _spent_today(self, model: str) -> bool:
-        until = _SPENT_FOR_DAY.get((self._key, model))
-        if until is None:
-            return False
-        if _wall() >= until:
-            _SPENT_FOR_DAY.pop((self._key, model), None)
-            return False
-        return True
-
     async def _call_once[M: BaseModel](
         self, model: str, schema: type[M], system: str, user: str, max_output_tokens: int
     ) -> Generation[M]:
@@ -303,7 +319,7 @@ class RetryingLLM:
         daily quota ran out isn't asked again on this key until Google's day ends."""
         chain = self._router.models_for(task)
         primary = set(chain[:2])
-        models = [m for m in chain if not self._spent_today(m)]
+        models = [m for m in chain if not spent_today(self._key, m)]
         backoff = Backoff(self._budget_s)
         waited: set[str] = set()
         rate_limited = any(m not in models for m in primary)
@@ -326,7 +342,7 @@ class RetryingLLM:
                 logger.info("llm rate limited task=%s model=%s retry_after=%s daily=%s",
                             task, model, wait, hit.daily)  # fmt: skip
                 if hit.daily:
-                    _SPENT_FOR_DAY[(self._key, model)] = next_pacific_midnight(_wall())
+                    mark_spent(self._key, model)
                     if model in primary:
                         daily.add(model)
                     models.remove(model)

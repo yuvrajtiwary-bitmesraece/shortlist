@@ -6,10 +6,11 @@ Service token only: the web service decides which user is asking. The browser ne
 calls these directly. Both run on the user's own Gemini key if they saved one (delta
 2026-12-08; same embedding model, so the vectors stay comparable), else on Shortlist's
 key: counted in today's usage, but not blocked by the budget (evidence must be
-searchable for any run to work). If Google refuses the user's key or it hits its daily
-limit, Shortlist's key steps in.
+searchable for any run to work). If Google refuses the user's key, Shortlist's key steps
+in.
 """
 
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -63,12 +64,12 @@ class SearchResponse(BaseModel):
 def _ai_error(exc: LLMError) -> HTTPException:
     if isinstance(exc, LLMOverloaded):
         return overloaded()
-    code = (
-        status.HTTP_429_TOO_MANY_REQUESTS
-        if isinstance(exc, LLMRateLimited)
-        else status.HTTP_502_BAD_GATEWAY
-    )
-    return HTTPException(code, exc.message)
+    if isinstance(exc, LLMRateLimited):
+        message = exc.message  # an own key's says which limit (quota.own_first)
+        if exc.daily and message == LLMRateLimited.message:
+            message = quota.embeds_used(quota.reset_label(datetime.now(quota.PACIFIC)))
+        return HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, message)
+    return HTTPException(status.HTTP_502_BAD_GATEWAY, exc.message)
 
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]

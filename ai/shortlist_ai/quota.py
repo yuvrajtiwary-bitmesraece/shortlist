@@ -8,8 +8,9 @@
 - A saved key that stopped working: runs and answers stop with "add it again"; there's
   no silent switch to Shortlist's key (except for admins, who are on it anyway).
 - Everyone else: Shortlist's key ("app"), counted per Pacific day in llm_usage_daily,
-  inside APP_DAILY_LLM_BUDGET and APP_DAILY_EMBED_BUDGET. Admins (ADMIN_EMAILS) pay as
-  "owner": no trial limit, still inside the budget.
+  inside APP_DAILY_LLM_BUDGET. Admins (ADMIN_EMAILS) pay as "owner": no trial limit,
+  still inside the budget. Embeddings are counted too (web's status page shows them),
+  but running out of them stops nothing: searches go by words then (embed/search.py).
 
 Web reads the same table and shows the same answer before the click
 (web/shortlist/runs/trials.py).
@@ -19,7 +20,6 @@ logged, never returned and never put in a prompt.
 """
 
 import logging
-import math
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -31,7 +31,7 @@ from pydantic import BaseModel
 
 from . import crypto, sql
 from .db import Database
-from .embed.embedder import BATCH_SIZE, Embedder, GeminiEmbedder, Kind
+from .embed.embedder import Embedder, GeminiEmbedder, Kind
 from .llm import GeminiLLM, Generation, LLMClient, LLMError, LLMKeyInvalid, LLMRateLimited, Task
 from .settings import Settings
 
@@ -42,9 +42,8 @@ IST = ZoneInfo("Asia/Kolkata")
 
 APP = "app"  # llm_usage_daily.key_owner for Shortlist's own key
 
-# Enough left for one whole run (spec 3.12: about 10 calls; the run's search queries).
+# Enough left for one whole run (spec 3.12: about 10 calls).
 RUN_CALLS = 10
-RUN_EMBEDS = 2
 
 OWNER, OWN_KEY, TRIAL = "owner", "own_key", "trial"
 
@@ -84,6 +83,10 @@ def budget_used(reset: str) -> str:
         "Today's free runs are used up. Add your free Gemini key (2 minutes) or try again "
         f"after {reset}."
     )
+
+
+def embeds_used(reset: str) -> str:
+    return f"Today's free search indexing is used up; it's back at {reset}."
 
 
 def daily_limit(reset: str) -> str:
@@ -138,17 +141,13 @@ async def account(db: Database, user_id: UUID, job_id: UUID) -> Account | None:
     )
 
 
-async def app_left(db: Database, settings: Settings, now: datetime) -> tuple[int, int]:
-    """(LLM calls, embedding requests) left on Shortlist's key today."""
+async def app_left(db: Database, settings: Settings, now: datetime) -> int:
+    """LLM calls left on Shortlist's key today."""
     async with db.connection() as conn:
         cursor = await conn.execute(sql.APP_USAGE_TODAY, {"day": pacific_today(now)})
         row = await cursor.fetchone()
-    llm = int(row["llm"]) if row else 0
-    embed = int(row["embed"]) if row else 0
-    return (
-        max(0, settings.app_daily_llm_budget - llm),
-        max(0, settings.app_daily_embed_budget - embed),
-    )
+    used = int(row["llm"]) if row else 0
+    return max(0, settings.app_daily_llm_budget - used)
 
 
 async def record(
@@ -207,7 +206,7 @@ class MeteredLLM:
 
 
 class MeteredEmbedder:
-    """Counts each embedding request (one per batch of up to BATCH_SIZE texts)."""
+    """Counts embeddings as Google does: every text is one request, batched or not."""
 
     def __init__(self, inner: Embedder, db: Database | None, key_owner: str) -> None:
         self._inner = inner
@@ -218,9 +217,8 @@ class MeteredEmbedder:
     async def embed(self, texts: list[str], kind: Kind) -> list[list[float]]:
         vectors = await self._inner.embed(texts, kind)
         if self._db is not None and texts:
-            requests = math.ceil(len(texts) / BATCH_SIZE)
             await record(
-                self._db, self.key_owner, self.model, datetime.now(PACIFIC), requests=requests
+                self._db, self.key_owner, self.model, datetime.now(PACIFIC), requests=len(texts)
             )
         return vectors
 
@@ -352,11 +350,10 @@ async def choose(
     app_embedder: Embedder,
     *,
     calls: int,
-    embeds: int = 0,
     now: datetime | None = None,
 ) -> Payer:
     """Own key if saved; otherwise Shortlist's key if today's budget has room for
-    `calls` LLM calls and `embeds` embedding requests. Raises Refused."""
+    `calls` LLM calls. Raises Refused."""
     if found.has_key:
         key = own_key(settings, found)
         if key is not None:
@@ -365,8 +362,7 @@ async def choose(
         if not found.is_staff:
             raise Refused(403, KEY_INVALID)
     moment = now or datetime.now(PACIFIC)
-    llm_left, embed_left = await app_left(db, settings, moment)
-    if llm_left < calls or embed_left < embeds:
+    if await app_left(db, settings, moment) < calls:
         raise Refused(429, budget_used(reset_label(moment)))
     return app_payer(db, OWNER if found.is_staff else TRIAL, app_llm, app_embedder)
 
@@ -402,16 +398,13 @@ async def for_request(
     app_embedder: Embedder,
     *,
     calls: int,
-    embeds: int = 0,
 ) -> Payer:
     """Who pays for one request about a job (parsing, answers, follow-ups). Raises
     Refused: 404 if the job isn't the user's."""
     found = await account(db, user_id, job_id)
     if found is None:
         raise Refused(404, "We couldn't find that job.")
-    return await choose(
-        db, settings, user_id, found, app_llm, app_embedder, calls=calls, embeds=embeds
-    )
+    return await choose(db, settings, user_id, found, app_llm, app_embedder, calls=calls)
 
 
 async def on_failure(db: Database, user_id: UUID, billing: str, exc: LLMError) -> str | None:

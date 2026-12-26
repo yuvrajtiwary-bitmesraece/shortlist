@@ -19,6 +19,7 @@ from shortlist_ai.db import Database
 from shortlist_ai.embed.embedder import FakeEmbedder, Kind
 from shortlist_ai.embed.search import search
 from shortlist_ai.embed.store import embed_pending
+from shortlist_ai.llm import LLMRateLimited
 
 from .conftest import service_headers
 
@@ -178,6 +179,28 @@ async def test_text_only_items_are_still_found(db: Database, users: list[uuid.UU
     (hits,) = await search(db, FakeEmbedder(), alice, ["Terraform"])
     assert [h.text for h in hits] == ["Wrote Terraform modules for AWS ECS deployments"]
     assert hits[0].vector_rank is None and hits[0].text_rank == 1
+
+
+async def test_search_goes_by_words_when_google_wont_embed_the_query(
+    db: Database, users: list[uuid.UUID]
+) -> None:
+    alice, bob = users
+    await _insert_evidence(db, alice, BULLETS)
+    await _insert_evidence(db, bob, ["Built Django APIs"])
+    await embed_pending(db, FakeEmbedder(), alice)
+
+    class UsedUp(FakeEmbedder):
+        async def embed(self, texts: list[str], kind: Kind) -> list[list[float]]:
+            raise LLMRateLimited(daily=True)
+
+    told: list[bool] = []
+    (django, kotlin) = await search(
+        db, UsedUp(), alice, ["Django REST APIs", "Kotlin"], by_words=lambda: told.append(True)
+    )
+    assert django[0].text == BULLETS[0]
+    assert (django[0].vector_rank, django[0].text_rank) == (None, 1)
+    assert "Built Django APIs" not in [h.text for h in django]  # Bob's
+    assert kotlin == [] and told == [True]
 
 
 async def test_endpoints_end_to_end(app: FastAPI, db: Database, users: list[uuid.UUID]) -> None:

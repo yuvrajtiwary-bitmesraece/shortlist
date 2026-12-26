@@ -2,17 +2,29 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import math
 import uuid
-from typing import Any
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from shortlist_ai import llm as llm_module
+from shortlist_ai import sql
+from shortlist_ai.api import evidence as evidence_api
+from shortlist_ai.db import Database
 from shortlist_ai.embed import embedder as embedder_module
-from shortlist_ai.embed.embedder import FakeEmbedder, GeminiEmbedder, with_prefix
-from shortlist_ai.embed.search import or_query, rrf
-from shortlist_ai.llm import LLMOverloaded
+from shortlist_ai.embed.embedder import (
+    BATCH_SIZE,
+    FakeEmbedder,
+    GeminiEmbedder,
+    Kind,
+    with_prefix,
+)
+from shortlist_ai.embed.search import or_query, rrf, search
+from shortlist_ai.embed.store import catch_up, embed_pending
+from shortlist_ai.llm import LLMError, LLMKeyInvalid, LLMOverloaded, LLMRateLimited
 from shortlist_ai.settings import Settings
 
 from .conftest import SECRET, service_headers
@@ -238,6 +250,185 @@ async def test_gemini_embedder_overloaded_for_the_whole_budget_says_so(
     with pytest.raises(LLMOverloaded):
         await GeminiEmbedder(settings, "k").embed(["a"], "document")
     assert sum(slept) <= settings.llm_retry_budget_s
+
+
+def limited(quota_id: str, delay: str | None) -> dict[str, Any]:
+    details: list[dict[str, Any]] = [
+        {
+            "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+            "violations": [{"quotaId": quota_id, "quotaValue": "100"}],
+        }
+    ]
+    if delay:
+        details.append({"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": delay})
+    return {
+        "error": {
+            "code": 429,
+            "message": "You exceeded your current quota.",
+            "status": "RESOURCE_EXHAUSTED",
+            "details": details,
+        }
+    }
+
+
+PER_MINUTE = "EmbedContentRequestsPerMinutePerUserPerProjectPerModel-FreeTier"
+PER_DAY = "EmbedContentRequestsPerDayPerUserPerProjectPerModel-FreeTier"
+
+
+@pytest.fixture
+def refusing(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """A client that answers 429 to its first `times` calls. Returns the pauses made and
+    the calls Google saw."""
+    from google import genai
+    from google.genai import errors
+
+    slept: list[float] = []
+    asked: list[int] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr(llm_module.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(llm_module, "_now", lambda: sum(slept))
+    monkeypatch.setattr(llm_module, "_SPENT_FOR_DAY", {})
+
+    def install(times: int, quota_id: str, delay: str | None) -> tuple[list[float], list[int]]:
+        class Limited(FakeModels):
+            async def embed_content(self, *, model: str, contents: list[Any], config: Any) -> Any:
+                asked.append(len(contents))
+                if len(asked) <= times:
+                    raise errors.ClientError(429, limited(quota_id, delay))
+                return await super().embed_content(model=model, contents=contents, config=config)
+
+        class Client(FakeClient):
+            def __init__(self, **kwargs: Any) -> None:
+                super().__init__(**kwargs)
+                self.aio.models = Limited()
+
+        monkeypatch.setattr(genai, "Client", Client)
+        return slept, asked
+
+    return install
+
+
+def gemini() -> GeminiEmbedder:
+    return GeminiEmbedder(Settings(_env_file=None, ai_jwt_secret=SECRET, gemini_api_key="k"), "k")
+
+
+async def test_a_per_minute_limit_is_waited_out(refusing: Any) -> None:
+    slept, asked = refusing(1, PER_MINUTE, "31s")
+    assert len(await gemini().embed(["a", "b"], "document")) == 2
+    assert slept == [31.0] and asked == [2, 2]
+
+
+async def test_a_search_doesnt_wait_that_long(refusing: Any) -> None:
+    slept, asked = refusing(1, PER_MINUTE, "31s")
+    with pytest.raises(LLMRateLimited) as limit:
+        await gemini().embed(["a"], "query")
+    assert not limit.value.daily and slept == [] and asked == [1]
+
+
+async def test_a_limit_with_no_delay_gets_short_pauses(refusing: Any) -> None:
+    slept, _ = refusing(2, PER_MINUTE, None)
+    assert len(await gemini().embed(["a"], "query")) == 1
+    assert slept == [1.0, 2.0]
+
+
+async def test_a_used_up_day_is_remembered(refusing: Any) -> None:
+    slept, asked = refusing(1, PER_DAY, "20s")
+    embedder = gemini()
+    for _ in range(2):
+        with pytest.raises(LLMRateLimited) as limit:
+            await embedder.embed(["a"], "document")
+        assert limit.value.daily
+    assert slept == [] and asked == [1]  # Google was asked once
+
+
+class EvidenceDB:
+    """Database's two statements for indexing: what's pending, and saving vectors."""
+
+    def __init__(self, texts: list[str]) -> None:
+        self.pending = {uuid.uuid4(): text for text in texts}
+        self.saves: list[int] = []
+
+    @asynccontextmanager
+    async def connection(self) -> AsyncIterator["EvidenceDB"]:
+        yield self
+
+    async def execute(self, statement: str, params: dict[str, Any]) -> "EvidenceDB":
+        if statement == sql.SET_EMBEDDINGS:
+            self.saves.append(len(params["ids"]))
+            for evidence_id in params["ids"]:
+                del self.pending[evidence_id]
+        return self
+
+    async def fetchall(self) -> list[dict[str, Any]]:
+        return [{"id": k, "text": v} for k, v in self.pending.items()]
+
+
+class Failing(FakeEmbedder):
+    """Answers `good` calls, then raises."""
+
+    def __init__(self, good: int, error: Exception) -> None:
+        super().__init__(dim=4)
+        self.good, self.error = good, error
+
+    async def embed(self, texts: list[str], kind: Kind) -> list[list[float]]:
+        if len(self.calls) >= self.good:
+            raise self.error
+        return await super().embed(texts, kind)
+
+
+async def test_batches_already_answered_are_kept_when_a_later_one_is_refused() -> None:
+    db = EvidenceDB([f"line {i}" for i in range(BATCH_SIZE * 2 + 10)])
+    user = uuid.uuid4()
+    # The third batch hits the minute's limit: two are saved, and the next call only
+    # asks for the rest. All of it used to be thrown away, on every try.
+    first = Failing(2, LLMRateLimited())
+    assert await embed_pending(cast(Database, db), first, user) == BATCH_SIZE * 2
+    assert db.saves == [BATCH_SIZE, BATCH_SIZE] and len(db.pending) == 10
+    assert await embed_pending(cast(Database, db), FakeEmbedder(dim=4), user) == 10
+    with pytest.raises(LLMRateLimited):  # nothing saved at all: the caller hears why
+        await embed_pending(cast(Database, EvidenceDB(["x"])), Failing(0, LLMRateLimited()), user)
+
+
+async def test_a_refused_key_is_heard_even_after_some_batches() -> None:
+    db = EvidenceDB([f"line {i}" for i in range(BATCH_SIZE + 1)])
+    with pytest.raises(LLMKeyInvalid):
+        await embed_pending(cast(Database, db), Failing(1, LLMKeyInvalid()), uuid.uuid4())
+
+
+async def test_catching_up_before_a_run_never_fails_it() -> None:
+    db = cast(Database, EvidenceDB(["x"]))
+    for error in (LLMRateLimited(daily=True), LLMOverloaded(), LLMError()):
+        await catch_up(db, Failing(0, error), uuid.uuid4())
+    with pytest.raises(LLMKeyInvalid):  # their key: the run has to say so
+        await catch_up(db, Failing(0, LLMKeyInvalid()), uuid.uuid4())
+
+
+async def test_a_refused_key_stops_a_search() -> None:
+    with pytest.raises(LLMKeyInvalid):
+        await search(cast(Database, None), Failing(0, LLMKeyInvalid()), uuid.uuid4(), ["Django"])
+
+
+def test_a_used_up_day_says_when_indexing_is_back(
+    app: FastAPI, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def no_own_key(*_args: Any) -> None:
+        return None
+
+    async def used_up(*_args: Any) -> int:
+        raise LLMRateLimited(daily=True)
+
+    monkeypatch.setattr(evidence_api.quota, "saved_payer", no_own_key)
+    monkeypatch.setattr(evidence_api, "embed_pending", used_up)
+    app.state.db = object()
+    body = {"user_id": str(uuid.uuid4())}
+    response = client.post("/v1/embed", json=body, headers=service_headers())
+    assert response.status_code == 429
+    assert response.json()["detail"].startswith(
+        "Today's free search indexing is used up; it's back at "
+    )
 
 
 def test_evidence_endpoints_need_a_database(client: TestClient) -> None:

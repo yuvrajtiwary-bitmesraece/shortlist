@@ -33,6 +33,7 @@ from uuid_utils.compat import uuid7
 
 from ... import crypto
 from ...embed.search import search
+from ...embed.store import catch_up
 from ...jobs import store as job_store
 from ...jobs.knockouts import Knockout, ProfileFacts, knockouts, question
 from ...jobs.schema import ParsedJob
@@ -55,6 +56,10 @@ MAX_DRAFTS = 3  # the first draft and at most 2 redrafts (spec 3.6 node 9)
 # A redraft runs only while drafts get better: one that fixed nothing is the model's
 # answer to that feedback, and asking again costs a draft and a check for the same.
 READY = "Your tailored resume and messages are ready."
+BY_WORDS = (
+    "Gemini couldn't help with the search this time, so we matched your lines by their "
+    "words. A line that says the same thing in other words may be missed."
+)
 
 
 class RunState(TypedDict, total=False):
@@ -154,13 +159,16 @@ def build(deps: Deps) -> StateGraph[RunState]:
             "retrieve_evidence",
             f"Searching your evidence for {len(reqs)} requirements…",
         )
+        user_id = UUID(state["user_id"])
+        await catch_up(deps.db, deps.embedder, user_id)
         # One embedding call for every requirement, then one search each, in parallel.
         results = await search(
             deps.db,
             deps.embedder,
-            UUID(state["user_id"]),
+            user_id,
             [r.query() for r in reqs],
             top=EVIDENCE_PER_REQUIREMENT,
+            by_words=lambda: emit("warning", "retrieve_evidence", BY_WORDS),
         )
         evidence = {
             req.id: [
