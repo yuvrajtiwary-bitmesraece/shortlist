@@ -67,6 +67,11 @@ def test_private_characters_become_bullets_and_spaces() -> None:
     assert pdf._plain(word) == "• Built REST APIs\n• Cut latency\nShortlist  "
 
 
+def test_the_biggest_words_are_kept_apart_from_the_rest() -> None:
+    assert pdf.extract_text(icon_resume()).big[0] == ["Asha Verma"]
+    assert pdf.extract_text(make_pdf()).big == []  # every line is as big as the next
+
+
 def test_a_hyphen_named_as_a_soft_one_stays_a_hyphen() -> None:
     # Fonts often share one glyph for both, and the exporter names the wrong one. Soft
     # hyphens were dropped: linkedin.com/in/ashaverma and github.com/ashav, someone else's.

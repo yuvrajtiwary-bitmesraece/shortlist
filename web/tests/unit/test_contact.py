@@ -220,6 +220,53 @@ def test_the_account_name_helps(top: str, account: str, name: str) -> None:
     assert "Verma" not in result.text and "Nunez" not in result.text
 
 
+SIDEBAR = "Contact\n+91 98765 43210\n{email}\nSkills\nPython, Django\n"
+BODY = "Backend Developer\nExperience\nAcme Payments\nBuilt REST APIs\nRain Radar\n"
+
+
+@pytest.mark.parametrize(
+    ("top", "big", "email", "account"),
+    [
+        # The biggest words on the page, though the sidebar's text comes first.
+        ("Asha Verma", [["Asha Verma"], ["Contact", "Skills"]], "av01@example.com", ""),
+        ("ASHA\nVERMA", [["ASHA", "VERMA"]], "av01@example.com", ""),
+        ("A S H A  V E R M A", [["A S H A  V E R M A"]], "av01@example.com", ""),
+        ("Asha Verma", [["Contact", "Asha Verma", "Skills"]], "av01@example.com", ""),
+        # Several names of one size: the one their email is made of.
+        ("Asha Verma", [["Acme Payments", "Asha Verma"]], "asha.verma@example.com", ""),
+        ("Asha", [["Asha"]], "asha@example.com", ""),
+        # Nothing is big: their email, or the name on their account.
+        ("Asha Verma", [], "asha.verma@example.com", ""),
+        ("Asha K. Verma", [], "av01@example.com", "Asha Verma"),
+    ],
+)
+def test_a_name_beside_a_sidebar_is_hidden(
+    top: str, big: list[list[str]], email: str, account: str
+) -> None:
+    text = f"{SIDEBAR.format(email=email)}{top}\n{BODY}"
+    result = split_contact(text, None, account, big)
+    assert result.contact.name.split()[0] == "Asha"
+    assert not any(word in result.text.casefold() for word in ("asha", "verma", "a s h a"))
+    assert "Acme Payments" in result.text
+
+
+@pytest.mark.parametrize(
+    "big", [[["Acme Payments", "Rain Radar"]], [["Core Strengths"]], [["Backend Developer"]]]
+)
+def test_other_big_words_dont_replace_the_name_at_the_top(big: list[list[str]]) -> None:
+    text = f"Asha Verma\nav01@example.com\nCore Strengths\nPython\n{BODY}"
+    result = split_contact(text, None, "", big)
+    assert result.contact.name == "Asha Verma"
+    assert "Asha" not in result.text
+
+
+def test_a_company_above_the_name_is_not_the_name() -> None:
+    text = f"Acme Payments\nBuilt REST APIs\nAsha Verma\nav01@example.com\n{BODY}"
+    result = split_contact(text, None, "", [["Asha Verma"]])
+    assert result.contact.name == "Asha Verma"
+    assert "Acme Payments" in result.text and "Asha" not in result.text
+
+
 @pytest.mark.parametrize(
     "first_line",
     [

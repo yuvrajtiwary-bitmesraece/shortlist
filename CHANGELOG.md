@@ -16,6 +16,7 @@ Notable changes to Shortlist. The format follows [Keep a Changelog](https://keep
 - Tapping "They replied" by mistake can be undone: reopening an application brings its follow-ups back, and Stats no longer counts the reply.
 - Several people signing up in the same minute no longer stop each other's fit checks. Google counts every resume line as one of 100 searches a minute, so Shortlist now counts them the same way, waits out a short limit, and matches your lines by their words when the day's free limit is used up.
 - A resume with more than 100 lines is indexed for search. When the limit stopped it half-way, the finished half was thrown away on every try.
+- Your name is also hidden in a resume with a sidebar, where the PDF's text starts with the contact details and the name comes later. It's found by its size on the page, your links and email, or the name on your account.
 - Your name is hidden from the AI however your resume's header is laid out: with accents (José, Łukasz), on two lines, next to your job title or pronouns, spaced out, or as a single word. Such names were missed and had to be typed in.
 - Resumes made in LaTeX with icons, or in Word, read cleanly. An icon right against your LinkedIn link used to spoil it ("linkedinlinkedin.com"), and Word's bullets left odd characters in your lines.
 - Your phone number and name stay hidden from the AI when the PDF has characters nobody sees between the letters, as Google Docs and Canva can leave. They used to slip through.
