@@ -83,9 +83,24 @@ def test_then_it_drops_the_lowest_ranked_lines_to_fit() -> None:
     assert len(items(doc, "experience")[0]["bullets"]) == 4  # input not mutated
 
 
-def test_rendering_gives_up_after_dropping_sixteen_lines() -> None:
-    rendered = renderer.render(_many_jobs(10), header(), "")
-    assert (rendered.pages, rendered.dropped) == (2, renderer.MAX_DROPS)
+def test_a_resume_that_can_never_be_one_page_keeps_every_line() -> None:
+    # It lost 16 lines and ran to two pages all the same (2026-12-26).
+    doc = _many_jobs(10)
+    rendered = renderer.render(doc, header(), "")
+    assert (rendered.pages, rendered.dropped, rendered.density) == (2, 0, 0)
+    assert rendered.content == doc
+    assert _text(rendered.pdf).count("Built and shipped the payments ledger") == 40
+
+
+def test_a_longer_one_takes_the_roomiest_layout_with_the_fewest_pages() -> None:
+    doc = _many_jobs(17)
+    rendered = renderer.render(doc, header(), "")
+    pages = [
+        renderer.page_count(renderer.compile_pdf(renderer.document(doc, header(), "", d)))
+        for d in range(renderer.MAX_DENSITY + 1)
+    ]
+    assert rendered.pages == min(pages) < max(pages)
+    assert rendered.density == pages.index(min(pages)) and rendered.dropped == 0
 
 
 @pytest.mark.parametrize(
