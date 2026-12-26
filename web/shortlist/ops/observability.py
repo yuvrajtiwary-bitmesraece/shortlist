@@ -29,7 +29,7 @@ from django.http import HttpRequest, HttpResponseBase
 
 TRACES_SAMPLE_RATE = 0.1
 _REQUEST_ID = re.compile(r"^[\w:.-]{1,128}$")
-EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # 9 to 15 digits with spaces, dots, dashes or brackets between; not a date or a decimal.
 PHONE = re.compile(r"(?<!\w)(?<!\d[.:])\+?\d(?:[\s().-]*\d){8,14}(?!\w|[.:]\d)")
 SHARE_LINK = re.compile(r"/r/[\w-]{6,}")

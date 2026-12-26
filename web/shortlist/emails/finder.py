@@ -413,13 +413,15 @@ def samples(seen: Sequence[Seen], names: Iterable[str]) -> list[tuple[str, str]]
 
 _DROP = re.compile(r"<(script|style|noscript|svg|template|head)\b.*?</\1\s*>", re.I | re.S)
 _ANGLED = re.compile(r"<([^<>\s@\"']{1,64}@[^<>\s\"']{1,255})>")  # Asha <asha@x.com>
+# "[^<>]": a tag ends where the next one starts, so a page full of "<a" isn't read again
+# from each of them.
 _CF_TAG = re.compile(
-    r"<a\b[^>]*?href=[\"']?/cdn-cgi/l/email-protection#([0-9a-f]{4,400})[^>]*>"
-    r"|<[a-z]+\b[^>]*?data-cfemail=[\"']?([0-9a-f]{4,400})[^>]*>[^<]*</[a-z]+\s*>",
+    r"<a\b[^<>]*?href=[\"']?/cdn-cgi/l/email-protection#([0-9a-f]{4,400})[^<>]*>"
+    r"|<[a-z]+\b[^<>]*?data-cfemail=[\"']?([0-9a-f]{4,400})[^<>]*>[^<]*</[a-z]+\s*>",
     re.I,
 )
-_MAILTO = re.compile(r"<a\b[^>]*?href=[\"']?mailto:([^\"'?>\s]+)[^>]*>", re.I)
-_TAG = re.compile(r"<[^>]*>")
+_MAILTO = re.compile(r"<a\b[^<>]*?href=[\"']?mailto:([^\"'?>\s]+)[^<>]*>", re.I)
+_TAG = re.compile(r"<[^<>]*>")
 
 
 def plain(page: str) -> str:
@@ -611,7 +613,7 @@ SHORT_PART = 2  # words in a path part whose single words count ("our-people")
 LEVEL_COST = 3
 _ENGLISH = frozenset({"en", "en-us", "en-gb", "en-in", "us", "in", "uk"})
 _FILE = re.compile(r"\.(?!html?$)[a-z0-9]{2,5}$")
-_HREF = re.compile(r"<a\b[^>]*?href=[\"']?([^\"'\s>#]+)", re.I)
+_HREF = re.compile(r"<a\b[^<>]*?href=[\"']?([^\"'\s>#]+)", re.I)
 _LOC = re.compile(r"<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)", re.I)
 _INDEX = re.compile(r"<sitemapindex\b", re.I)
 _GOOD_MAPS = ("page", "team", "company", "about", "people", "static", "main", "author")

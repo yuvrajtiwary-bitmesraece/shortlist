@@ -811,3 +811,11 @@ def test_a_site_named_like_the_company_or_like_its_group(
 def test_an_address_written_in_codes_is_read_as_people_see_it(written: str) -> None:
     """Gupshup's page gave "u003edpo@" as an address, 2026-12-25."""
     assert finder.addresses(written, "acme.com") == ["careers@acme.com"]
+
+
+@pytest.mark.parametrize("unit", ["<a ", "<", "<b data-x "])
+def test_a_page_of_broken_tags_is_read_quickly(unit: str) -> None:
+    page = unit * (300_000 // len(unit)) + '<a class="x" href="mailto:asha@example.com">Mail</a>'
+    started = time.process_time()
+    assert "asha@example.com" in finder.plain(page)
+    assert time.process_time() - started < 5

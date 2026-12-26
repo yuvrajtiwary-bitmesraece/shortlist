@@ -60,8 +60,8 @@ LEVELS = (
     ("manager", re.compile(r"\b(manager|mgr|team lead|tech lead|engineering lead)\b", re.I)),
     ("senior", re.compile(r"\b(senior|sr|staff|principal|lead)\b", re.I)),
 )
-_LINKEDIN_TAIL = re.compile(r"\s*[|\-–—]\s*linkedin\s*$", re.I)
-_SEPARATOR = re.compile(r"\s+[|\-–—·]\s+")
+_LINKEDIN_TAIL = re.compile(r"(?<!\s)\s*[|\-–—]\s*linkedin\s*$", re.I)
+_SEPARATOR = re.compile(r"(?<!\s)\s+[|\-–—·]\s+")
 MAX_BREAK_DAYS = 92  # between two roles at one company; dates are often just months
 _OPEN_END = frozenset({"", "present", "current", "now", "none", "null"})
 

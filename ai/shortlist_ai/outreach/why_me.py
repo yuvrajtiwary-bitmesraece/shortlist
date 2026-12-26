@@ -43,7 +43,7 @@ CLICHES = (
 _EMOJI = re.compile("[\U0001f000-\U0001faff☀-➿️]")
 # A hidden link in the user's evidence. It means nothing in a message or an answer, and
 # the model is told to keep such tokens, so they're taken out before and after.
-_LINK_TOKEN = re.compile(r"\s*[(\[]?\[URL_\d+\][)\]]?")
+_LINK_TOKEN = re.compile(r"(?<!\s)\s*[(\[]?\[URL_\d+\][)\]]?")
 _TAGS = re.compile(r"</?\s*(job|proven|evidence|questions)\s*>", re.I)
 
 

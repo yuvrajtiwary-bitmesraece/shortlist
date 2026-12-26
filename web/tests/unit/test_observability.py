@@ -4,6 +4,7 @@
 
 import json
 import logging
+import time
 from typing import Any
 
 from django.http import HttpRequest, HttpResponse
@@ -141,3 +142,12 @@ def test_sentry_events_never_carry_a_gemini_key() -> None:
     key = "AI" + "za" + "Sy" + "k" * 33  # built here, so no key-shaped text in the source
     masked = observability.mask_text(f"403 Consumer 'api_key:{key}' has been suspended")
     assert key not in masked and "api_key:[key]" in masked
+
+
+def test_a_long_run_of_letters_is_cleaned_quickly() -> None:
+    started = time.process_time()
+    assert (
+        observability.EMAIL.sub("[email]", "a" * 200_000 + " asha.v+x@example.com")
+        == "a" * 200_000 + " [email]"
+    )
+    assert time.process_time() - started < 2

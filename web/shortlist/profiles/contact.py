@@ -10,6 +10,7 @@ back on the user's own pages and PDF without the model ever seeing them.
 
 import re
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -21,8 +22,10 @@ PHONE_TOKEN = "[PHONE]"  # noqa: S105
 
 HEADER_LINES = 6  # the name and contact line(s) live at the top
 
+# The counts in these patterns are limits ({1,63} is the longest a part of an address can
+# be): with "+", a long run such as "a.a.a.a…" was read again from each of its letters.
 _EMAIL = re.compile(
-    r"(?:mailto:)?\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b"
+    r"(?:mailto:)?\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b"
 )
 
 # Hosts people write without http:// or www. on resumes.
@@ -36,7 +39,7 @@ _BARE_HOSTS = (
 )
 _URL = re.compile(
     r"(?:https?://|www\.)[^\s<>()\[\]{}|\"']+"
-    rf"|\b(?:[a-z0-9-]+\.)*(?:{_BARE_HOSTS})(?:/[^\s<>()\[\]{{}}|\"']*)?",
+    rf"|\b(?:[a-z0-9-]{{1,63}}\.){{0,4}}(?:{_BARE_HOSTS})(?:/[^\s<>()\[\]{{}}|\"']*)?",
     re.IGNORECASE,
 )
 _URL_TRAILING = ".,;:!?)]}'\""
@@ -44,7 +47,7 @@ _URL_TRAILING = ".,;:!?)]}'\""
 # while "socket.io" in a bullet is a library, so the body only uses the list above. The
 # name before the ending has 2+ letters: "B.Tech" and "M.Com" are degrees, not sites.
 _HEADER_DOMAIN = re.compile(
-    r"\b(?!(?:asp|ado|vb)\.net\b)(?:[a-z0-9-]+\.)*[a-z0-9-]{2,}\.(?:com|in|dev|io|me|app|tech|xyz|org|net|co|ai|site|page|blog"
+    r"\b(?!(?:asp|ado|vb)\.net\b)(?:[a-z0-9-]{1,63}\.){0,4}[a-z0-9-]{2,63}\.(?:com|in|dev|io|me|app|tech|xyz|org|net|co|ai|site|page|blog"
     r"|online|codes|cloud|live|space|work|info)(?:/[^\s<>()\[\]{}|\"']*)?(?![\w@])",
     re.IGNORECASE,
 )
@@ -103,7 +106,7 @@ _NAME_TAIL = re.compile(
 # How a contact line starts or reads, to tell a one-word name from a one-word heading.
 _CONTACT_LINE = re.compile(r"@|\d{5}|linkedin|github|\+\d", re.IGNORECASE)
 MAX_NAME_WORDS = 6
-_HEADER_SEPARATORS = re.compile(r"\s*(?:\||•|·|◦|▪|,|;|–|—| - |\t)\s*")
+_HEADER_SEPARATORS = re.compile(r"\s{0,20}(?:\||•|·|◦|▪|,|;|–|—| - |\t)\s{0,20}")
 
 _SOCIAL_HOSTS: tuple[str, ...] = (
     "linkedin.com", "github.com", "gitlab.com", "leetcode.com", "codeforces.com",
@@ -352,26 +355,33 @@ def _fold(word: str) -> str:
     return "".join(c for c in plain if c.isalnum())
 
 
+def _runs(words: list[str], known: set[str]) -> Iterator[str]:
+    """Runs of name words that start and end with a known one, with up to two others
+    between two of them."""
+    run: list[str] = []
+    between: list[str] = []
+    for word in [*words, ""]:
+        if _is_name_word(word) and _fold(word) in known:
+            run += [*between, word]
+            between = []
+        elif run and _is_name_word(word) and len(between) < 2:
+            between.append(word)
+        else:
+            if len({_fold(w) for w in run} & known) >= 2:
+                yield " ".join(run)
+            run, between = [], []
+
+
 def _account_name(lines: list[str], account: str) -> str:
-    """The lines' words that match the name on the user's account, with up to two
-    between them ("Asha K. Verma" for "Asha Verma"), or ""."""
+    """The lines' words that match the name on the user's account ("Asha K. Verma" for
+    "Asha Verma"), or ""."""
     known = {f for w in account.split() if len(f := _fold(w)) > 1 and f.isalpha()}
     if len(known) < 2:
         return ""
-    best = ""
     for i, line in enumerate(lines):
         # A big name is often set on two lines.
         words = " ".join([line, *lines[i + 1 : i + 2]]).split()
-        at = [n for n, w in enumerate(words) if _fold(w) in known and _NAME_WORD.match(w)]
-        for start in at:
-            end = start
-            for n in at:
-                if end < n <= end + 3:
-                    end = n
-            found = words[start : end + 1]
-            if len({_fold(w) for w in found} & known) >= 2 and all(map(_is_name_word, found)):
-                best = max(best, " ".join(found), key=len)
-        if best:
+        if best := max(_runs(words, known), key=len, default=""):
             return best
     return ""
 

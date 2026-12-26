@@ -4,6 +4,7 @@
 
 import json
 import logging
+import time
 from typing import Any, TypedDict
 from uuid import uuid4
 
@@ -287,3 +288,10 @@ def test_logs_are_json_with_the_request_id(capsys: pytest.CaptureFixture[str]) -
         structlog.contextvars.reset_contextvars(**tokens)
     assert line["event"] == "hello n" and line["request_id"] == "rid-1"
     assert line["level"] == "info" and line["logger"] == "shortlist_ai.x"
+
+
+def test_a_long_run_of_letters_is_cleaned_quickly() -> None:
+    started = time.process_time()
+    text = "a" * 200_000
+    assert tracing.EMAIL.sub("[email]", f"{text} asha.v+x@example.com") == f"{text} [email]"
+    assert time.process_time() - started < 2
