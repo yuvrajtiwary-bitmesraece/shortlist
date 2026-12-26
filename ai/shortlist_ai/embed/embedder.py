@@ -7,6 +7,11 @@ Verified 2026-12-06 (docs/spec-deltas.md):
   documents "title: none | text: …", queries "task: search result | query: …".
 - A list of strings is embedded as ONE aggregated vector. Each text must be its own
   Content to get one vector per text.
+
+Google counts every text as one request (AI Studio, 2026-12-26: the busiest minute shows
+40 for one resume's batch), against 100 a minute and 1,000 a day on the free tier. So a
+batch is half a minute's worth, a per-minute limit is waited out, and a used-up day is
+remembered instead of asked about again.
 """
 
 import asyncio
@@ -23,12 +28,16 @@ from ..llm import (
     LLMKeyInvalid,
     LLMOverloaded,
     LLMRateLimited,
+    RateLimitHit,
     TransientError,
     daily_quota_hit,
     google_reason,
     key_rejected,
+    key_tag,
+    mark_spent,
     network_errors,
     retry_delay_seconds,
+    spent_today,
 )
 from ..settings import Settings
 
@@ -36,7 +45,10 @@ logger = logging.getLogger(__name__)
 
 Kind = Literal["document", "query"]
 
-BATCH_SIZE = 100  # not documented for this model; 100 is the classic batchEmbedContents cap
+BATCH_SIZE = 50  # texts in one call; a full 100 needs a minute nobody else has touched
+# Searching can do without vectors (search.py goes by words then), so a search waits less
+# than evidence being indexed does.
+QUERY_BUDGET_S = 20.0
 
 
 def with_prefix(text: str, kind: Kind) -> str:
@@ -78,6 +90,7 @@ class GeminiEmbedder:
         self.model = settings.gemini_embed_model
         self._dim = settings.embed_dim
         self._api_key = api_key
+        self._key = key_tag(api_key)
         self._timeout_ms = settings.llm_call_timeout_s * 1000
         self._budget_s = settings.llm_retry_budget_s
         # One client per event loop, kept: building one costs ~40 ms of CPU (two HTTP
@@ -111,8 +124,7 @@ class GeminiEmbedder:
             )
         except errors.ClientError as exc:
             if exc.code == 429:
-                logger.info("embed rate limited retry_after=%s", retry_delay_seconds(exc))
-                raise LLMRateLimited(daily=daily_quota_hit(exc)) from exc
+                raise RateLimitHit(retry_delay_seconds(exc), daily=daily_quota_hit(exc)) from exc
             if exc.code in (401, 403) or (exc.code == 400 and key_rejected(exc)):
                 logger.warning("embed key refused model=%s %s", self.model, google_reason(exc))
                 raise LLMKeyInvalid() from exc
@@ -129,8 +141,11 @@ class GeminiEmbedder:
         return vectors
 
     async def embed(self, texts: list[str], kind: Kind) -> list[list[float]]:
+        if spent_today(self._key, self.model):
+            raise LLMRateLimited(daily=True)
         client = self._client()
-        backoff = Backoff(self._budget_s)  # shared by every batch of this call
+        budget = min(self._budget_s, QUERY_BUDGET_S) if kind == "query" else self._budget_s
+        backoff = Backoff(budget)  # shared by every batch of this call
         vectors: list[list[float]] = []
         for start in range(0, len(texts), BATCH_SIZE):
             batch = texts[start : start + BATCH_SIZE]
@@ -138,6 +153,13 @@ class GeminiEmbedder:
                 try:
                     vectors += await self._embed_batch(client, batch, kind)
                     break
+                except RateLimitHit as hit:
+                    logger.info("embed rate limited retry_after=%s daily=%s",
+                                hit.retry_after_s, hit.daily)  # fmt: skip
+                    if hit.daily:
+                        mark_spent(self._key, self.model)
+                    if hit.daily or not await backoff.wait_out(hit.retry_after_s):
+                        raise LLMRateLimited(daily=hit.daily) from hit
                 except TransientError as exc:
                     logger.info("embed transient error model=%s: %s", self.model, exc)
                     if not await backoff.wait():

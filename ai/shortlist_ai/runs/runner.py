@@ -154,7 +154,6 @@ async def create_run(
             app.llm,
             app.embedder,
             calls=quota.RUN_CALLS,
-            embeds=quota.RUN_EMBEDS,
             now=now,
         )
     except quota.Refused as exc:

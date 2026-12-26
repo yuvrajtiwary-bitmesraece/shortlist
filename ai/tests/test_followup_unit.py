@@ -185,12 +185,12 @@ def test_the_model_writes_it_while_the_budget_lasts(
 @pytest.mark.parametrize(
     ("who", "left"),
     [
-        (account(), (0, 800)),  # Shortlist's key: today's budget is used up
-        (account("invalid"), (400, 800)),  # their key stopped working
+        (account(), 0),  # Shortlist's key: today's budget is used up
+        (account("invalid"), 400),  # their key stopped working
     ],
 )
 def test_otherwise_it_is_their_template(
-    client: TestClient, stubbed: dict[str, Any], who: Any, left: tuple[int, int]
+    client: TestClient, stubbed: dict[str, Any], who: Any, left: int
 ) -> None:
     stubbed["account"], stubbed["left"] = who, left
     custom = "Hi {first_name}, any news on the {role} role? Thanks, {my_name}"

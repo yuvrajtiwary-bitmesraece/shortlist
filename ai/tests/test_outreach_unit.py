@@ -605,16 +605,16 @@ async def _quiet(*_args: Any, **_kwargs: Any) -> None:
 
 def stub_quota(monkeypatch: pytest.MonkeyPatch, world: dict[str, Any]) -> None:
     """Who pays, without a database: `account` (None: not the user's job) and `left`
-    (LLM calls, embedding requests left on Shortlist's key today)."""
+    (LLM calls left on Shortlist's key today)."""
 
     async def found(*_args: Any) -> quota.Account | None:
         return world["account"]
 
-    async def app_left(*_args: Any) -> tuple[int, int]:
+    async def app_left(*_args: Any) -> int:
         return world["left"]
 
     world.setdefault("account", account())
-    world.setdefault("left", (400, 800))
+    world.setdefault("left", 400)
     world["marked"] = []
 
     async def mark_key(_db: Any, _user: Any, status: str) -> None:
@@ -684,7 +684,7 @@ def test_answers_endpoint_returns_checked_answers(
 def test_answers_wait_when_todays_budget_is_used_up(
     client: TestClient, stubbed: dict[str, Any]
 ) -> None:
-    stubbed["left"] = (0, 800)
+    stubbed["left"] = 0
     response = client.post("/v1/answers", json=BODY, headers=service_headers())
     assert response.status_code == 429
     assert response.json()["detail"].startswith("Today's free runs are used up.")
@@ -696,7 +696,7 @@ def test_answers_wait_when_todays_budget_is_used_up(
 def test_answers_use_the_users_own_key_whatever_the_budget(
     client: TestClient, stubbed: dict[str, Any]
 ) -> None:
-    stubbed["account"], stubbed["left"] = account("ok"), (0, 0)
+    stubbed["account"], stubbed["left"] = account("ok"), 0
     stubbed["llm"].add("answer_questions", {"answers": [{"id": "q1", "answer": None}]})
     response = client.post("/v1/answers", json=BODY, headers=service_headers())
     assert response.status_code == 200, response.text  # fake mode: the fake stands in

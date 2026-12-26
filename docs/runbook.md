@@ -648,11 +648,6 @@ Since 2026-12-09 the key screens are text only: the screenshots read as clutter,
 
 - whether **Test and save** said "✓ Connected to Gemini." (or the exact message if not), and whether the deleted key gave "stopped working";
 - the free-run counts you saw after each run (2 → 1 → 0), and whether a run you stopped with **No** gave its run back;
-- after one real own-key run, the counts in both places for the same day, so I can check how Google counts embedding batches:
-  ```sql
-  select pacific_date, key_owner, model, requests from llm_usage_daily order by pacific_date desc, model;
-  ```
-  and AI Studio → **Usage** for that project (requests per model for the day);
 - whether **Delete everything** removed the account's PDF folder in Storage;
 - anything that looked wrong.
 
@@ -1097,11 +1092,13 @@ Users' own Gemini and Exa keys are theirs: they replace or delete them in **Sett
 
 There are two different "out of Gemini" situations, and a third that only looks like one.
 
-**1. Shortlist's own daily budget is used up** (`APP_DAILY_LLM_BUDGET`, default 400 calls; `APP_DAILY_EMBED_BUDGET`, default 800, counted per Pacific day):
+**1. Shortlist's own daily budget is used up** (`APP_DAILY_LLM_BUDGET`, default 400 calls, counted per Pacific day):
 - Users on a free run see "Today's free runs are used up. Add your free Gemini key (2 minutes) or try again after {time}." The time is midnight Pacific in IST: 13:30 IST in winter, 12:30 IST while the US is on daylight time. Admins are inside the same budget.
 - Users with their own Gemini key aren't affected.
 - `/status` shows today's count against the budget.
 - **What to do:** usually nothing; it resets by itself. If it happens most days, look at AI Studio's rate-limit page for the prod project and raise the budget only up to what Google shows there, leaving room for retries. Never turn on billing to get more.
+
+Embeddings (search) have their own free limit: 100 a minute and 1,000 a day, and Google counts **every resume line and every requirement** as one. A resume is about 40, a fit check up to 20. Running out stops nothing: a run matches lines by their words and says so on its timeline, and a new resume is indexed when its next run starts after the reset. `/status` shows today's count against `APP_DAILY_EMBED_BUDGET` (web only, a warning line for you).
 
 **2. Google refuses before Shortlist's budget is reached** (the project's free limits are lower than the budget, or a burst hits the per-minute limit):
 - Shortlist waits out a short retry delay once, then tries the fallback model (`GEMINI_MODEL_FALLBACK`), then fails with "Our AI is busy right now. Please try again in a few minutes." A failed free run gives its trial back.

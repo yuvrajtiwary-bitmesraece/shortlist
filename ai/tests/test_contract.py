@@ -36,6 +36,11 @@ SAMPLE_PARAMS = {
         "text_query": "django or postgres",
         "per_list": 20,
     },
+    "WORD_CANDIDATES": {
+        "user_id": uuid.uuid4(),
+        "text_query": "django or postgres",
+        "per_list": 20,
+    },
     "JOB_FOR_USER": {"job_id": uuid.uuid4(), "user_id": uuid.uuid4()},
     "PARSED_TWIN": {"job_id": uuid.uuid4()},
     "SAVE_PARSED_JOB": {

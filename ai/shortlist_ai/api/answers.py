@@ -52,7 +52,7 @@ async def answer_questions(
 ) -> dict[str, Any]:
     try:
         payer = await quota.for_request(
-            db, settings, body.user_id, body.job_id, llm, embedder, calls=1, embeds=1
+            db, settings, body.user_id, body.job_id, llm, embedder, calls=1
         )
     except quota.Refused as exc:
         raise HTTPException(exc.status_code, exc.message) from exc

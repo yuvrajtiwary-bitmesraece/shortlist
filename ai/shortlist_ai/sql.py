@@ -62,6 +62,19 @@ LEFT JOIN vec ON vec.id = hits.id
 LEFT JOIN fts ON fts.id = hits.id
 """
 
+# The same search without a query vector (Google's embedding limit was hit): words only.
+WORD_CANDIDATES = """
+SELECT id, text, source, source_ref, url, NULL::bigint AS vector_rank,
+       row_number() OVER (ORDER BY score DESC, id) AS text_rank
+FROM (
+    SELECT id, text, source, source_ref, url, ts_rank_cd(tsv, query) AS score
+    FROM evidence_items, websearch_to_tsquery('english', %(text_query)s) AS query
+    WHERE user_id = %(user_id)s AND archived_at IS NULL AND tsv @@ query
+    ORDER BY score DESC, id
+    LIMIT %(per_list)s
+) AS matched
+"""
+
 # --- Jobs (spec 3.5) ---
 
 # A job the user has in their inbox (user_jobs), never anyone else's.
@@ -216,10 +229,9 @@ SET requests = llm_usage_daily.requests + EXCLUDED.requests,
 
 # Shortlist's key today. Embedding models have "embedding" in their name.
 APP_USAGE_TODAY = """
-SELECT coalesce(sum(requests) FILTER (WHERE strpos(model, 'embedding') = 0), 0) AS llm,
-       coalesce(sum(requests) FILTER (WHERE strpos(model, 'embedding') > 0), 0) AS embed
+SELECT coalesce(sum(requests), 0) AS llm
 FROM llm_usage_daily
-WHERE pacific_date = %(day)s AND key_owner = 'app'
+WHERE pacific_date = %(day)s AND key_owner = 'app' AND strpos(model, 'embedding') = 0
 """
 
 # The user's own Gemini key, for calls that aren't about one job: reading their resume,
@@ -446,6 +458,7 @@ ALL_STATEMENTS = {
     "SET_EMBEDDINGS": SET_EMBEDDINGS,
     "ITERATIVE_SCAN": ITERATIVE_SCAN,
     "HYBRID_CANDIDATES": HYBRID_CANDIDATES,
+    "WORD_CANDIDATES": WORD_CANDIDATES,
     "JOB_FOR_USER": JOB_FOR_USER,
     "CLAIM_QUEUED_RUN": CLAIM_QUEUED_RUN,
     "RUN_STATUS": RUN_STATUS,

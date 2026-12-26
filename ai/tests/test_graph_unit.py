@@ -5,6 +5,7 @@ order, progress events, the knockout interrupt and both answers to it. The Postg
 version of the same flow is in test_runs_db.py (CI)."""
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -48,6 +49,8 @@ class World:
     evidence_count: int = 4
     reports: list[dict[str, Any]] = field(default_factory=list)
     searches: list[list[str]] = field(default_factory=list)
+    caught_up: int = 0
+    by_words: bool = False
 
 
 @pytest.fixture
@@ -66,8 +69,21 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         generation = await parse_job(llm, job.description)
         return generation.value, False, generation.model
 
-    async def search(_db: Any, _emb: Any, _user: uuid.UUID, queries: list[str], top: int) -> Any:
+    async def catch_up(_db: Any, _emb: Any, _user: uuid.UUID) -> None:
+        assert not state.searches  # before the search, or it couldn't find those lines
+        state.caught_up += 1
+
+    async def search(
+        _db: Any,
+        _emb: Any,
+        _user: uuid.UUID,
+        queries: list[str],
+        top: int,
+        by_words: Callable[[], None],
+    ) -> Any:
         state.searches.append(queries)
+        if state.by_words:
+            by_words()
         return [
             [
                 Hit(
@@ -90,6 +106,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(job_store, "job_for_user", job_for_user)
     monkeypatch.setattr(job_store, "profile_facts", profile_facts)
     monkeypatch.setattr(job_store, "ensure_parsed", ensure_parsed)
+    monkeypatch.setattr(graph_module, "catch_up", catch_up)
     monkeypatch.setattr(graph_module, "search", search)
     monkeypatch.setattr(run_store, "save_fit_report", save_fit_report)
     return state
@@ -121,6 +138,18 @@ async def drive(
 def start(run_id: uuid.UUID) -> tuple[dict[str, str], Any]:
     state = {"run_id": str(run_id), "user_id": str(uuid.uuid4()), "job_id": str(uuid.uuid4())}
     return state, {"configurable": {"thread_id": str(run_id)}}
+
+
+async def test_a_search_by_words_only_says_so(world: World) -> None:
+    world.by_words = True  # Google wouldn't embed the requirements
+    graph = compile_graph(FakeLLM({"parse_job": [PARSED], "fit_check": [FIT]}))
+    state, config = start(uuid.uuid4())
+    events, _ = await drive(graph, state, config)
+    warned = [e for e in events if e["type"] == "warning"]
+    assert [(e["step"], e["message"]) for e in warned] == [
+        ("retrieve_evidence", graph_module.BY_WORDS)
+    ]
+    assert world.caught_up == 1 and world.reports  # the run went on to its fit report
 
 
 async def test_a_job_without_deal_breakers_runs_straight_through(world: World) -> None:
