@@ -56,6 +56,7 @@ _STOPWORDS = frozenset({
 # fmt: on
 _URL_TOKEN = re.compile(r"^([(\[]?)(https?://\S+?)([.,;:!?)\]]*)$")
 _WORD = re.compile(r"^([(\[\"'\u201c\u2018]*)(.*?)([.,;:!?)\]\"'\u201d\u2019]*)$")
+_SEPARATORS = frozenset("-\u2013\u2014|:\u2022\u00b7")
 _PUNCT_RUN = re.compile(r"[.,;:]{2,}")
 _LABELS = {  # the first that matches wins: a subdomain before its domain
     "gist.github.com": "Gist",
@@ -320,10 +321,17 @@ def rich(text: str, bold_words: int = 0, *, labels: bool = False) -> list[dict[s
             words.append(_Word(lead, shown, trail, url))
             continue
         target.url = url
+        if words[-1] is not target and words[-1].core in _SEPARATORS:
+            words.pop()  # "GitHub | https://…": it stood between the two
         if lead and trail[:1] in (")", "]"):
             trail = trail[1:]  # "(https://…)" goes with both its brackets
         if trail and words:
             words[-1].post = _tidy(words[-1].post + trail)
+    # "LeetCode: https://… (Knight)": the colon announced the address, now on the word.
+    for i, w in enumerate(words):
+        after = words[i + 1] if i + 1 < len(words) else None
+        if w.url and w.post == ":" and (after is None or after.url or after.pre.startswith("(")):
+            w.post = "," if after and after.url else ""
     for w in words[:bold_words]:
         w.bold = True
 
