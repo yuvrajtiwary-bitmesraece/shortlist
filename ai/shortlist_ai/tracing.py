@@ -37,7 +37,7 @@ from .settings import Settings
 
 logger = logging.getLogger(__name__)
 
-EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 LINK = re.compile(r"\b(?:https?://|www\.)\S+", re.IGNORECASE)
 # 9 to 15 digits with spaces, dots, dashes or brackets between them; not part of a
 # word, a decimal or a time (so dates like 2026-12-07 10:30 stay). A full stop after

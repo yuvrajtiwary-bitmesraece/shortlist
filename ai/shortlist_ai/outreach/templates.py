@@ -175,7 +175,8 @@ def prepare(template: str, given: dict[str, str]) -> str:
 
 # What a shortened brief can't end on: "B.Tech student @Vellore Institute of".
 _LOOSE_END = re.compile(
-    r"(?:\s+(?:of|at|in|and|the|for|with|to|a|an|&|@|[-\u2013\u2014])|[\s,;:(/&@-]+)$", re.I
+    r"(?:(?<!\s)\s+(?:of|at|in|and|the|for|with|to|a|an|&|@|[-\u2013\u2014])|(?<![\s,;:(/&@-])[\s,;:(/&@-]+)$",
+    re.I,
 )
 
 

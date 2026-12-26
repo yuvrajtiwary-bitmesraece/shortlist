@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Contact-detail splitting (spec 3.4, 9): synthetic resumes, a table of cases."""
 
+import time
+
 import pytest
 
 from shortlist.profiles.contact import (
@@ -418,6 +420,15 @@ def test_mask_private_keeps_project_links() -> None:
         mask_private("Demo at https://x.vercel.app, mail me@x.io or +91 98765 43210")
         == f"Demo at https://x.vercel.app, mail {EMAIL_TOKEN} or {PHONE_TOKEN}"
     )
+
+
+@pytest.mark.parametrize("unit", ["a.", "a-", "asha verma ", "a@", "github: aaaa", "Asha\n", " "])
+def test_a_long_run_is_read_quickly(unit: str) -> None:
+    """Each of these took minutes: a pattern read the run again from each of its letters."""
+    text = f"Asha Verma | x{unit * (40_000 // len(unit))}y\nasha@example.com"
+    started = time.process_time()
+    split_contact(text, [], "Asha Verma")
+    assert time.process_time() - started < 5
 
 
 def test_normalize_fixes_pdf_ligatures_and_soft_hyphens() -> None:

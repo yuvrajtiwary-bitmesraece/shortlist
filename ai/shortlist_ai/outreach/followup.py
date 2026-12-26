@@ -56,7 +56,7 @@ PRESSURE = (
     "final reminder",
 )
 _PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
-_LINKISH = re.compile(r"https?://|www\.|\S@\S|\b[\w-]+\.(?:com|in|io|org|net|dev)\b", re.I)
+_LINKISH = re.compile(r"https?://|www\.|\S@\S|\b[\w-]{1,63}\.(?:com|in|io|org|net|dev)\b", re.I)
 _DIGIT = re.compile(r"\d")
 
 

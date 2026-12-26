@@ -156,6 +156,8 @@ def process_upload(user: User, data: bytes, github_username: str = "") -> Upload
     sha256 = hashlib.sha256(data).hexdigest()
     profile = get_profile(user)
     parsed = pdf.extract_text(data)
+    if len(parsed.text) > 2 * MAX_MASKED_CHARS:  # before any work is done on it
+        raise pdf.ResumeFileError(TOO_LONG)
     text = contact_mod.place_links(parsed.text, parsed.anchors)
     masked = contact_mod.split_contact(text, parsed.links, user.get_full_name(), parsed.big)
 

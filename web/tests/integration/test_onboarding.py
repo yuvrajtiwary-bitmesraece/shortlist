@@ -24,7 +24,7 @@ from shortlist.accounts.models import User
 from shortlist.common import ratelimit
 from shortlist.common.models import RateCounter
 from shortlist.keys import services as keys
-from shortlist.profiles import github
+from shortlist.profiles import contact, github, pdf
 from shortlist.profiles.models import EvidenceItem, Profile, ProfileEntry, ResumeUpload
 from shortlist.profiles.services import READER_VERSION, owner_contact
 from shortlist.runs import ai_client
@@ -301,6 +301,15 @@ def test_an_admin_uploads_past_the_daily_limit(signed_in: Client, user: User, ai
     response = upload(signed_in)
     assert response.status_code == 302, response.content
     assert ai["extract"].call_count == 1
+
+
+def test_a_pdf_with_far_too_much_text_is_refused_before_it_is_worked_on(
+    signed_in: Client, ai: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pdf, "extract_text", lambda data: pdf.PdfText("a." * 50_000, 1))
+    monkeypatch.setattr(contact, "split_contact", lambda *a: pytest.fail("it was worked on"))
+    assert "more text than we can read" in upload(signed_in).content.decode()
+    assert not ResumeUpload.objects.exists()
 
 
 def test_a_scanned_pdf_shows_the_spec_message(signed_in: Client, ai: Any) -> None:
