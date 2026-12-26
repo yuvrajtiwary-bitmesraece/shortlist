@@ -81,12 +81,16 @@ def test_after_two_runs_it_asks_for_a_key(user: User) -> None:
 
 def test_when_todays_budget_is_used_up_it_says_when_it_resets(user: User) -> None:
     spend(391)  # 9 left: less than one run
-    spend(5, "gemini-embedding-2")  # embeddings are counted apart
+    spend(900, "gemini-embedding-2")  # embeddings are counted apart
     access = trials.access(user, timezone.now())
     assert not access.can_start and access.needs_key
     assert access.message == trials.budget_used(pacific.reset_label(timezone.now()))
-    budget = trials.app_budget(timezone.now())
-    assert (budget.llm_left, budget.embed_left) == (9, 795)
+    assert trials.app_budget(timezone.now()).llm_left == 9
+
+
+def test_running_out_of_embeddings_stops_no_run(user: User) -> None:
+    spend(1000, "gemini-embedding-2")  # runs match lines by their words then
+    assert trials.access(user, timezone.now()).can_start
 
 
 def test_yesterdays_usage_and_own_key_usage_dont_count(user: User) -> None:

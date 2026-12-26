@@ -25,9 +25,9 @@ from shortlist.profiles.services import get_profile
 
 from .models import LlmUsageDaily, Run
 
-# Enough left for one whole run (spec 3.12: about 10 calls; one embedding batch).
+# Enough left for one whole run (spec 3.12: about 10 calls). Embeddings don't count: a
+# run without them matches lines by their words.
 RUN_CALLS = 10
-RUN_EMBEDS = 2
 
 OWNER, OWN_KEY, TRIAL = Run.Billing.OWNER, Run.Billing.OWN_KEY, Run.Billing.TRIAL
 
@@ -35,12 +35,11 @@ OWNER, OWN_KEY, TRIAL = Run.Billing.OWNER, Run.Billing.OWN_KEY, Run.Billing.TRIA
 @dataclass(frozen=True)
 class Budget:
     llm_left: int
-    embed_left: int
     reset: str  # "1:30 pm IST"
 
     @property
     def enough_for_a_run(self) -> bool:
-        return self.llm_left >= RUN_CALLS and self.embed_left >= RUN_EMBEDS
+        return self.llm_left >= RUN_CALLS
 
 
 @dataclass(frozen=True)
@@ -72,16 +71,13 @@ KEY_INVALID = "Your Gemini key stopped working. Add it again (2 minutes) to keep
 
 def app_budget(now: datetime) -> Budget:
     """What's left of Shortlist's own key today (Pacific day)."""
-    embedding = Q(model__contains="embedding")
     rows = LlmUsageDaily.objects.filter(
-        pacific_date=pacific.today(now), key_owner=LlmUsageDaily.APP
-    ).aggregate(
-        llm=Sum("requests", filter=~embedding, default=0),
-        embed=Sum("requests", filter=embedding, default=0),
-    )
+        ~Q(model__contains="embedding"),
+        pacific_date=pacific.today(now),
+        key_owner=LlmUsageDaily.APP,
+    ).aggregate(llm=Sum("requests", default=0))
     return Budget(
         llm_left=max(0, settings.APP_DAILY_LLM_BUDGET - int(rows["llm"])),
-        embed_left=max(0, settings.APP_DAILY_EMBED_BUDGET - int(rows["embed"])),
         reset=pacific.reset_label(now),
     )
 
