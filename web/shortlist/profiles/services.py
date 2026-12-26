@@ -38,7 +38,9 @@ MAX_MASKED_CHARS = 40_000  # the AI service's limit
 # 3: other sections (open source, publications, leadership, …).
 # 4: a second phone number is hidden; grades next to years aren't taken for a phone.
 # 5: a link goes after its own word, not after the text that follows it.
-READER_VERSION = 6
+# 6: "B.Tech" in the header isn't a website.
+# 7: names in any style are hidden; icons and Word's bullets don't leave odd characters.
+READER_VERSION = 7
 TOO_LONG = "This resume has more text than we can read. Upload a shorter version."
 UPLOAD_LIMIT = (
     "You've uploaded 10 resumes today. Add your free Gemini key to keep going, or try "
@@ -152,7 +154,7 @@ def process_upload(user: User, data: bytes, github_username: str = "") -> Upload
     profile = get_profile(user)
     parsed = pdf.extract_text(data)
     text = contact_mod.place_links(parsed.text, parsed.anchors)
-    masked = contact_mod.split_contact(text, parsed.links)
+    masked = contact_mod.split_contact(text, parsed.links, user.get_full_name())
 
     existing = ResumeUpload.objects.filter(user=user, sha256=sha256).first()
     if (

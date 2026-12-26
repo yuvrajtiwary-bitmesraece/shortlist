@@ -66,15 +66,39 @@ _GRADE = re.compile(r"(?<!\d)\d\.\d|\d\.\d(?!\d)")
 _YEAR = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
 _US_STYLE = re.compile(r"^\(?\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}$")
 
-_NAME_WORD = re.compile(r"^[A-Za-z][A-Za-z.'\u2019-]*$")
+_NAME_WORD = re.compile(r"^[^\W\d_](?:[^\W\d_]|[.'\u2019-])*$")  # any alphabet: José, Łukasz
 _NOT_NAME_WORDS = frozenset(
     {
-        "resume", "curriculum", "vitae", "cv", "profile", "summary", "objective",
-        "experience", "education", "skills", "projects", "contact", "email", "phone",
-        "mobile", "address", "linkedin", "github", "portfolio", "engineer", "developer",
-        "student", "intern", "software", "university", "college", "institute",
+        "resume", "résumé", "curriculum", "vitae", "cv", "biodata", "bio-data", "profile",
+        "summary", "objective", "experience", "education", "skills", "projects", "contact", "email",
+        "phone", "mobile", "address", "linkedin", "github", "portfolio", "name", "page",
+        # What people do or study, beside or above their name.
+        "engineer", "engineering", "developer", "student", "intern", "software", "backend",
+        "back-end", "frontend", "front-end", "full", "fullstack", "full-stack", "stack", "web",
+        "data", "machine", "learning", "artificial", "intelligence", "open", "source", "cloud",
+        "devops", "android", "ios", "java", "python", "react", "product", "research", "quality",
+        "computer", "science", "technology", "information", "analyst", "designer", "manager",
+        "consultant", "architect", "scientist", "researcher", "contributor", "enthusiast",
+        "programmer", "graduate", "undergraduate", "fresher", "senior", "junior", "lead",
+        "final", "year", "aspiring", "passionate", "bachelor", "bachelors", "master", "masters",
+        "btech", "mtech", "bsc", "msc", "bca", "mca", "mba", "phd", "bcom", "beng", "meng",
+        "university", "college", "institute",
+        # Where they live, when it's on the same line.
+        "india", "bangalore", "bengaluru", "mumbai", "delhi", "pune", "hyderabad", "chennai",
+        "kolkata", "noida", "gurugram", "gurgaon", "jaipur", "ranchi", "ahmedabad",
     }
 )  # fmt: skip
+_NAME_LABEL = re.compile(
+    r"^(?:(?:full |candidate(?:['\u2019]s)? )?name"
+    r"|(?:resume|cv|curriculum vitae|bio-?data)(?: of)?)\s*(?:[:\u2013\u2014-]\s*|$)",
+    re.IGNORECASE,
+)
+_NAME_TAIL = re.compile(
+    r"(?: ?\([^()]*\)|(?:['\u2019]s)? (?:resume|cv|curriculum vitae))$", re.IGNORECASE
+)
+# How a contact line starts or reads, to tell a one-word name from a one-word heading.
+_CONTACT_LINE = re.compile(r"@|\d{5}|linkedin|github|\+\d", re.IGNORECASE)
+MAX_NAME_WORDS = 6
 _HEADER_SEPARATORS = re.compile(r"\s*(?:\||•|·|◦|▪|,|;|–|—| - |\t)\s*")
 
 _SOCIAL_HOSTS: tuple[str, ...] = (
@@ -85,6 +109,9 @@ _SOCIAL_HOSTS: tuple[str, ...] = (
 _GITHUB_RESERVED = frozenset(
     {"orgs", "features", "topics", "collections", "trending", "sponsors", "settings", "about"}
 )
+
+
+_POWER = re.compile(r"(?<=[\w)])[⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+")
 
 
 @dataclass
@@ -114,7 +141,10 @@ class MaskedResume:
 
 
 def normalize(text: str) -> str:
-    """NFKC fixes PDF ligatures (ﬁ → fi), full-width characters and odd spaces."""
+    """NFKC fixes PDF ligatures (ﬁ → fi), full-width characters and odd spaces. It would
+    also flatten a power into another number (10⁶ → 106) and glue a trademark sign to its
+    word (AWS™ → AWSTM), so those go first."""
+    text = _POWER.sub(lambda m: "^" + m.group(0), text).replace("™", "").replace("℠", "")
     text = unicodedata.normalize("NFKC", text).replace("­", "")  # soft hyphen
     return "\n".join(line.rstrip() for line in text.splitlines())
 
@@ -228,19 +258,88 @@ def _mask_name(text: str, name: str) -> str:
     return re.sub(pattern, NAME_TOKEN, text, flags=re.IGNORECASE)
 
 
-def _looks_like_name(segment: str) -> bool:
-    words = segment.split()
-    if not 2 <= len(words) <= 5 or len(segment) > 60:
-        return False
-    return all(_NAME_WORD.match(w) and w.lower().strip(".") not in _NOT_NAME_WORDS for w in words)
+def _is_name_word(word: str) -> bool:
+    """A word a name can have: not "Engineer", "B.Tech" or "Pune"."""
+    plain = word.lower().strip(".")
+    return bool(_NAME_WORD.match(word)) and not ({plain, plain.replace(".", "")} & _NOT_NAME_WORDS)
 
 
-def _find_name(lines: list[str]) -> str:
-    for line in [ln for ln in lines if ln.strip()][:3]:
-        first = _HEADER_SEPARATORS.split(line.strip())[0]
-        if _looks_like_name(first):
-            return first
+def _leading_name(segment: str) -> str:
+    """The name a piece of the header starts with, or "". What follows it on the same
+    line is left out: "Asha Verma Backend Developer", "Asha Verma 📍 Pune"."""
+    words = _NAME_TAIL.sub("", " ".join(segment.split())).split()
+    count = next((i for i, w in enumerate(words) if not _is_name_word(w)), len(words))
+    if not 2 <= count <= MAX_NAME_WORDS or len(" ".join(words[:count])) > 60:
+        return ""
+    # Any phrase is made of such words ("Results-driven problem solver"): capitals at both
+    # ends make it a name ("Asha de Souza"), or a short line all in small letters.
+    name = " ".join(words[:count])
+    if words[0][0].isupper() and words[count - 1][0].isupper():
+        return name
+    return name if name.islower() and count == len(words) <= 3 else ""
+
+
+def _spaced_out(line: str) -> str:
+    """ "A S H A  V E R M A" → "ASHA VERMA": some templates letterspace the name."""
+    if not re.fullmatch(r"(?:[^\W\d_] +){3,}[^\W\d_]", line):
+        return ""
+    words = [re.sub(r" ", "", w) for w in re.split(r" {2,}", line)]
+    return " ".join(words) if len(words) > 1 else ""
+
+
+def _fold(word: str) -> str:
+    """Compare names without case, accents or dots."""
+    plain = unicodedata.normalize("NFKD", word).casefold()
+    return "".join(c for c in plain if c.isalnum())
+
+
+def _account_name(lines: list[str], account: str) -> str:
+    """The header's words that match the name on the user's account, with up to two
+    between them ("Asha K. Verma" for "Asha Verma"), or ""."""
+    known = {f for w in account.split() if len(f := _fold(w)) > 1 and f.isalpha()}
+    if len(known) < 2:
+        return ""
+    best = ""
+    for i, line in enumerate(lines[:HEADER_LINES]):
+        # A big name is often set on two lines.
+        words = " ".join([line, *lines[i + 1 : i + 2]]).split()
+        at = [n for n, w in enumerate(words) if _fold(w) in known and _NAME_WORD.match(w)]
+        for start in at:
+            end = start
+            for n in at:
+                if end < n <= end + 3:
+                    end = n
+            found = words[start : end + 1]
+            if len({_fold(w) for w in found} & known) >= 2 and all(map(_is_name_word, found)):
+                best = max(best, " ".join(found), key=len)
+        if best:
+            return best
     return ""
+
+
+def _find_name(lines: list[str], account: str = "") -> tuple[str, str]:
+    """The name at the top of the resume, and how it's written there."""
+    top = [ln.strip() for ln in lines if ln.strip()]
+    guess = ""
+    for line in top[:3]:
+        if spaced := _spaced_out(line):
+            return spaced, line
+        pieces = [p for p in _HEADER_SEPARATORS.split(_NAME_LABEL.sub("", line)) if p]
+        guess = _leading_name(pieces[0]) if pieces else ""
+        if guess:
+            break
+    known = _account_name(top, account)
+    if known and _fold(known) not in _fold(guess):
+        return known, known
+    if guess:
+        return guess, guess
+    # One word a line: "ASHA" over "VERMA", or a single name over the contact line.
+    single = [ln for ln in top[:2] if len(ln) > 2 and " " not in ln and _is_name_word(ln)]
+    if len(single) == 2 and all(w[0].isupper() for w in single):
+        return " ".join(single), " ".join(single)
+    if single and single[0] == top[0] and any(map(_CONTACT_LINE.search, top[1:3])):
+        return single[0], single[0]
+    return "", ""
 
 
 def _header_end(lines: list[str]) -> int:
@@ -305,12 +404,15 @@ def place_links(text: str, anchors: list[tuple[int, str]]) -> str:
     return text
 
 
-def split_contact(text: str, link_targets: list[str] | None = None) -> MaskedResume:
+def split_contact(
+    text: str, link_targets: list[str] | None = None, account_name: str = ""
+) -> MaskedResume:
     """Mask contact details in resume text. `link_targets` are the PDF's hyperlink
-    targets (often hidden behind words like "LinkedIn"); they're recorded, not shown."""
+    targets (often hidden behind words like "LinkedIn"); they're recorded, not shown.
+    `account_name` (from the sign-in) helps to find the name in an unusual header."""
     contact = ContactDetails()
     text = normalize(text)
-    name = _find_name(text.splitlines())
+    name, as_written = _find_name(text.splitlines(), account_name)
 
     # Emails first (their domains look like links), then links (they contain digits).
     text = _mask_emails(text, contact)
@@ -355,7 +457,7 @@ def split_contact(text: str, link_targets: list[str] | None = None) -> MaskedRes
 
     if name:
         contact.name = name.title() if name.isupper() else name
-        text = _mask_name(text, name)
+        text = _mask_name(_mask_name(text, as_written), name)
 
     _classify_links(contact, header_tokens, hidden)
     return MaskedResume(text=text, contact=contact)

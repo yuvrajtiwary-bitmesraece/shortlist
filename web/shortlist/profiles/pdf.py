@@ -49,6 +49,13 @@ class PdfText:
     anchors: list[tuple[int, str]] = field(default_factory=list)
 
 
+# Icon fonts (FontAwesome in LaTeX resumes) name their glyphs, and pypdf writes the name
+# out where a glyph has no letter: "/linkedinlinkedin.com/in/asha", "♂phone+91…".
+_ICON_FONT = re.compile(r"awesome|icon|fa[-_]?(?:solid|brands|regular)|marvosym", re.IGNORECASE)
+# Characters with no meaning outside their font: Word's bullets, and icons again.
+_PRIVATE = re.compile("[\ue000-\uf8ff]")
+_WORD_BULLETS = "\uf0b7\uf0a7\uf0a8\uf0d8\uf076\uf0fc\uf06e\uf071"
+
 Chunk = tuple[str, float, float]  # a piece of text and where it starts on the page (x, y)
 Rect = tuple[float, float, float, float]  # x1, y1, x2, y2 with x1 <= x2 and y1 <= y2
 Anchor = tuple[int, str]  # offset just after the linked words, link target
@@ -57,6 +64,31 @@ Anchor = tuple[int, str]  # offset just after the linked words, link target
 # What's left of a word whose first part is linked: "/30k+" when the link is on the
 # "492" of "492/30k+". Separators end it, so "GitHub|Live" stays two words.
 _REST_OF_WORD = re.compile(r"[^\s|,;·•]*")
+
+
+def _blank_icons(page: "PageObject") -> None:
+    """Have the page's icon fonts read as spaces."""
+    from pypdf.generic import ArrayObject, DictionaryObject, NameObject, NumberObject
+
+    resources = page.get("/Resources")
+    fonts = resources.get_object().get("/Font") if resources is not None else None
+    for ref in (fonts.get_object() if fonts is not None else {}).values():
+        font = ref.get_object()
+        if font.get("/Subtype") == "/Type0" or not _ICON_FONT.search(str(font.get("/BaseFont"))):
+            continue
+        spaces = [NumberObject(0), *[NameObject("/space")] * 256]
+        font[NameObject("/Encoding")] = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Encoding"),
+                NameObject("/Differences"): ArrayObject(spaces),
+            }
+        )
+        font.pop("/ToUnicode", None)
+
+
+def _plain(text: str) -> str:
+    """Private characters as a bullet or a space, one for one: link offsets stay right."""
+    return _PRIVATE.sub(lambda m: "•" if m.group(0) in _WORD_BULLETS else " ", text)
 
 
 def _page_text(page: "PageObject") -> tuple[str, list[Chunk]]:
@@ -172,6 +204,10 @@ def _read(data: bytes) -> PdfText:
         pages: list[tuple[str, list[Anchor]]] = []
         links: list[str] = []
         for page in reader.pages:
+            try:
+                _blank_icons(page)
+            except Exception as exc:  # an odd font list: read the page as it is
+                logger.info("pdf icon fonts unreadable: %s", type(exc).__name__)
             page_text, chunks = _page_text(page)
             page_links = _link_rects(page)
             for uri, _rect in page_links:
@@ -188,7 +224,7 @@ def _read(data: bytes) -> PdfText:
     except Exception as exc:  # pypdf raises many types on malformed files
         logger.info("pdf unreadable: %s", type(exc).__name__)
         raise ResumeFileError(UNREADABLE) from exc
-    text, anchors = _join(pages)
+    text, anchors = _join([(_plain(page_text), found) for page_text, found in pages])
     if len("".join(text.split())) < MIN_TEXT_CHARS:
         raise ResumeFileError(NO_TEXT)
     return PdfText(text=text, page_count=page_count, links=links, anchors=anchors)

@@ -156,6 +156,15 @@ def test_the_same_link_twice_shares_one_token() -> None:
         ("Asha Verma | Backend Developer", "Asha Verma"),
         ("A. P. J. Kalam", "A. P. J. Kalam"),
         ("Mary-Jane O'Neil", "Mary-Jane O'Neil"),
+        ("José Núñez", "José Núñez"),
+        ("Łukasz Nowak", "Łukasz Nowak"),
+        ("Asha de Souza", "Asha de Souza"),
+        ("asha verma", "asha verma"),
+        ("Sai Venkata Naga Lakshmi Narasimha Rao", "Sai Venkata Naga Lakshmi Narasimha Rao"),
+        ("Asha Verma Backend Developer", "Asha Verma"),
+        ("ASHA VERMA 📍 Pune", "Asha Verma"),
+        ("Asha Verma Pune, India", "Asha Verma"),
+        ("Asha Verma B.Tech, IIT Delhi", "Asha Verma"),
     ],
 )
 def test_name_is_found_in_the_first_lines_and_masked_everywhere(first_line: str, name: str) -> None:
@@ -166,9 +175,69 @@ def test_name_is_found_in_the_first_lines_and_masked_everywhere(first_line: str,
     assert result.text.splitlines()[3] == f"- {NAME_TOKEN} builds backends."
 
 
-@pytest.mark.parametrize("first_line", ["RESUME", "Curriculum Vitae", "Software Engineer", "Pune"])
+@pytest.mark.parametrize(
+    "top",
+    [
+        "Asha Verma (She/Her)",
+        "Asha Verma's Resume",
+        "Resume - Asha Verma",
+        "Name: Asha Verma",
+        "ASHA\nVERMA",
+        "A S H A  V E R M A",
+        "Machine Learning\nAsha Verma",
+        "Open Source Contributor\nAsha Verma",
+    ],
+)
+def test_the_name_is_hidden_however_the_top_is_laid_out(top: str) -> None:
+    result = split_contact(f"{top}\n+91 98765 43210\nSUMMARY\n- Asha Verma builds backends.\n")
+    assert result.contact.name == "Asha Verma"
+    assert "asha" not in result.text.lower() and "A S H A" not in result.text
+    assert result.text.endswith(f"- {NAME_TOKEN} builds backends.")
+
+
+def test_a_one_word_name_needs_the_contact_line_under_it() -> None:
+    assert split_contact("Karthikeyan\n+91 98765 43210\nSKILLS").contact.name == "Karthikeyan"
+    assert split_contact("Highlights\nBuilt things\nSKILLS").contact.name == ""
+
+
+@pytest.mark.parametrize(
+    ("top", "account", "name"),
+    [
+        # What the header alone can't settle, the name on the account does.
+        ("Data Science Enthusiast | Asha Verma", "Asha Verma", "Asha Verma"),
+        ("Building things that last\nAsha K. Verma", "ASHA VERMA", "Asha K. Verma"),
+        ("Hello, I'm Jose Nunez", "José Núñez", "Jose Nunez"),
+        ("ASHA\nVERMA", "BTECH10422 ASHA VERMA", "Asha Verma"),
+        # It never cuts a longer name short, and a stranger's account changes nothing.
+        ("Asha Verma Rao", "Asha Verma", "Asha Verma Rao"),
+        ("Asha Verma", "Rahul Mehta", "Asha Verma"),
+        ("Asha Verma", "Asha", "Asha Verma"),
+    ],
+)
+def test_the_account_name_helps(top: str, account: str, name: str) -> None:
+    result = split_contact(f"{top}\nasha@example.com\nSKILLS\nPython", None, account)
+    assert result.contact.name == name
+    assert "Verma" not in result.text and "Nunez" not in result.text
+
+
+@pytest.mark.parametrize(
+    "first_line",
+    [
+        "RESUME",
+        "Curriculum Vitae",
+        "Software Engineer",
+        "Pune",
+        "Results-driven problem solver",
+        "Backend and data engineer",
+    ],
+)
 def test_headings_are_not_names(first_line: str) -> None:
     assert split_contact(f"{first_line}\nEXPERIENCE\n").contact.name == ""
+
+
+def test_powers_and_trademarks_survive() -> None:
+    text = "- Sorted 10⁶ rows in O(n²) on AWS™ and Office™ 365"
+    assert normalize(text) == "- Sorted 10^6 rows in O(n^2) on AWS and Office 365"
 
 
 def test_hidden_pdf_links_are_recorded_and_classified() -> None:
