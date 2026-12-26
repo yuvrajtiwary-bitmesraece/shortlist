@@ -124,7 +124,8 @@ def usage(now: datetime) -> list[Meter]:
         Meter("Gemini generation (Shortlist's key)", int(app["llm"]),
               settings.APP_DAILY_LLM_BUDGET, reset),
         Meter("Gemini embeddings (Shortlist's key)", int(app["embed"]),
-              settings.APP_DAILY_EMBED_BUDGET, reset),
+              settings.APP_DAILY_EMBED_BUDGET,
+              f"Every line counts as one, as Google does. Used up, runs go by words. {reset}"),
         Meter("QStash messages (UTC day)", qstash.messages if qstash else 0,
               settings.QSTASH_DAILY_BUDGET, "Shared with EarlyBird's free plan."),
     ]  # fmt: skip

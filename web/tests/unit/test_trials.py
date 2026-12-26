@@ -47,11 +47,6 @@ def test_the_messages_match_the_ai_service() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("llm", "embed", "enough"),
-    [(10, 2, True), (9, 800, False), (400, 1, False), (0, 0, False)],
-)
-def test_a_run_needs_ten_calls_and_two_embedding_requests(
-    llm: int, embed: int, enough: bool
-) -> None:
-    assert trials.Budget(llm, embed, "1:30 pm IST").enough_for_a_run is enough
+@pytest.mark.parametrize(("llm", "enough"), [(10, True), (9, False), (0, False)])
+def test_a_run_needs_ten_calls(llm: int, enough: bool) -> None:
+    assert trials.Budget(llm, "1:30 pm IST").enough_for_a_run is enough
