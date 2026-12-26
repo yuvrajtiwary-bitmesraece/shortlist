@@ -18,6 +18,9 @@ Notable changes to Shortlist. The format follows [Keep a Changelog](https://keep
 - A resume with more than 100 lines is indexed for search. When the limit stopped it half-way, the finished half was thrown away on every try.
 - Your name is hidden from the AI however your resume's header is laid out: with accents (José, Łukasz), on two lines, next to your job title or pronouns, spaced out, or as a single word. Such names were missed and had to be typed in.
 - Resumes made in LaTeX with icons, or in Word, read cleanly. An icon right against your LinkedIn link used to spoil it ("linkedinlinkedin.com"), and Word's bullets left odd characters in your lines.
+- Your phone number and name stay hidden from the AI when the PDF has characters nobody sees between the letters, as Google Docs and Canva can leave. They used to slip through.
+- Links, GitHub names and emails with a hyphen are read right from PDFs that name it a "soft hyphen": "asha-verma" was saved as "ashaverma", which can be someone else's profile.
+- A resume whose font has an unreadable character no longer fails to upload, and one odd EarlyBird message no longer stops the ones after it.
 - A power in a resume line stays one: "10⁶ rows" was read as "106 rows".
 - A job read from a career page keeps its title and company, which the page's main text often leaves out.
 - A link to a job that was taken down, or to a list of jobs, says so instead of saving that page as the job.

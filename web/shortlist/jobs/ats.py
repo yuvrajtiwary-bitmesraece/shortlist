@@ -48,8 +48,10 @@ from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
+from shortlist.common.text import printable
+
 from . import fetch
-from .text import clip, html_to_text, printable, tidy
+from .text import clip, html_to_text, tidy
 
 GONE = "That job post isn't there anymore. Paste the job text if you still have it."
 UNREADABLE = "We couldn't read that job board. Paste the job text instead."

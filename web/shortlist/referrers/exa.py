@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from shortlist.common import outside
+from shortlist.common.text import storable
 
 if TYPE_CHECKING:
     import httpx
@@ -118,7 +119,7 @@ def search(
         logger.warning("exa search failed status=%s reason=%s", status, _reason(response))
         raise ExaError(kind)
     try:
-        data = response.json()
+        data = storable(response.json())
     except ValueError as exc:
         logger.warning("exa search failed error=not-json")
         raise ExaError(UNAVAILABLE) from exc

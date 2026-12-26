@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from shortlist.common.text import printable
+
 VERSION = 1
 DISCOVERED = "jobs.discovered.v1"
 ALERTS = "alerts.requested.v1"
@@ -107,13 +109,13 @@ def _time(value: Any, name: str) -> datetime:
 
 
 def _text(value: Any) -> str:
-    return value if isinstance(value, str) else ""
+    return printable(value) if isinstance(value, str) else ""
 
 
 def _strings(value: Any) -> tuple[str, ...]:
     if not isinstance(value, list):
         return ()
-    return tuple(item for item in value if isinstance(item, str))
+    return tuple(printable(item) for item in value if isinstance(item, str))
 
 
 def _int(value: Any, name: str) -> int:

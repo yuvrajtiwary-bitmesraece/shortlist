@@ -25,9 +25,11 @@ from collections.abc import Iterator
 from typing import Any
 from urllib.parse import urlsplit
 
+from shortlist.common.text import printable
+
 from . import ats, drawn, fetch
 from .models import DESCRIPTION_MAX
-from .text import MIN_JOB_CHARS, html_to_text, page_to_text, printable
+from .text import MIN_JOB_CHARS, html_to_text, page_to_text
 
 # What a page says about a job that was taken down, often with a 200.
 _GONE = re.compile(

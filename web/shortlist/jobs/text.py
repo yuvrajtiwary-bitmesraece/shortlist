@@ -5,6 +5,8 @@
 import re
 import unicodedata
 
+from shortlist.common.text import printable
+
 from .models import DESCRIPTION_MAX
 
 MIN_JOB_CHARS = 200  # less than this from a page usually means it's rendered by JavaScript
@@ -15,22 +17,6 @@ _BLOCK_TAGS = (
     "p", "div", "section", "article", "header", "footer", "ul", "ol", "table", "tr",
     "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre",
 )  # fmt: skip
-
-
-# Control characters (Word's line break is one) and halves of a broken emoji. Postgres
-# refuses some of them, and lxml drops others, joining the words on either side.
-_UNPRINTABLE = dict.fromkeys(
-    [
-        c
-        for c in (*range(0x20), *range(0x7F, 0xA0), *range(0xD800, 0xE000))
-        if chr(c) not in "\t\n\r"
-    ],
-    " ",
-)
-
-
-def printable(text: str) -> str:
-    return text.translate(_UNPRINTABLE)
 
 
 def tidy(text: str) -> str:

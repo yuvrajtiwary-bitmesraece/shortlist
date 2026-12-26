@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from django.conf import settings
 
 from shortlist.common import outside
+from shortlist.common.text import storable
 
 from .ai_tokens import issue_service_token
 
@@ -80,7 +81,7 @@ def _post(path: str, payload: dict[str, Any], timeout_s: float) -> dict[str, Any
             detail = OVERLOADED
         fallback = BUSY if response.status_code == 429 else UNAVAILABLE
         raise AIServiceError(detail or fallback, status=response.status_code)
-    data: dict[str, Any] = response.json()
+    data: dict[str, Any] = storable(response.json())
     return data
 
 

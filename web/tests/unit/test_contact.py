@@ -397,3 +397,26 @@ def test_names_with_initials_and_curly_quotes_are_masked(name: str, elsewhere: s
     found = split_contact(f"{name}\nx@example.com\nPROJECTS\nMade by {elsewhere}, alone.\n")
     assert found.contact.name == name
     assert found.text == "[NAME]\n[EMAIL]\nPROJECTS\nMade by [NAME], alone."
+
+
+@pytest.mark.parametrize("unseen", ["\u200b", "\u200d", "\u2060", "\ufeff", "\u200e"])
+def test_unseen_characters_hide_nothing_from_the_masking(unseen: str) -> None:
+    # Google Docs and Canva leave them in the PDF. The phone number and the name went to
+    # the AI unmasked, and the saved link had one at its end.
+    masked = split_contact(
+        f"{unseen}Asha Verma\n+91{unseen}98765{unseen}43210\nlinkedin.com/in/asha{unseen} | Pune\n"
+        "Experience\nBuilt REST APIs"
+    )
+    assert masked.text.startswith("[NAME]\n[PHONE]\n[URL_1] | Pune")
+    assert masked.contact.name == "Asha Verma"
+    assert masked.contact.phones == ["+919876543210"]
+    assert masked.contact.linkedin == "https://linkedin.com/in/asha"
+
+
+def test_a_typographic_hyphen_keeps_the_email_and_the_links_whole() -> None:
+    masked = split_contact(
+        "Asha Verma\nasha\u2010v@example.com | github.com/asha\u2011v\nExperience\nBuilt APIs"
+    )
+    assert masked.contact.emails == ["asha-v@example.com"]  # "asha" was left in the text
+    assert masked.contact.github == "https://github.com/asha-v"
+    assert "asha" not in masked.text

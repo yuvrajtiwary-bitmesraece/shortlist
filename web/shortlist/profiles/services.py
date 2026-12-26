@@ -40,7 +40,8 @@ MAX_MASKED_CHARS = 40_000  # the AI service's limit
 # 5: a link goes after its own word, not after the text that follows it.
 # 6: "B.Tech" in the header isn't a website.
 # 7: names in any style are hidden; icons and Word's bullets don't leave odd characters.
-READER_VERSION = 7
+# 8: every kind of hyphen is one; unseen characters don't hide a phone number or a name.
+READER_VERSION = 8
 TOO_LONG = "This resume has more text than we can read. Upload a shorter version."
 UPLOAD_LIMIT = (
     "You've uploaded 10 resumes today. Add your free Gemini key to keep going, or try "

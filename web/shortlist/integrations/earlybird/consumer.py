@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from django.conf import settings
-from django.db import transaction
+from django.db import DataError, transaction
 from django.db.models import Q
 from django.tasks import task
 from django.utils import timezone
@@ -175,7 +175,10 @@ def _handle(message: Any) -> Applied:
         envelope = events.parse(suffix, message.value())
     except events.Poison as exc:
         return _dead_letter(message, exc.reason)
-    return mapping.apply(envelope, timezone.now())
+    try:
+        return mapping.apply(envelope, timezone.now())
+    except (DataError, ValueError) as exc:  # the database can't hold it: it never will
+        return _dead_letter(message, f"can't be stored: {type(exc).__name__}")
 
 
 def _read(
