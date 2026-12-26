@@ -20,7 +20,8 @@ reads as its site's name ("Competitive Programming: CodeChef, LeetCode").
 
 If the resume runs over one page, the type and spacing tighten (up to `MAX_DENSITY`
 steps), and only then the lowest-ranked bullets are dropped, two at a time, until it
-fits (at most `MAX_DROPS`).
+fits (at most `MAX_DROPS`). If even that isn't enough, nothing is dropped and it runs to
+a second page.
 """
 
 import copy
@@ -565,16 +566,19 @@ class Rendered:
 
 def render(content: dict[str, Any], header: Header, phone: str) -> Rendered:
     """Render; while it's over one page, tighten the layout, then drop the lowest-ranked
-    bullets and render again."""
+    bullets and render again. A resume that dropping `MAX_DROPS` lines can't bring down to
+    one page keeps them all: it's a longer resume, and losing lines wouldn't change that."""
     current = copy.deepcopy(content)
-    dropped = rerenders = density = 0
-    pdf = compile_pdf(document(current, header, phone, density))
+    dropped = 0
+    pdf = compile_pdf(document(current, header, phone))
     pages = page_count(pdf)
-    while pages > 1 and density < MAX_DENSITY:
-        density += 1
-        rerenders += 1
+    whole = [(pages, 0, pdf)]  # everything in it, at each density tried
+    while pages > 1 and len(whole) <= MAX_DENSITY:
+        density = len(whole)
         pdf = compile_pdf(document(current, header, phone, density))
         pages = page_count(pdf)
+        whole.append((pages, density, pdf))
+    rerenders = density = len(whole) - 1
     while pages > 1 and dropped < MAX_DROPS:
         removed = 0
         while removed < BULLETS_PER_PASS and drop_lowest_bullet(current):
@@ -585,6 +589,9 @@ def render(content: dict[str, Any], header: Header, phone: str) -> Rendered:
         rerenders += 1
         pdf = compile_pdf(document(current, header, phone, density))
         pages = page_count(pdf)
+    if pages > 1:  # the fewest pages, then the roomiest layout
+        pages, density, pdf = min(whole, key=lambda w: w[:2])
+        current, dropped = copy.deepcopy(content), 0
     return Rendered(
         pdf=pdf, pages=pages, content=current, dropped=dropped, rerenders=rerenders,
         density=density,
