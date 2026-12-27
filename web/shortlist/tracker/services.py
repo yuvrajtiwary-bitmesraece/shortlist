@@ -278,7 +278,8 @@ def answer_check(application: Application, answer: str, now: datetime | None = N
             created_at=when,
         )
         if not application.is_open:
-            return True  # already decided; the answer is just kept
+            _late_answer(application, answer, when)
+            return True
         if answer == NO_REPLY:
             if application.next_action == Application.Action.CHECK:
                 days = plan.days_of(get_profile(application.user).followup_days)
@@ -290,6 +291,16 @@ def answer_check(application: Application, answer: str, now: datetime | None = N
         status = Status.REPLIED if answer == REPLIED else Status.REJECTED
         _set(application, status, when)
     return True
+
+
+def _late_answer(application: Application, answer: str, now: datetime) -> None:
+    """An answer to an old "Any reply?" once the application is decided. News counts: a
+    reply after day 21 closed it, or a rejection after a reply. A plain "they replied"
+    adds nothing to an interview, an offer or a rejection."""
+    if answer == REPLIED and application.status in (Status.NO_RESPONSE, Status.WITHDRAWN):
+        _set(application, Status.REPLIED, now)
+    elif answer == REJECTED and application.status != Status.REJECTED:
+        _set(application, Status.REJECTED, now)
 
 
 def _set(application: Application, status: str, now: datetime) -> None:

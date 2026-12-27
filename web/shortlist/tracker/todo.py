@@ -133,10 +133,11 @@ def _to_send(user: Any) -> dict[str, OutreachDraft]:
     drafts = (
         OutreachDraft.objects.filter(user=user, kind__in=followups.KINDS)
         .exclude(meta__has_key="sent_at")
-        .only("meta", "created_at")
+        .only("meta", "candidate_id", "created_at")
         .order_by("-created_at")[:LOOKED_AT]
     )
-    return {str((d.meta or {}).get("application_id")): d for d in drafts}
+    wanted = followups.still_wanted(user.pk, list(drafts))
+    return {str((d.meta or {}).get("application_id")): d for d in wanted}
 
 
 def _answered(applications: list[Application]) -> set[Any]:
