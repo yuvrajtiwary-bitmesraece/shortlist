@@ -433,6 +433,7 @@ def _find_exa(user: User, job: Job, *, search: ExaSearch) -> Result:
         return Result(error=TOO_MANY)
     paid = exa_turn(user, ratelimit.EXA_PEOPLE, now)
     if not paid.key:
+        own.give_back(user, ratelimit.EXA_PEOPLE, paid, now)  # nothing was searched
         if paid.why == own.DAILY:
             return Result(error=EXA_DAILY)
         return Result(error=exa_spent_message(now, month=EXA_MONTH, today=EXA_TODAY))
