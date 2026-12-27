@@ -846,6 +846,8 @@ def test_a_follow_up_goes_away_when_it_cant_reach_them(signed_in: Client, user: 
     assert shown() == (True, False, ["followup"])  # it went through after all
     EmailContact.objects.filter(pk=priya.pk).update(sent_at=None)  # "I sent it", undone
     assert shown() == (False, False, [])
+    ReferrerCandidate.objects.filter(pk=meera.pk).delete()  # the nightly clean-up, later
+    assert shown() == (False, False, [])
 
 
 def test_a_follow_up_already_sent_stays_on_the_page(signed_in: Client, user: User) -> None:

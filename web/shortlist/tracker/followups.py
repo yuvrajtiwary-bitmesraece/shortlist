@@ -31,7 +31,7 @@ from typing import Any
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import Q, QuerySet
+from django.db.models import QuerySet
 
 from shortlist.common import locks
 from shortlist.emails.models import EmailContact
@@ -189,25 +189,26 @@ def drafts_for(application: Application) -> list[OutreachDraft]:
 def still_wanted(user_id: UUID, drafts: list[OutreachDraft]) -> list[OutreachDraft]:
     """Without the unsent follow-ups to people the user can't write to any more: since it
     was written, their first email bounced or wasn't sent after all, or they left the
-    company. Undoing that brings the follow-up back."""
+    company (the nightly clean-up removes them later). Undoing that brings it back."""
     emailed = {d.id: str((d.meta or {}).get("contact_id") or "") for d in drafts}
     contact_ids = [c for c in emailed.values() if c]
     candidate_ids = [d.candidate_id for d in drafts if d.candidate_id]
-    gone: set[str] = set()
+    reachable: set[str] = set()
     if contact_ids:
-        contacts = EmailContact.objects.filter(user_id=user_id, id__in=contact_ids).filter(
-            Q(outcome=EmailContact.Outcome.BOUNCED) | Q(sent_at__isnull=True)
-        )
-        gone |= {str(pk) for pk in contacts.values_list("id", flat=True)}
+        contacts = EmailContact.objects.filter(
+            user_id=user_id, id__in=contact_ids, sent_at__isnull=False
+        ).exclude(outcome=EmailContact.Outcome.BOUNCED)
+        reachable |= {str(pk) for pk in contacts.values_list("id", flat=True)}
     if candidate_ids:
-        people = ReferrerCandidate.objects.filter(user_id=user_id, id__in=candidate_ids)
-        people = people.exclude(status__in=services.CONNECTED)
-        gone |= {str(pk) for pk in people.values_list("id", flat=True)}
+        people = ReferrerCandidate.objects.filter(
+            user_id=user_id, id__in=candidate_ids, status__in=services.CONNECTED
+        )
+        reachable |= {str(pk) for pk in people.values_list("id", flat=True)}
     return [
         d
         for d in drafts
         if (d.meta or {}).get("sent_at")
-        or not ({emailed[d.id], str(d.candidate_id or "")} - {""}) & gone
+        or {emailed[d.id], str(d.candidate_id or "")} - {""} <= reachable
     ]
 
 
