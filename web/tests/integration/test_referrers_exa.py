@@ -352,6 +352,7 @@ def test_the_monthly_budget_stops_every_search(signed_in: Client, user: User) ->
     page = find(signed_in, job, fake)
     assert not fake.bodies
     assert "free people searches are used up for this month" in page
+    assert services.exa_left_today(user) == ratelimit.EXA_PEOPLE.max_hits  # nothing was searched
     assert services.exa_spent_micros(timezone.now()) == 9_000_000
 
 

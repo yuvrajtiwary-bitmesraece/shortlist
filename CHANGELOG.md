@@ -16,8 +16,9 @@ Notable changes to Shortlist. The format follows [Keep a Changelog](https://keep
 - "They replied" on an old "Any reply?" reminder is saved, and counted in Stats, after day 21 has closed the application. The page said "Marked “Replied”" and saved nothing.
 - Your last fit report stays on the job's page when a newer check stops before its own. It disappeared on a reload, while the list still showed its score.
 - Undoing "Left the company" puts a person back as "Request sent" or "Accepted", not as someone you never asked.
-- A follow-up goes away when it can't reach anyone: the address bounced since, the first email wasn't sent after all, or the person left the company.
+- A follow-up goes away when it can't reach anyone: the address bounced since, the first email wasn't sent after all, or the person left the company (an emailed one too).
 - Shortlist no longer promises a follow-up after the last one, or on a day that has passed.
+- "Find people" no longer uses one of your free searches when Shortlist's own searches are used up and nothing is searched.
 - Pasting a job again with its link adds the link. It was dropped if you had pasted the post without one before.
 - The demo's waiting application shows its next step. It said the days for follow-ups had passed, on day 9 of 21.
 - Uploading a saved resume again no longer loses the links you had typed in for it, which could leave them out of a tailored resume.
