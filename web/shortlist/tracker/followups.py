@@ -59,8 +59,9 @@ Action = Application.Action
 class Target:
     """Someone to follow up with. Without a person (the user ticked a channel but didn't
     mark anyone here), the follow-up greets "there" and the user picks who gets it. When
-    the people they marked can't be reached (the email bounced, the connection request
-    isn't accepted), there's nobody: a follow-up would be written to no one."""
+    the people they marked can't be reached (the email bounced, they left the company, the
+    connection request isn't accepted), there's nobody: a follow-up would be written to no
+    one."""
 
     id: UUID  # what the AI service echoes back
     channel: str  # email | linkedin
@@ -81,11 +82,11 @@ def targets(application: Application) -> list[Target]:
     out: list[Target] = []
     if Application.Channel.EMAIL in application.channels:
         marked = list(
-            EmailContact.objects.filter(
-                user_id=user_id, job_id=job_id, sent_at__isnull=False
-            ).order_by("sent_at")
+            EmailContact.objects.filter(user_id=user_id, job_id=job_id, sent_at__isnull=False)
+            .select_related("candidate")
+            .order_by("sent_at")
         )
-        sent = [c for c in marked if c.outcome != EmailContact.Outcome.BOUNCED]
+        sent = [c for c in marked if _reads_it(c)]
         out += [
             Target(c.id, EMAIL, first_name(c.full_name), contact=c) for c in sent[:MAX_PER_CHANNEL]
         ]
@@ -105,6 +106,12 @@ def targets(application: Application) -> list[Target]:
         if not asked:
             out.append(Target(uuid.uuid5(application.id, LINKEDIN), LINKEDIN, ""))
     return out
+
+
+def _reads_it(contact: EmailContact) -> bool:
+    """Whether a second email would reach them where they work."""
+    left = contact.candidate and contact.candidate.status == ReferrerCandidate.Status.LEFT
+    return contact.outcome != EmailContact.Outcome.BOUNCED and not left
 
 
 def _sent_generic(application: Application) -> OutreachDraft | None:
@@ -198,8 +205,8 @@ def still_wanted(user_id: UUID, drafts: list[OutreachDraft]) -> list[OutreachDra
     if contact_ids:
         contacts = EmailContact.objects.filter(
             user_id=user_id, id__in=contact_ids, sent_at__isnull=False
-        ).exclude(outcome=EmailContact.Outcome.BOUNCED)
-        reachable |= {str(pk) for pk in contacts.values_list("id", flat=True)}
+        ).select_related("candidate")
+        reachable |= {str(c.id) for c in contacts if _reads_it(c)}
     if candidate_ids:
         people = ReferrerCandidate.objects.filter(
             user_id=user_id, id__in=candidate_ids, status__in=services.CONNECTED
