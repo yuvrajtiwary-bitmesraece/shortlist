@@ -12,6 +12,13 @@ Notable changes to Shortlist. The format follows [Keep a Changelog](https://keep
 
 ### Fixed
 
+- Corrections to your resume lines stay when you open them again. Uploading the same PDF to fix one more thing showed the first reading, and saving it undid every fix before it. **Edit these lines** on the Evidence page now opens what you saved, and **Start again from the PDF** is there when you want it.
+- "They replied" on an old "Any reply?" reminder is saved, and counted in Stats, after day 21 has closed the application. The page said "Marked “Replied”" and saved nothing.
+- Your last fit report stays on the job's page when a newer check stops before its own. It disappeared on a reload, while the list still showed its score.
+- Undoing "Left the company" puts a person back as "Request sent" or "Accepted", not as someone you never asked.
+- A follow-up goes away when it can't reach anyone: the address bounced since, the first email wasn't sent after all, or the person left the company.
+- Shortlist no longer promises a follow-up after the last one, or on a day that has passed.
+- Uploading a saved resume again no longer loses the links you had typed in for it, which could leave them out of a tailored resume.
 - Uploading a resume, adding a job and drafting answers no longer wait for a sleeping AI service to start (about 4 seconds): touching the form wakes it.
 - Tapping "They replied" by mistake can be undone: reopening an application brings its follow-ups back, and Stats no longer counts the reply.
 - Several people signing up in the same minute no longer stop each other's fit checks. Google counts every resume line as one of 100 searches a minute, so Shortlist now counts them the same way, waits out a short limit, and matches your lines by their words when the day's free limit is used up.
