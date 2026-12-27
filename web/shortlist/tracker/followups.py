@@ -33,6 +33,7 @@ from uuid import UUID
 from django.db import transaction
 from django.db.models import QuerySet
 
+from shortlist.accounts.demo import DEMO_EMAIL
 from shortlist.common import locks
 from shortlist.emails.models import EmailContact
 from shortlist.outreach import personal
@@ -316,12 +317,14 @@ def process(application_id: UUID, now: datetime) -> bool:
 
 
 def due(now: datetime, limit: int) -> list[UUID]:
+    """Applications with a step to take, except the demo's: nothing is written for it."""
     return list(
         Application.objects.filter(
             status=Application.Status.APPLIED,
             next_action__in=Application.Action.values,
             next_action_at__lte=now,
         )
+        .exclude(user__email=DEMO_EMAIL)
         .order_by("next_action_at")
         .values_list("id", flat=True)[:limit]
     )

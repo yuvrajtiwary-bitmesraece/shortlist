@@ -27,6 +27,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 
+from shortlist.accounts.demo import DEMO_EMAIL
 from shortlist.accounts.models import User
 from shortlist.jobs.models import UserJob
 from shortlist.profiles.models import Profile
@@ -48,7 +49,6 @@ MAX_PUSH_FAILURES = 5  # in a row, then the subscription is dropped
 MAX_DEVICES = 10
 SHOWN_IN_EMAIL = 8
 STOP_SALT = "shortlist.reminders.stop"
-DEMO_EMAIL = "demo@shortlist.invalid"
 SMTP_HOST = "smtp.gmail.com"
 SMTP_PORT = 587
 
