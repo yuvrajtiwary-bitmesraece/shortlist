@@ -142,6 +142,16 @@ def test_the_same_text_twice_is_the_same_job_but_not_across_users(user: User, ot
     assert Job.objects.count() == 2 and UserJob.objects.count() == 2
 
 
+def test_pasting_it_again_with_its_link_adds_the_link(user: User) -> None:
+    link = "https://northwind.example/jobs/42"
+    first = add(user)
+    again = services.add_job(user, text=JOB_TEXT, url=link)
+    assert again.job_id == first.job_id and again.job.url == link
+    services.add_job(user, text=JOB_TEXT)  # without it: the link stays
+    services.add_job(user, text=JOB_TEXT, url="https://other.example/")  # so does the first one
+    assert Job.objects.get().url == link
+
+
 def test_linkedin_links_ask_for_the_text_and_nothing_is_fetched(signed_in: Client) -> None:
     with respx.mock(assert_all_called=False) as mock:
         response = signed_in.post(

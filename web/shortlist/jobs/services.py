@@ -116,7 +116,8 @@ def read_url(url: str) -> ats.JobPost:
 
 
 def add_job(user: Any, *, text: str = "", url: str = "") -> UserJob:
-    """Save a pasted or linked job for `user`. The same text twice is the same job."""
+    """Save a pasted or linked job for `user`. The same text twice is the same job, which
+    keeps a link given only the second time."""
     if not ratelimit.hit(user, ratelimit.JOB_ADDS):
         raise JobInputError(TOO_MANY_ADDS)
     if text:
@@ -132,7 +133,7 @@ def add_job(user: Any, *, text: str = "", url: str = "") -> UserJob:
         source = Job.Source.URL
     digest = hashlib.sha256(post.text.encode()).hexdigest()
     with transaction.atomic():
-        job, _ = Job.objects.get_or_create(
+        job, created = Job.objects.get_or_create(
             owner=user,
             description_sha256=digest,
             defaults={
@@ -145,6 +146,9 @@ def add_job(user: Any, *, text: str = "", url: str = "") -> UserJob:
                 "description": post.text,
             },
         )
+        if not created and post.url and not job.url:
+            job.url = post.url[:2000]
+            job.save(update_fields=["url"])
         user_job, _ = UserJob.objects.get_or_create(
             user=user, job=job, defaults={"origin": UserJob.Origin.PASTE}
         )
