@@ -6,7 +6,7 @@ sample account. No Google sign-in, no keys, no API calls.
 - The account is made up: Asha Verma, a backend engineer in Pune, with Microsoft's
   fictional company names. Nothing in it belongs to a real person.
 - `ensure()` creates it on the first visit and builds it again after a week, so its
-  dates ("applied 9 days ago") stay believable. `refresh()` does that at night, a day
+  dates ("applied 8 days ago") stay believable. `refresh()` does that at night, a day
   earlier: building it takes a moment, and signs out anyone looking at the old one.
 - `DemoMiddleware` (middleware.py) refuses every write for this account and runs each of
   its requests in a transaction that is rolled back, so even a page that marks
@@ -206,8 +206,9 @@ PAST = [
     ("Fourth Coffee", "Backend Developer", 28, ["cold_apply"], "no_response", [(28, "applied")]),
     ("Trey Research", "Software Engineer", 21, ["cold_apply"], "rejected",
      [(21, "applied"), (14, "rejected")]),
-    ("Alpine Ski House", "Junior Backend Engineer", 9, ["referral"], "applied",
-     [(9, "referral_requested")]),
+    # Still waiting: its last follow-up comes on day 14, about when the demo is built again.
+    ("Alpine Ski House", "Junior Backend Engineer", 8, ["referral"], "applied",
+     [(8, "referral_requested")]),
 ]  # fmt: skip
 
 
@@ -580,7 +581,7 @@ def build(now: datetime) -> User:
     alpine, fourth = past["Alpine Ski House"], past["Fourth Coffee"]
     notes = [
         ("check", "Any reply from Alpine Ski House about the Junior Backend Engineer role? "
-         "One tap tells us.", f"/applications/{alpine.id}/check", 4, False),
+         "One tap tells us.", f"/applications/{alpine.id}/check", 3, False),
         ("closed", "No reply from Fourth Coffee in 21 days, so it's marked “No response”. "
          "You can reopen it anytime.", f"/applications/{fourth.id}", 7, True),
     ]  # fmt: skip
@@ -606,17 +607,24 @@ def _application(
     events: list[tuple[int, str, str]],
     now: datetime,
 ) -> Any:
+    from shortlist.tracker import plan
     from shortlist.tracker.models import Application, ApplicationEvent
 
+    applied_at = now - timedelta(days=days_ago)
+    # One still waiting shows its next step, as a real one does.
+    waiting = status == Application.Status.APPLIED
+    step = plan.upcoming(applied_at, now, plan.DEFAULT_DAYS) if waiting else None
     callback = status in Application.CALLBACKS
     callback_day = next((d for d, t, _ in events if t in ("reply", "interview", "offer")), None)
     application = Application.objects.create(
         user=user,
         job=job,
         resume_version=version,
-        applied_at=now - timedelta(days=days_ago),
+        applied_at=applied_at,
         channels=channels,
         status=status,
+        next_action=step.action if step else "",
+        next_action_at=step.at if step else None,
         callback_at=now - timedelta(days=callback_day) if callback and callback_day else None,
     )
     for days, type_, channel in events:

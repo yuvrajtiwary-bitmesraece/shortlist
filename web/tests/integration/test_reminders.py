@@ -18,6 +18,7 @@ from django.core.mail.backends.base import BaseEmailBackend
 from django.test import Client, override_settings
 from django.utils import timezone
 
+from shortlist.accounts.demo import DEMO_EMAIL
 from shortlist.accounts.models import User
 from shortlist.tracker import reminders
 from shortlist.tracker.models import PushSubscription, Reminders
@@ -250,7 +251,7 @@ def test_email_off_and_a_gone_browser(user: User) -> None:
 
 @override_settings(**EMAIL)
 def test_the_demo_account_is_never_reminded() -> None:
-    demo = User.objects.create_user(reminders.DEMO_EMAIL)
+    demo = User.objects.create_user(DEMO_EMAIL)
     approved(demo, job_for(demo, 1, "Globex"), timezone.now())
     assert reminders.run_daily(timezone.now(), deadline()).reminded == 0
     assert not mail.outbox

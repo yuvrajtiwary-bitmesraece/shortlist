@@ -20,6 +20,7 @@ from shortlist.accounts.models import User
 from shortlist.jobs.models import Job
 from shortlist.resumes.models import ResumeVersion
 from shortlist.runs.models import Run
+from shortlist.tracker import followups
 from shortlist.tracker.models import Application, Notification
 
 pytestmark = pytest.mark.django_db
@@ -122,6 +123,16 @@ def test_the_sample_reads_right(in_demo: Client) -> None:
     stats = in_demo.get(reverse("stats"))
     assert stats.status_code == 200
     assert Application.objects.filter(user=user).count() == 5
+
+
+def test_the_waiting_application_shows_its_next_step(in_demo: Client) -> None:
+    waiting = Application.objects.get(user=demo_user(), status="applied")
+    assert waiting.next_action == "followup2" and waiting.next_action_at is not None
+    page = in_demo.get(reverse("application", args=[waiting.id])).content.decode()
+    assert "your last follow-up will be ready" in page
+    assert "the days for them have passed" not in page
+    # The daily pass writes nothing for the demo, even once a step is due.
+    assert followups.due(timezone.now() + timedelta(days=30), 10) == []
 
 
 def test_writes_are_refused(in_demo: Client) -> None:
