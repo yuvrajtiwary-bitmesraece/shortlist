@@ -91,9 +91,10 @@ def resume(request: HttpRequest) -> HttpResponse:
 def same_file_notice(upload: ResumeUpload) -> str:
     """Says plainly that the file is byte for byte one uploaded before, and when."""
     local = timezone.localtime(upload.created_at)
+    seeing = "what you saved from it" if services.is_current(upload) else "that reading again"
     when = f"{dateformat.format(local, 'j M')} at {dateformat.format(local, 'g:i A')} IST"
     return (
-        f"This is the same PDF you uploaded on {when}, so you're seeing that reading again. "
+        f"This is the same PDF you uploaded on {when}, so you're seeing {seeing}. "
         "If you changed your resume, pick the new file. On a phone, choose it from "
         "Downloads, not Recent, which can hand over an older copy with the same name."
     )
@@ -107,7 +108,10 @@ def confirm(request: HttpRequest, upload_id: UUID) -> HttpResponse:
     if not upload.extraction:
         return redirect("onboarding_resume")
     profile = services.get_profile(user)
-    initial = services.confirm_initial(profile, upload)
+    # What they saved from this file, or (asked for, or never saved) our reading of it.
+    can_choose = services.is_current(upload)
+    saved = can_choose and "original" not in request.GET
+    initial = (services.saved_initial if saved else services.confirm_initial)(profile, upload)
 
     if request.method == "POST":
         profile_form = forms.ProfileForm(request.POST, initial=initial["profile"])
@@ -145,7 +149,9 @@ def confirm(request: HttpRequest, upload_id: UUID) -> HttpResponse:
             "experience": experience,
             "projects": projects,
             "other": other,
-            "flagged_count": len((upload.extraction or {}).get("not_verbatim", [])),
+            "saved": saved,
+            "can_choose": can_choose,
+            "flagged_count": 0 if saved else len((upload.extraction or {}).get("not_verbatim", [])),
         },
     )
 
@@ -168,6 +174,7 @@ def done(request: HttpRequest) -> HttpResponse:
             "resume_items": resume_items,
             "resume_groups": display.group(resume_items),
             "contact": services.owner_contact(user),
+            "upload": services.current_upload(user) if resume_items else None,
             "github_items": [i for i in items if i.source in EvidenceItem.GITHUB_SOURCES],
             "pending": services.pending_embeddings(user),
             "github_form": forms.GitHubImportForm(

@@ -14,7 +14,10 @@
 <section class="card mt-8" aria-labelledby="from-resume">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h2 id="from-resume" class="text-lg font-semibold">From your resume <span class="ml-1 text-sm font-normal text-ink-400 tabular-nums">{{ resume_items|length }} line{{ resume_items|length|pluralize }}</span></h2>
-    <a href="{% url 'onboarding_resume' %}" class="btn btn-secondary py-1.5">Upload a new resume</a>
+    <span class="flex flex-wrap gap-2">
+      {% if upload %}<a href="{% url 'onboarding_confirm' upload.id %}" class="btn btn-secondary py-1.5">Edit these lines</a>{% endif %}
+      <a href="{% url 'onboarding_resume' %}" class="btn btn-secondary py-1.5">Upload a new resume</a>
+    </span>
   </div>
   {% if resume_groups %}
     <div class="-mx-2 mt-4">

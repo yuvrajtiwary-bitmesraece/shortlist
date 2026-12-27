@@ -5,7 +5,9 @@ The AI service and GitHub are mocked with respx. Needs Postgres (CI)."""
 
 import copy
 import hashlib
+import html
 import json
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -265,6 +267,92 @@ def test_the_same_file_after_another_brings_back_its_contact_details(
     page = response.content.decode()
     assert "toast-warning" in page
     assert "This is the same PDF you uploaded on" in page
+
+
+def _form(page: str) -> dict[str, str]:
+    """The confirm form as a browser would send it back."""
+    out = {}
+    for tag in re.findall(r"<input[^>]*>", page):
+        name = re.search(r'name="([^"]+)"', tag)
+        value = re.search(r'value="([^"]*)"', tag)
+        if name and 'type="checkbox"' not in tag:
+            out[name[1]] = html.unescape(value[1]) if value else ""
+    for name, value in re.findall(r'<textarea name="([^"]+)"[^>]*>(.*?)</textarea>', page, re.S):
+        out[name] = html.unescape(value).removeprefix("\n")
+    return out
+
+
+def test_corrections_are_there_when_the_page_is_opened_again(
+    signed_in: Client, user: User, ai: Any
+) -> None:
+    row = uploaded(signed_in)
+    url = f"/onboarding/confirm/{row.id}"
+    corrected = confirm_data(
+        **{
+            "full_name": "Asha K. Verma",
+            "phone": "+91 91234 56789",
+            "years_experience": "1.5",
+            "exp-0-org": "Northwind Labs India",
+            "exp-0-bullets": f"{B1} in three cities\n{B2}\nWrote the on-call guide",
+            "proj-0-links": "https://habits-two.example.dev/app",
+            "oth-0-links": "https://github.com/example/toolkit/pull/42",
+        }
+    )
+    assert signed_in.post(url, corrected).status_code == 302
+    assert url in signed_in.get("/onboarding/done").content.decode()  # "Edit these lines"
+
+    # The same PDF again, to fix one more thing: it used to open on the first reading, and
+    # saving it lost every correction.
+    page = upload(signed_in, follow=True).content.decode()
+    assert "seeing what you saved from it" in page and "This is what you saved last time" in page
+    again = _form(page)
+    for name, value in corrected.items():
+        if "_FORMS" not in name:
+            assert again[name] == value.replace("• ", ""), name
+    assert again["edu-TOTAL_FORMS"] == "2"  # one, and a spare
+    before = set(_lines(user))
+    assert signed_in.post(url, again).status_code == 302
+    assert set(_lines(user)) == before
+
+    first = _form(signed_in.get(url, {"original": "1"}).content.decode())
+    assert first["exp-0-org"] == "Northwind Labs" and first["exp-0-bullets"] == f"{B1}\n{B2}"
+
+
+def _lines(user: User) -> list[str]:
+    active = EvidenceItem.objects.filter(user=user, archived_at__isnull=True)
+    return [f"{e.source_ref}: {e.text}" for e in active]
+
+
+def test_another_resumes_page_opens_on_its_own_reading(
+    signed_in: Client, user: User, ai: Any
+) -> None:
+    first = uploaded(signed_in)
+    signed_in.post(f"/onboarding/confirm/{first.id}", confirm_data(**{"exp-0-org": "Edited"}))
+    upload(signed_in, make_pdf([*RESUME_LINES, "One more line"]))
+    second = ResumeUpload.objects.exclude(pk=first.pk).get()
+    page = signed_in.get(f"/onboarding/confirm/{second.id}").content.decode()
+    assert _form(page)["exp-0-org"] == "Northwind Labs"
+    assert "This is what you saved last time" not in page
+
+
+def test_reading_a_saved_file_again_keeps_its_links(signed_in: Client, user: User, ai: Any) -> None:
+    """The saved lines name links by the upload's `url_map`, also ones typed on the confirm
+    screen, so another reading of the file mustn't replace it before it's saved."""
+    row = uploaded(signed_in)
+    typed = f"{P1}; notes at https://notes.example.dev/habits"
+    signed_in.post(f"/onboarding/confirm/{row.id}", confirm_data(**{"proj-0-bullets": typed}))
+    row.refresh_from_db()
+    saved = dict(row.url_map)
+    assert "https://notes.example.dev/habits" in saved.values()
+    ResumeUpload.objects.update(extraction={**EXTRACTION, "reader": READER_VERSION - 1})
+    upload(signed_in)
+    row.refresh_from_db()
+    assert ai["extract"].call_count == 2 and row.extraction["reader"] == READER_VERSION
+    assert row.url_map == saved
+    assert "https://notes.example.dev/habits" not in row.extraction["urls"].values()
+    line = EvidenceItem.objects.get(user=user, archived_at__isnull=True, text__startswith=P1)
+    shown = contact.unmask(line.text, owner_contact(user))
+    assert shown == typed
 
 
 def test_eleventh_upload_of_the_day_is_refused(signed_in: Client, user: User, ai: Any) -> None:
