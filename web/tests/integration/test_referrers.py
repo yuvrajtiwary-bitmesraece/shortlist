@@ -6,6 +6,7 @@ who can see what. Finding people with Exa is in test_referrers_exa.py. The AI se
 mocked with respx; every person here is made up. Needs Postgres (CI)."""
 
 import json
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -162,6 +163,25 @@ def test_someone_who_left_moves_down_and_can_be_put_back(signed_in: Client, user
     assert "left the company." not in page
     rohan.refresh_from_db()
     assert rohan.status == "shown"
+
+
+@pytest.mark.parametrize("status", ["shown", "request_sent", "accepted"])
+def test_undoing_left_keeps_what_they_were(signed_in: Client, user: User, status: str) -> None:
+    job = job_for(user)
+    meera, _ = found(user, job)
+    asked = timezone.now() - timedelta(days=3)
+    ReferrerCandidate.objects.filter(pk=meera.pk).update(status=status, status_changed_at=asked)
+    url = f"/jobs/{job.id}/referrers/{meera.id}/status"
+    for _ in range(2):  # a double click changes nothing more
+        signed_in.post(url, {"status": "left"})
+    meera.refresh_from_db()
+    assert meera.status == "left"
+    for _ in range(2):
+        page = signed_in.post(url, {"status": "put_back"}).content.decode()
+        assert "left the company." not in page and "a status we know" not in page
+        meera.refresh_from_db()
+        assert meera.status == status
+        assert meera.status_changed_at == asked  # when they were asked is still that day
 
 
 def test_undo_goes_back_a_step_in_the_tracker_too(signed_in: Client, user: User) -> None:

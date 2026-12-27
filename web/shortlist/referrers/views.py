@@ -45,6 +45,7 @@ TRACKED_EVENTS: dict[str, str] = {
     ReferrerCandidate.Status.ACCEPTED: ApplicationEvent.Type.REQUEST_ACCEPTED,
 }
 UNKNOWN_STATUS = "That isn't a status we know."
+PUT_BACK = "put_back"  # "Undo" on "Left the company"
 
 
 @dataclass(frozen=True)
@@ -245,10 +246,12 @@ def status(request: HttpRequest, job_id: UUID, candidate_id: UUID) -> HttpRespon
     candidate = _candidate(request, job, candidate_id)
     new = request.POST.get("status", "")
     left = candidate.status == ReferrerCandidate.Status.LEFT
+    if new == PUT_BACK or (left and new == ReferrerCandidate.Status.SHOWN):
+        services.put_back(candidate)  # undoes only "left": the history is as it was
+        return _card(request, job)
     if not services.set_status(candidate, new):
         return _card(request, job, error=UNKNOWN_STATUS)
-    if not (left and new == ReferrerCandidate.Status.SHOWN):  # "Put back" undoes only "left"
-        _track(_user(request), job, candidate, new)
+    _track(_user(request), job, candidate, new)
     return _card(request, job)
 
 
