@@ -567,7 +567,21 @@ def _find_exa(user: User, job: Job, *, search: ExaSearch) -> Result:
 def set_status(candidate: ReferrerCandidate, status: str) -> bool:
     if status not in SETTABLE:
         return False
-    candidate.status = status
+    if status == ReferrerCandidate.Status.LEFT:
+        if candidate.status != status:  # when they were asked stays as it was
+            candidate.before_left, candidate.status = candidate.status, status
+            candidate.save(update_fields=["status", "before_left"])
+        return True
+    candidate.status, candidate.before_left = status, ""
     candidate.status_changed_at = timezone.now()
-    candidate.save(update_fields=["status", "status_changed_at"])
+    candidate.save(update_fields=["status", "before_left", "status_changed_at"])
     return True
+
+
+def put_back(candidate: ReferrerCandidate) -> None:
+    """Undo "Left the company": the request they were sent, or accepted, still stands."""
+    if candidate.status != ReferrerCandidate.Status.LEFT:
+        return  # a second click
+    candidate.status = candidate.before_left or ReferrerCandidate.Status.SHOWN
+    candidate.before_left = ""
+    candidate.save(update_fields=["status", "before_left"])

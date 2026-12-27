@@ -99,7 +99,7 @@
           <li class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-ink-700 p-3 text-sm">
             <span><span class="font-medium">{{ card.person.full_name }}</span> left the company.</span>
             <span class="flex flex-wrap gap-2">
-              <button type="button" class="btn btn-secondary" hx-post="{% url 'referrer_status' job.id card.person.id %}" hx-vals='{"status": "shown", "page": "{{ page }}"}' hx-target="#referrers" hx-swap="innerHTML">Undo</button>
+              <button type="button" class="btn btn-secondary" hx-post="{% url 'referrer_status' job.id card.person.id %}" hx-vals='{"status": "put_back", "page": "{{ page }}"}' hx-target="#referrers" hx-swap="innerHTML" hx-disabled-elt="this">Undo</button>
             </span>
           </li>
         {% endfor %}

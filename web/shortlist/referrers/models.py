@@ -103,6 +103,10 @@ class ReferrerCandidate(models.Model):
     reasons = ArrayField(models.CharField(max_length=80), default=list, blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.SHOWN)
     status_changed_at = models.DateTimeField(null=True, blank=True)
+    # What they were when the user pressed "Left the company", for its "Undo".
+    before_left = models.CharField(
+        max_length=20, choices=Status.choices, blank=True, default="", db_default=""
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
