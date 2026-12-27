@@ -31,7 +31,7 @@ from typing import Any
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 
 from shortlist.common import locks
 from shortlist.emails.models import EmailContact
@@ -177,14 +177,38 @@ def keep(application: Application, rows: list[OutreachDraft]) -> None:
 
 
 def drafts_for(application: Application) -> list[OutreachDraft]:
-    return list(
-        OutreachDraft.objects.filter(
-            user_id=application.user_id,
-            job_id=application.job_id,
-            kind__in=KINDS,
-            meta__application_id=str(application.id),
-        ).order_by("kind", "created_at")
+    found = OutreachDraft.objects.filter(
+        user_id=application.user_id,
+        job_id=application.job_id,
+        kind__in=KINDS,
+        meta__application_id=str(application.id),
     )
+    return still_wanted(application.user_id, list(found.order_by("kind", "created_at")))
+
+
+def still_wanted(user_id: UUID, drafts: list[OutreachDraft]) -> list[OutreachDraft]:
+    """Without the unsent follow-ups to people the user can't write to any more: since it
+    was written, their first email bounced or wasn't sent after all, or they left the
+    company. Undoing that brings the follow-up back."""
+    emailed = {d.id: str((d.meta or {}).get("contact_id") or "") for d in drafts}
+    contact_ids = [c for c in emailed.values() if c]
+    candidate_ids = [d.candidate_id for d in drafts if d.candidate_id]
+    gone: set[str] = set()
+    if contact_ids:
+        contacts = EmailContact.objects.filter(user_id=user_id, id__in=contact_ids).filter(
+            Q(outcome=EmailContact.Outcome.BOUNCED) | Q(sent_at__isnull=True)
+        )
+        gone |= {str(pk) for pk in contacts.values_list("id", flat=True)}
+    if candidate_ids:
+        people = ReferrerCandidate.objects.filter(user_id=user_id, id__in=candidate_ids)
+        people = people.exclude(status__in=services.CONNECTED)
+        gone |= {str(pk) for pk in people.values_list("id", flat=True)}
+    return [
+        d
+        for d in drafts
+        if (d.meta or {}).get("sent_at")
+        or not ({emailed[d.id], str(d.candidate_id or "")} - {""}) & gone
+    ]
 
 
 def _names(application: Application) -> tuple[str, str]:

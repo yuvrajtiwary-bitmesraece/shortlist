@@ -1204,6 +1204,11 @@ def test_undoing_i_sent_it_takes_it_out_of_the_tracker(
     assert escape(SENT_TRACKED) in page and events == 1 and "email" in channels
     assert press("1")[1] == 1  # a double click is one email
     assert press("0")[1:] == (0, ["cold_apply"])
+    # After the last follow-up only the close is left: no other one is promised.
+    Application.objects.filter(pk=application.pk).update(next_action="close")
+    page, _, _ = press("1")
+    assert "a follow-up comes" not in page and escape(SENT_CLOSED) in page
+    press("0")
     # Nothing is promised about an application that's over.
     tracker.set_status(application, "rejected")
     page, events, _ = press("1")

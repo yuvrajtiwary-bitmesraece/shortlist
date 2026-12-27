@@ -31,7 +31,7 @@ from shortlist.outreach.models import OutreachDraft
 from shortlist.profiles.models import Profile
 from shortlist.profiles.services import get_profile
 from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
-from shortlist.tracker import followups, notify, plan, services, stats
+from shortlist.tracker import followups, notify, plan, services, stats, todo
 from shortlist.tracker.models import Application, ApplicationEvent, Notification
 
 from .test_jobs import AI, JOB_TEXT, PARSED, add, make_run
@@ -783,3 +783,81 @@ def test_reopened_after_its_last_day_it_promises_no_follow_ups(
     body = signed_in.get(page).content.decode()
     assert application.next_action == "" and "follow-ups appear here" not in body
     assert "the days for them have passed" in body
+
+
+# --- An old "Any reply?" page, and people who can't be written to any more ---
+
+
+@pytest.mark.parametrize(
+    ("status", "answer", "after", "said"),
+    [
+        ("no_response", "replied", "replied", "Marked “Replied”"),  # after day 21 closed it
+        ("withdrawn", "replied", "replied", "Marked “Replied”"),
+        ("replied", "rejected", "rejected", "Marked “Rejected”"),
+        ("no_response", "rejected", "rejected", "Marked “Rejected”"),
+        ("interview", "replied", "interview", "It's marked “Interview”"),  # it says more
+        ("rejected", "replied", "rejected", "It's marked “Rejected”"),
+        ("no_response", "no_reply", "no_response", "It's marked “No response”"),
+    ],
+)
+def test_an_answer_after_it_was_decided(
+    signed_in: Client, user: User, status: str, answer: str, after: str, said: str
+) -> None:
+    application, _ = services.apply(user, job_for(user), ["cold_apply"])
+    Application.objects.filter(pk=application.pk).update(
+        status=status, next_action="", next_action_at=None
+    )
+    url = f"/applications/{application.id}/check"
+    assert f"marked “{Application.Status(status).label}”" in signed_in.get(url).content.decode()
+    page = html.unescape(signed_in.post(url, {"answer": answer}).content.decode())
+    application.refresh_from_db()
+    assert application.status == after and application.next_action == ""
+    assert said in page  # the page says what was saved
+    assert "We'll keep it open" not in page
+    if after == "replied":
+        assert application.callback_at is not None  # Stats counts it
+        assert application.events.filter(type="reply").exists()
+
+
+def test_a_follow_up_goes_away_when_it_cant_reach_them(signed_in: Client, user: User) -> None:
+    job = job_for(user)
+    applied = ist(2026, 12, 1, 12)
+    priya = contact(user, job, "Priya Shah", "priya.shah@northwind.example", sent_at=applied)
+    meera = person(user, job, "Meera Iyer", "accepted", when=applied)
+    application, _ = services.apply(user, job, ["email", "referral"], now=applied)
+    Application.objects.filter(pk=application.pk).update(
+        next_action="followup1", next_action_at=ist(2026, 12, 8)
+    )
+    run_at(ist(2026, 12, 8, 10))
+    url = f"/applications/{application.id}"
+    waiting = ist(2026, 12, 8, 12)
+
+    def shown() -> tuple[bool, bool, list[str]]:
+        page = signed_in.get(url).content.decode()
+        kinds = [t.kind for t in todo.waiting(user, waiting)]
+        return "Hi Priya" in page, "Hi Meera" in page, kinds
+
+    assert shown() == (True, True, ["followup"])
+    EmailContact.objects.filter(pk=priya.pk).update(outcome="bounced")
+    assert shown() == (False, True, ["followup"])
+    ReferrerCandidate.objects.filter(pk=meera.pk).update(status="left")
+    assert shown() == (False, False, [])  # nothing is waiting: nobody can get one
+    EmailContact.objects.filter(pk=priya.pk).update(outcome="")
+    assert shown() == (True, False, ["followup"])  # it went through after all
+    EmailContact.objects.filter(pk=priya.pk).update(sent_at=None)  # "I sent it", undone
+    assert shown() == (False, False, [])
+
+
+def test_a_follow_up_already_sent_stays_on_the_page(signed_in: Client, user: User) -> None:
+    job = job_for(user)
+    applied = ist(2026, 12, 1, 12)
+    priya = contact(user, job, "Priya Shah", "priya.shah@northwind.example", sent_at=applied)
+    application, _ = services.apply(user, job, ["email"], now=applied)
+    Application.objects.filter(pk=application.pk).update(
+        next_action="followup1", next_action_at=ist(2026, 12, 8)
+    )
+    run_at(ist(2026, 12, 8, 10))
+    draft = OutreachDraft.objects.get(user=user, kind="followup_email")
+    signed_in.post(f"/applications/{application.id}/followups/{draft.id}/sent")
+    EmailContact.objects.filter(pk=priya.pk).update(outcome="bounced")
+    assert "Hi Priya" in signed_in.get(f"/applications/{application.id}").content.decode()

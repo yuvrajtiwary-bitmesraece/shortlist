@@ -354,4 +354,20 @@ def test_a_follow_up_is_promised_only_when_someone_can_get_it(
         next_action=action,
         next_action_at=plan.due(applied, plan.DEFAULT_DAYS[action]),
     )
-    assert views.next_step(application, plan.DEFAULT_DAYS) == said
+    assert views.next_step(application, plan.DEFAULT_DAYS, now=applied) == said
+
+
+def test_a_step_already_due_names_no_day_that_has_passed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(views.followups, "targets", lambda application: ["email"])
+    applied = datetime(2026, 12, 11, 15, tzinfo=plan.IST)
+    application = Application(
+        job=Job(title="Software Engineer", company="AiPrise"),
+        channels=["email"],
+        applied_at=applied,
+        next_action="followup1",
+        next_action_at=plan.due(applied, 7),
+    )
+    # The AI service was down on the 18th: the next daily pass writes it.
+    now = datetime(2026, 12, 19, 9, tzinfo=plan.IST)
+    said = views.next_step(application, plan.DEFAULT_DAYS, now=now)
+    assert said == "Within a day, your first follow-up will be ready."

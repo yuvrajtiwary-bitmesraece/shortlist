@@ -69,8 +69,10 @@ def _application(request: HttpRequest, application_id: UUID) -> Application:
     return found
 
 
-def next_step(application: Application, days: dict[str, int]) -> str:
-    """What happens next and when; `days` is the user's follow-up plan."""
+def next_step(application: Application, days: dict[str, int], now: datetime | None = None) -> str:
+    """What happens next and when; `days` is the user's follow-up plan. A step already due
+    waits for the next daily pass (one whose follow-up couldn't be written is tried again
+    then), so it doesn't name a day that has passed."""
     if not application.is_open or not application.next_action:
         return ""
     action, at = application.next_action, application.next_action_at
@@ -81,7 +83,8 @@ def next_step(application: Application, days: dict[str, int]) -> str:
     if not text:
         return ""
     company = application.job.display_company or "the company"
-    return f"{day_label(at)}, {text.format(company=company)}."
+    due = at is not None and at <= (now or timezone.now())
+    return f"{'Within a day' if due else day_label(at)}, {text.format(company=company)}."
 
 
 def day_label(moment: datetime | None) -> str:

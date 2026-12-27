@@ -4,7 +4,10 @@
 {% with a=application %}
 <section class="card mx-auto max-w-lg text-center" aria-labelledby="check-heading">
   {% if answered %}
-    {% if answered == "replied" %}
+    {% if not a.is_open and answered != a.status %}
+      <h1 id="check-heading" class="text-2xl font-semibold text-white">It's marked “{{ a.get_status_display }}”</h1>
+      <p class="mt-2 text-ink-400">So nothing changed. If that isn't right any more, set it on the application.</p>
+    {% elif answered == "replied" %}
       <p class="text-4xl" aria-hidden="true">✓</p>
       <h1 id="check-heading" class="mt-2 text-2xl font-semibold text-white">Marked “Replied”</h1>
       <p class="mt-2 text-ink-400">Good luck with {{ job.display_company|default:"them" }}. Set “Interview” or “Offer” on the application when it gets there.</p>
@@ -22,7 +25,7 @@
   {% else %}
     <p class="text-sm font-medium tracking-wide text-violet-300 uppercase">Applied {{ a.applied_at|date:"D j M" }}</p>
     <h1 id="check-heading" class="mt-2 text-2xl font-semibold text-white">Any reply from {{ job.display_company|default:"them" }}?</h1>
-    <p class="mt-1 text-ink-400">{{ job.display_title }}</p>
+    <p class="mt-1 text-ink-400">{{ job.display_title }}{% if not a.is_open %} · marked “{{ a.get_status_display }}”{% endif %}</p>
     <form method="post" class="mt-6 space-y-3">
       {% csrf_token %}
       <button type="submit" name="answer" value="replied" class="btn btn-primary btn-big">Yes, they replied</button>
