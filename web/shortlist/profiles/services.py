@@ -113,6 +113,32 @@ def owner_contact(user: User, at: datetime | None = None) -> ContactDetails:
     return contact_for(get_profile(user), upload)
 
 
+def current_upload(user: User) -> ResumeUpload | None:
+    """The resume the user's lines come from: the last one they saved."""
+    return (
+        ResumeUpload.objects.filter(user=user, confirmed_at__isnull=False)
+        .order_by("-confirmed_at")
+        .first()
+    )
+
+
+def is_current(upload: ResumeUpload) -> bool:
+    """The user's lines were saved from this upload, so the confirm screen opens on what
+    they saved: opened on the first reading, one more fix undid every fix before it."""
+    current = current_upload(upload.user) if upload.confirmed_at else None
+    return current is not None and current.pk == upload.pk
+
+
+def _contact_is_saved(upload: ResumeUpload) -> bool:
+    """The profile's contact details are the ones the user saved with this file: no other
+    resume has been read since."""
+    return is_current(upload) and not (
+        ResumeUpload.objects.filter(user=upload.user, extracted_at__gt=upload.extracted_at)
+        .exclude(pk=upload.pk)
+        .exists()
+    )
+
+
 def _save_contact(profile: Profile, found: ContactDetails, github_username: str) -> None:
     """A new resume is the latest truth: overwrite what it states, keep the rest."""
     if found.name:
@@ -162,6 +188,9 @@ def process_upload(user: User, data: bytes, github_username: str = "") -> Upload
     masked = contact_mod.split_contact(text, parsed.links, user.get_full_name(), parsed.big)
 
     existing = ResumeUpload.objects.filter(user=user, sha256=sha256).first()
+    found = masked.contact
+    if existing is not None and _contact_is_saved(existing):
+        found = ContactDetails()  # the user's own corrections stand
     if (
         existing is not None
         and existing.extraction
@@ -169,7 +198,7 @@ def process_upload(user: User, data: bytes, github_username: str = "") -> Upload
     ):
         # The AI's reading of this file stands. Contact details are taken from it again:
         # another resume may have replaced them since, and the confirm screen shows them.
-        _save_contact(profile, masked.contact, github_username)
+        _save_contact(profile, found, github_username)
         profile.onboarding_state = Profile.Onboarding.CONFIRM
         profile.save(update_fields=_CONTACT_FIELDS)
         # The newest reading is the one setup goes back to (profiles.views.onboarding).
@@ -192,20 +221,21 @@ def process_upload(user: User, data: bytes, github_username: str = "") -> Upload
             ratelimit.refund(user, ratelimit.RESUME_UPLOADS, now)
         raise
     extraction = {**reading, "reader": READER_VERSION}
+    defaults: dict[str, Any] = {"page_count": parsed.page_count, "extracted_at": timezone.now()}
+    if existing is None or existing.confirmed_at is None:
+        defaults["url_map"] = masked.contact.urls
+    else:
+        # The lines saved from this file name their links by `url_map` ("[URL_2]"), and
+        # another reading may number them differently: its own map stays beside it.
+        extraction["urls"] = masked.contact.urls
+    defaults["extraction"] = extraction
 
     with transaction.atomic():
-        _save_contact(profile, masked.contact, github_username)
+        _save_contact(profile, found, github_username)
         profile.onboarding_state = Profile.Onboarding.CONFIRM
         profile.save(update_fields=_CONTACT_FIELDS)
         upload, _ = ResumeUpload.objects.update_or_create(
-            user=user,
-            sha256=sha256,
-            defaults={
-                "page_count": parsed.page_count,
-                "extraction": extraction,
-                "url_map": masked.contact.urls,
-                "extracted_at": timezone.now(),
-            },
+            user=user, sha256=sha256, defaults=defaults
         )
     return UploadResult(upload, reused=False)
 
@@ -215,9 +245,81 @@ def _year(value: str | None) -> int | None:
     return int(years[-1]) if years else None
 
 
-def confirm_initial(profile: Profile, upload: ResumeUpload) -> dict[str, Any]:
-    """Initial values for the confirm screen, with hidden values put back for the owner."""
+_BULLET_REF = re.compile(r" › bullet (\d+)$")
+_NUMBERED_REF = re.compile(r"^(?:Skills › line|Achievements ›) (\d+)$")
+
+
+def saved_initial(profile: Profile, upload: ResumeUpload) -> dict[str, Any]:
+    """The confirm screen's values from what the user saved from this upload."""
     contact = contact_for(profile, upload)
+    bullets: dict[Any, list[tuple[int, str]]] = {}
+    lines: dict[str, list[tuple[int, str]]] = {"skills": [], "achievements": []}
+    saved = EvidenceItem.objects.filter(
+        user=profile.user, source__in=EvidenceItem.RESUME_SOURCES, archived_at__isnull=True
+    ).order_by("created_at", "id")
+    for n, item in enumerate(saved.only("source", "source_ref", "text", "entry_id")):
+        text = contact_mod.unmask(item.text, contact)
+        if item.entry_id is not None:
+            at = _BULLET_REF.search(item.source_ref)  # cut off after a very long name
+            bullets.setdefault(item.entry_id, []).append((int(at[1]) if at else n, text))
+        elif at := _NUMBERED_REF.match(item.source_ref):
+            kind = "skills" if item.source == EvidenceItem.Source.RESUME_SKILLS else "achievements"
+            lines[kind].append((int(at[1]), text))
+
+    def in_order(found: list[tuple[int, str]]) -> str:
+        return "\n".join(text for _, text in sorted(found, key=lambda f: f[0]))
+
+    links = profile.links or {}
+    out: dict[str, Any] = {
+        "profile": {
+            "full_name": profile.full_name,
+            "contact_email": profile.contact_email,
+            "phone": profile.phone,
+            "city": profile.city,
+            "linkedin": links.get("linkedin", ""),
+            "github_username": profile.github_username,
+            "portfolio": links.get("portfolio", ""),
+            "grad_year": profile.grad_year,
+            "years_experience": profile.years_experience,
+            "skills": ", ".join(profile.skills),
+            "skill_lines": in_order(lines["skills"]),
+            "achievements": in_order(lines["achievements"]),
+        },
+        "education": [],
+        "experience": [],
+        "projects": [],
+        "other": [],
+    }
+    entries = ProfileEntry.objects.filter(user=profile.user, archived_at__isnull=True)
+    for entry in entries.order_by("sort_order", "created_at"):
+        values = {
+            "start": entry.start_date,
+            "end": entry.end_date,
+            "bullets": in_order(bullets.get(entry.pk, [])),
+            "links": "\n".join(entry.links or ([entry.url] if entry.url else [])),
+        }
+        if entry.kind == ProfileEntry.Kind.EDUCATION:
+            values |= {"school": entry.org, "degree": entry.title, "field": entry.field}
+            values |= {"location": entry.location, "score": entry.score}
+            out["education"].append(values)
+        elif entry.kind == ProfileEntry.Kind.EXPERIENCE:
+            values |= {"title": entry.title, "org": entry.org, "location": entry.location}
+            out["experience"].append(values)
+        elif entry.kind == ProfileEntry.Kind.PROJECT:
+            out["projects"].append({**values, "name": entry.title, "tech": ", ".join(entry.tech)})
+        else:
+            values |= {"section": entry.section, "title": entry.title, "org": entry.org}
+            out["other"].append(values)
+    return out
+
+
+def confirm_initial(profile: Profile, upload: ResumeUpload) -> dict[str, Any]:
+    """The confirm screen's values from the AI's reading of this upload, with hidden values
+    put back for the owner."""
+    contact = contact_for(profile, upload)
+    urls = (upload.extraction or {}).get("urls")
+    if isinstance(urls, dict):  # this reading's own numbering of the links
+        contact.urls = dict(urls)
 
     def show(text: str | None) -> str:
         return contact_mod.unmask(text or "", contact)
@@ -267,7 +369,7 @@ def confirm_initial(profile: Profile, upload: ResumeUpload) -> dict[str, Any]:
                 "tech": ", ".join(p.get("tech") or []),
                 "start": show(p.get("start")),
                 "end": show(p.get("end")),
-                "links": "\n".join(_entry_links(p, upload.url_map)),
+                "links": "\n".join(_entry_links(p, contact.urls)),
                 "bullets": "\n".join(show(b) for b in p.get("bullets") or []),
                 "flagged": entry_flags(p.get("bullets") or []),
             }
@@ -277,7 +379,7 @@ def confirm_initial(profile: Profile, upload: ResumeUpload) -> dict[str, Any]:
             {
                 **{k: show(o.get(k)) for k in ("title", "org", "start", "end")},
                 "section": show(o.get("section"))[:80] or "Other",
-                "links": "\n".join(_entry_links(o, upload.url_map)),
+                "links": "\n".join(_entry_links(o, contact.urls)),
                 "bullets": "\n".join(show(b) for b in o.get("bullets") or []),
                 "flagged": entry_flags(o.get("bullets") or []),
             }
