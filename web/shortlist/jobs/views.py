@@ -41,7 +41,7 @@ from shortlist.tracker.views import card_context as tracker_card_context
 
 from . import prep, services
 from .forms import JobForm
-from .models import UserJob
+from .models import Job, UserJob
 
 STATUS_LABELS = {"proven": "Proven", "partial": "Partly", "missing": "Missing"}
 LEVELS = {
@@ -145,7 +145,11 @@ def detail(request: HttpRequest, job_id: UUID) -> HttpResponse:
         question = asked[-1].data if asked else None
     track = tracker_card_context(user, user_job.job)
     interview = bool(track["application"]) and track["application"].status == "interview"
-    has_report = bool(run and hasattr(run, "fit_report"))
+    reported = run if run and hasattr(run, "fit_report") else None
+    if run and run.is_finished and reported is None:
+        # It stopped before its own report: the last one stands, as `fit` shows it.
+        reported = _last_reported(user, user_job.job)
+    has_report = reported is not None
     context = {
         "user_job": user_job,
         "job": user_job.job,
@@ -154,7 +158,7 @@ def detail(request: HttpRequest, job_id: UUID) -> HttpResponse:
         "last_seq": events[-1].seq if events else 0,
         "question": question,
         "has_report": has_report,
-        "fit": fit_context(user, run) if run and has_report else None,
+        "fit": fit_context(user, reported) if reported else None,
         "profile_ready": EvidenceItem.objects.filter(user=user, archived_at__isnull=True).exists(),
         "ai_url": settings.AI_BASE_URL,
         "access": trials.access(user, timezone.now()),
@@ -261,17 +265,21 @@ def _uuids(values: list[Any]) -> list[UUID]:
 @require_GET
 def fit(request: HttpRequest, job_id: UUID) -> HttpResponse:
     """HTMX partial: the latest fit report, each requirement with its cited evidence."""
-    user_job = _user_job(request, job_id)
     user = _user(request)
-    run = (
-        Run.objects.filter(user=user, job=user_job.job, fit_report__isnull=False)
+    run = _last_reported(user, _user_job(request, job_id).job)
+    if run is None:
+        return render(request, "jobs/_fit.html", {"report": None})
+    return render(request, "jobs/_fit.html", fit_context(user, run))
+
+
+def _last_reported(user: User, job: Job) -> Run | None:
+    """The newest check of this job that got as far as its fit report."""
+    return (
+        Run.objects.filter(user=user, job=job, fit_report__isnull=False)
         .select_related("fit_report")
         .order_by("-created_at")
         .first()
     )
-    if run is None:
-        return render(request, "jobs/_fit.html", {"report": None})
-    return render(request, "jobs/_fit.html", fit_context(user, run))
 
 
 def fit_context(user: User, run: Run) -> dict[str, Any]:
