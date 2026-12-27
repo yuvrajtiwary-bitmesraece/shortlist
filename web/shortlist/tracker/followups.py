@@ -25,6 +25,8 @@ it was.
 import logging
 import time
 import uuid
+from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -53,6 +55,7 @@ LINKEDIN = "linkedin"
 MAX_PER_CHANNEL = 5
 KINDS = (OutreachDraft.Kind.FOLLOWUP_EMAIL, OutreachDraft.Kind.FOLLOWUP_LINKEDIN)
 Action = Application.Action
+Key = tuple[UUID, UUID]  # a user and a job: an EarlyBird job is shared
 
 
 @dataclass(frozen=True)
@@ -78,34 +81,66 @@ class Pass:
 
 
 def targets(application: Application) -> list[Target]:
-    user_id, job_id = application.user_id, application.job_id
-    out: list[Target] = []
-    if Application.Channel.EMAIL in application.channels:
-        marked = list(
-            EmailContact.objects.filter(user_id=user_id, job_id=job_id, sent_at__isnull=False)
-            .select_related("candidate")
-            .order_by("sent_at")
+    return targets_of([application])[application.id]
+
+
+def targets_of(applications: Sequence[Application]) -> dict[UUID, list[Target]]:
+    """Who each application's follow-ups go to, by its id: at most three queries, however
+    many there are (the lists ask for every waiting one)."""
+    by_email = [a for a in applications if Application.Channel.EMAIL in a.channels]
+    by_referral = [a for a in applications if Application.Channel.REFERRAL in a.channels]
+    marked: dict[Key, list[EmailContact]] = defaultdict(list)
+    asked: dict[Key, list[ReferrerCandidate]] = defaultdict(list)
+    if by_email:
+        contacts = EmailContact.objects.filter(**_theirs(by_email), sent_at__isnull=False)
+        for c in contacts.select_related("candidate").order_by("sent_at"):
+            marked[c.user_id, c.job_id].append(c)
+    if by_referral:
+        people = ReferrerCandidate.objects.filter(**_theirs(by_referral), status__in=services.ASKED)
+        for p in people.order_by("rank"):
+            asked[p.user_id, p.job_id].append(p)
+    sent = {key: [c for c in found if _reads_it(c)] for key, found in marked.items()}
+    unread = [a for a in by_email if marked.get(_key(a)) and not sent[_key(a)]]
+    generic: set[Key] = set()  # sent the job's own cold email, to someone they found
+    if unread:
+        drafts = OutreachDraft.objects.filter(
+            **_theirs(unread),
+            kind=OutreachDraft.Kind.COLD_EMAIL,
+            candidate_id__isnull=True,
+            run__isnull=False,
+            meta__has_key="sent_at",
         )
-        sent = [c for c in marked if _reads_it(c)]
-        out += [
-            Target(c.id, EMAIL, first_name(c.full_name), contact=c) for c in sent[:MAX_PER_CHANNEL]
-        ]
-        if not marked or (not sent and _sent_generic(application) is not None):
-            out.append(Target(uuid.uuid5(application.id, EMAIL), EMAIL, ""))
-    if Application.Channel.REFERRAL in application.channels:
-        asked = list(
-            ReferrerCandidate.objects.filter(
-                user_id=user_id, job_id=job_id, status__in=services.ASKED
-            ).order_by("rank")
-        )
-        connected = [p for p in asked if p.status in services.CONNECTED]
-        out += [
-            Target(p.id, LINKEDIN, first_name(p.full_name), candidate=p)
-            for p in connected[:MAX_PER_CHANNEL]
-        ]
-        if not asked:
-            out.append(Target(uuid.uuid5(application.id, LINKEDIN), LINKEDIN, ""))
+        generic = set(drafts.values_list("user_id", "job_id"))
+    out: dict[UUID, list[Target]] = {}
+    for a in applications:
+        key, found = _key(a), out.setdefault(a.id, [])
+        if Application.Channel.EMAIL in a.channels:
+            found += [
+                Target(c.id, EMAIL, first_name(c.full_name), contact=c)
+                for c in sent.get(key, [])[:MAX_PER_CHANNEL]
+            ]
+            if key not in marked or key in generic:
+                found.append(Target(uuid.uuid5(a.id, EMAIL), EMAIL, ""))
+        if Application.Channel.REFERRAL in a.channels:
+            connected = [p for p in asked.get(key, []) if p.status in services.CONNECTED]
+            found += [
+                Target(p.id, LINKEDIN, first_name(p.full_name), candidate=p)
+                for p in connected[:MAX_PER_CHANNEL]
+            ]
+            if key not in asked:
+                found.append(Target(uuid.uuid5(a.id, LINKEDIN), LINKEDIN, ""))
     return out
+
+
+def _key(application: Application) -> Key:
+    return application.user_id, application.job_id
+
+
+def _theirs(applications: Sequence[Application]) -> dict[str, Any]:
+    return {
+        "user_id__in": {a.user_id for a in applications},
+        "job_id__in": {a.job_id for a in applications},
+    }
 
 
 def _reads_it(contact: EmailContact) -> bool:

@@ -43,6 +43,13 @@ def queries(client: Client, path: str) -> int:
 
 @pytest.mark.parametrize("path", PAGES)
 def test_list_pages_dont_grow_with_rows(client: Client, sample: User, path: str) -> None:
+    # All waiting on a follow-up: each needs to know who it would go to.
+    Application.objects.filter(user=sample).update(
+        status="applied",
+        channels=["email", "referral"],
+        next_action="followup2",
+        next_action_at=timezone.now(),
+    )
     queries(client, path)  # warm: one-off lookups (session, caches) don't count
     many = queries(client, path)
     assert many <= MAX_QUERIES, f"{path}: {many} queries"
