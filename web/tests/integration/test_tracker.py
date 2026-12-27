@@ -850,6 +850,24 @@ def test_a_follow_up_goes_away_when_it_cant_reach_them(signed_in: Client, user: 
     assert shown() == (False, False, [])
 
 
+def test_someone_emailed_who_left_gets_no_follow_up(user: User) -> None:
+    job = job_for(user)
+    applied = ist(2026, 12, 1, 12)
+    ravi = person(user, job, "Ravi Kumar", "shown")  # emailed, never asked on LinkedIn
+    sent = contact(user, job, "Ravi Kumar", "ravi.kumar@northwind.example", sent_at=applied)
+    EmailContact.objects.filter(pk=sent.pk).update(candidate=ravi)
+    application, _ = services.apply(user, job, ["email"], now=applied)
+    Application.objects.filter(pk=application.pk).update(
+        next_action="followup1", next_action_at=ist(2026, 12, 8)
+    )
+    assert [t.first_name for t in followups.targets(application)] == ["Ravi"]
+    run_at(ist(2026, 12, 8, 10))
+    assert len(followups.drafts_for(application)) == 1
+    ReferrerCandidate.objects.filter(pk=ravi.pk).update(status="left")
+    assert followups.targets(application) == []  # none for the next round
+    assert followups.drafts_for(application) == []  # nor the one already written
+
+
 def test_a_follow_up_already_sent_stays_on_the_page(signed_in: Client, user: User) -> None:
     job = job_for(user)
     applied = ist(2026, 12, 1, 12)
