@@ -170,6 +170,7 @@ def _due(user: Any, now: datetime) -> list[Todo]:
     asked = [a for a in found if a.next_action_at and a.next_action_at > now]
     asked = [a for a in asked if a.next_action == Application.Action.FOLLOWUP1]
     answered = _answered(asked)
+    people = followups.targets_of([a for a in found if a.next_action in FOLLOWUPS])
     out = []
     for application in found:
         company = _company(application.job)
@@ -191,7 +192,7 @@ def _due(user: Any, now: datetime) -> list[Todo]:
                     continue  # the user made the days longer since
             else:
                 continue
-        elif action in FOLLOWUPS and not followups.targets(application):
+        elif action in FOLLOWUPS and not people[application.pk]:
             continue  # nobody to write to: the daily task just moves it on
         if action == Application.Action.CHECK:
             out.append(

@@ -18,6 +18,7 @@ Notable changes to Shortlist. The format follows [Keep a Changelog](https://keep
 - Undoing "Left the company" puts a person back as "Request sent" or "Accepted", not as someone you never asked.
 - A follow-up goes away when it can't reach anyone: the address bounced since, the first email wasn't sent after all, or the person left the company (an emailed one too).
 - Shortlist no longer promises a follow-up after the last one, or on a day that has passed.
+- The Jobs and Applications pages no longer ask the database about each waiting application in turn, which made them slower the more you had applied for.
 - "Find people" no longer uses one of your free searches when Shortlist's own searches are used up and nothing is searched.
 - Pasting a job again with its link adds the link. It was dropped if you had pasted the post without one before.
 - The demo's waiting application shows its next step. It said the days for follow-ups had passed, on day 9 of 21.

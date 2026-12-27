@@ -69,16 +69,24 @@ def _application(request: HttpRequest, application_id: UUID) -> Application:
     return found
 
 
-def next_step(application: Application, days: dict[str, int], now: datetime | None = None) -> str:
-    """What happens next and when; `days` is the user's follow-up plan. A step already due
-    waits for the next daily pass (one whose follow-up couldn't be written is tried again
-    then), so it doesn't name a day that has passed."""
+def next_step(
+    application: Application,
+    days: dict[str, int],
+    now: datetime | None = None,
+    *,
+    people: dict[UUID, list[followups.Target]] | None = None,
+) -> str:
+    """What happens next and when; `days` is the user's follow-up plan, and `people` who
+    their follow-ups go to, if a list already looked. A step already due waits for the
+    next daily pass (one whose follow-up couldn't be written is tried again then), so it
+    doesn't name a day that has passed."""
     if not application.is_open or not application.next_action:
         return ""
     action, at = application.next_action, application.next_action_at
-    if action in FOLLOWUPS and not followups.targets(application):
-        # Nobody to write to: those days pass quietly, up to the close.
-        action, at = Application.Action.CLOSE, plan.due(application.applied_at, days["close"])
+    if action in FOLLOWUPS:
+        found = followups.targets(application) if people is None else people[application.id]
+        if not found:  # nobody to write to: those days pass quietly, up to the close
+            action, at = Application.Action.CLOSE, plan.due(application.applied_at, days["close"])
     text = NEXT_STEP.get(action, "")
     if not text:
         return ""
@@ -159,8 +167,13 @@ def applications(request: HttpRequest) -> HttpResponse:
         .order_by("-applied_at")[:200]
     )
     days = plan.days_of(get_profile(_user(request)).followup_days)
+    people = followups.targets_of([a for a in rows if a.next_action in FOLLOWUPS])
     items = [
-        {"application": a, "next_step": next_step(a, days), "pill": STATUS_PILL.get(a.status, "")}
+        {
+            "application": a,
+            "next_step": next_step(a, days, people=people),
+            "pill": STATUS_PILL.get(a.status, ""),
+        }
         for a in rows
     ]
     return render(request, "tracker/applications.html", {"items": items})
