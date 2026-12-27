@@ -459,6 +459,23 @@ def test_fit_report_shows_the_users_own_evidence_only(
     assert "Partly" in body and "Some streaming work." in body
 
 
+def test_the_last_report_stays_when_a_newer_check_stops_early(
+    signed_in: Client, user: User
+) -> None:
+    job = add(user).job
+    evidence(user, "Built a Django REST API on PostgreSQL")
+    FitReport.objects.create(
+        run=make_run(user, job), score=72, recommendation="apply", summary="Strong on Django."
+    )
+    newer = make_run(user, job, Run.Status.RUNNING)
+    url = reverse("job_detail", args=[job.id])
+    assert "Strong on Django." not in signed_in.get(url).content.decode()  # its own is coming
+    Run.objects.filter(pk=newer.pk).update(status=Run.Status.FAILED)
+    # As the list's score and the page before a reload show it.
+    assert "Strong on Django." in signed_in.get(url).content.decode()
+    assert "Strong on Django." in signed_in.get(f"{url}/fit").content.decode()
+
+
 def test_no_report_yet_renders_nothing(signed_in: Client, user: User) -> None:
     job = add(user).job
     make_run(user, job, Run.Status.FAILED)
