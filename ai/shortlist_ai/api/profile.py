@@ -5,7 +5,7 @@
 It runs on the user's own Gemini key if they saved one (delta 2026-12-08), else on
 Shortlist's key: counted in today's usage, but not blocked by the budget, since a new
 user reads their first resume before they could add a key. If Google refuses the
-user's key or it hits its daily limit, Shortlist's key reads it instead.
+user's key, Shortlist's key reads it instead.
 """
 
 from typing import Annotated
