@@ -12,6 +12,18 @@ Notable changes to Shortlist. The format follows [Keep a Changelog](https://keep
 
 ### Fixed
 
+- Pressing a button twice, or in two tabs, counts once: one bounce was counted for several people, and "They replied" or an email could show twice in the history. Answers are drafted once however often the button is pressed.
+- The Jobs and Applications pages have a next page. Jobs stopped at the newest 100 and Applications at the newest 200, and older ones couldn't be reached.
+- A check that fails at its very end always says so. If the database dropped the connection at that moment, the check stayed "running" and blocked new ones for ten minutes. One that was cut off is now closed after six.
+- If one AI model hangs, there is time left to ask the next one. It used up the whole wait before.
+- A rewrite of your resume that has more problems than the draft before it is thrown away, and a reworded line that lost its link goes back to your own words.
+- "Keep them anyway" in the resume review covers only the warnings you were shown, not a new edit made beside them.
+- Your one-line intro stops calling a finished job your current one: it says "Ex-" once the job's end date passes, and follows a new resume. An intro you wrote yourself is never changed.
+- Saving your resume again while a check waits for you offers **Check again**, because the waiting draft was written from the old lines.
+- People you emailed or asked for a referral stay on the job's page. They were cleaned up after 30 days if you had marked them as left, and the follow-up then went to nobody.
+- "Review your resume" leaves your to-do list once you've applied, and an email you already sent isn't rewritten under you.
+- Reminders come every three days as promised, not sometimes every four, and a problem with one account no longer stops everyone else's reminders or follow-ups.
+- Pressing "I applied" just as the job is deleted no longer shows an error page. "Delete everything" asks you to wait while a check is still running, so nothing is left behind.
 - Corrections to your resume lines stay when you open them again. Uploading the same PDF to fix one more thing showed the first reading, and saving it undid every fix before it. **Edit these lines** on the Evidence page now opens what you saved, and **Start again from the PDF** is there when you want it.
 - "They replied" on an old "Any reply?" reminder is saved, and counted in Stats, after day 21 has closed the application. The page said "Marked “Replied”" and saved nothing.
 - Your last fit report stays on the job's page when a newer check stops before its own. It disappeared on a reload, while the list still showed its score.
