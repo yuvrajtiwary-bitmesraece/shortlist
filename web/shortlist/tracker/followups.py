@@ -32,8 +32,8 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from django.db import transaction
-from django.db.models import QuerySet
+from django.db import connection, transaction
+from django.db.models import Case, Q, QuerySet, When
 
 from shortlist.accounts.demo import DEMO_EMAIL
 from shortlist.common import locks
@@ -97,7 +97,10 @@ def targets_of(applications: Sequence[Application]) -> dict[UUID, list[Target]]:
         for c in contacts.select_related("candidate").order_by("sent_at"):
             marked[c.user_id, c.job_id].append(c)
     if by_referral:
-        people = ReferrerCandidate.objects.filter(**_theirs(by_referral), status__in=services.ASKED)
+        # Someone asked who has left since is still who was asked: without them, the
+        # follow-up would be written to nobody in particular.
+        was_asked = Q(status__in=services.ASKED) | Q(before_left__in=services.ASKED)
+        people = ReferrerCandidate.objects.filter(was_asked, **_theirs(by_referral))
         for p in people.order_by("rank"):
             asked[p.user_id, p.job_id].append(p)
     sent = {key: [c for c in found if _reads_it(c)] for key, found in marked.items()}
@@ -362,7 +365,10 @@ def process(application_id: UUID, now: datetime) -> bool:
 
 
 def due(now: datetime, limit: int) -> list[UUID]:
-    """Applications with a step to take, except the demo's: nothing is written for it."""
+    """Applications with a step to take, except the demo's: nothing is written for it.
+    Checks and closes first: they take no time, and waited behind follow-ups while the
+    AI service was slow."""
+    slow = Case(When(next_action__in=(Action.FOLLOWUP1, Action.FOLLOWUP2), then=1), default=0)
     return list(
         Application.objects.filter(
             status=Application.Status.APPLIED,
@@ -370,7 +376,7 @@ def due(now: datetime, limit: int) -> list[UUID]:
             next_action_at__lte=now,
         )
         .exclude(user__email=DEMO_EMAIL)
-        .order_by("next_action_at")
+        .order_by(slow, "next_action_at")
         .values_list("id", flat=True)[:limit]
     )
 
@@ -385,10 +391,13 @@ def run_due(now: datetime, *, limit: int = 200, deadline: float | None = None) -
         if deadline is not None and time.monotonic() > deadline:
             more = True
             break
-        if process(application_id, now):
-            done += 1
-        else:
-            failed += 1
+        try:
+            ok = process(application_id, now)
+        except Exception:  # one application's trouble isn't everyone's
+            logger.exception("follow-up step failed application_id=%s", application_id)
+            connection.close_if_unusable_or_obsolete()
+            ok = False
+        done, failed = done + ok, failed + (not ok)
     return Pass(done, failed, more)
 
 

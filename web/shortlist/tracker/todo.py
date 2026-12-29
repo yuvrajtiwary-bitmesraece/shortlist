@@ -64,11 +64,15 @@ def _ago(since: datetime, now: datetime) -> str:
 
 def _reviews(user: Any, now: datetime) -> list[Todo]:
     """The latest run of each job, when it's waiting for the user (the resume review or
-    a deal-breaker question), however many runs came since for other jobs."""
+    a deal-breaker question), however many runs came since for other jobs. Not once
+    they've applied since: there's nothing left to prepare."""
     mine = Run.objects.filter(user=user, kind=Run.Kind.APPLICATION)
     later = mine.filter(job=OuterRef("job"), created_at__gt=OuterRef("created_at"))
+    applied = Application.objects.filter(
+        user=user, job=OuterRef("job"), applied_at__gte=OuterRef("created_at")
+    )
     runs = (
-        mine.filter(~Exists(later), status=Run.Status.AWAITING_INPUT)
+        mine.filter(~Exists(later), ~Exists(applied), status=Run.Status.AWAITING_INPUT)
         .select_related("job")
         .defer(*JOB_TEXT)
         .fetch_mode(models.FETCH_PEERS)

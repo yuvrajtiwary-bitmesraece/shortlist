@@ -27,7 +27,7 @@ from shortlist.common.models import RateCounter
 from shortlist.jobs import fetch, services
 from shortlist.jobs.models import Job, UserJob
 from shortlist.keys import services as keys
-from shortlist.profiles.models import EvidenceItem
+from shortlist.profiles.models import EvidenceItem, ResumeUpload
 from shortlist.profiles.services import get_profile
 from shortlist.runs import stale
 from shortlist.runs.models import FitReport, Run, RunEvent
@@ -555,7 +555,7 @@ def test_polling_a_finished_run_says_it_stopped(signed_in: Client, user: User) -
     assert json.loads(response["HX-Trigger"]) == {"run-stopped": {"status": "completed"}}
 
 
-@pytest.mark.parametrize(("age_s", "every"), [(30, "1500ms"), (200, "3s"), (400, "6s")])
+@pytest.mark.parametrize(("age_s", "every"), [(30, "1500ms"), (200, "3s"), (320, "6s")])
 def test_polling_slows_down_as_a_run_ages(
     signed_in: Client, user: User, age_s: int, every: str
 ) -> None:
@@ -670,3 +670,27 @@ def test_event_numbers_are_unique_per_run(user: User) -> None:
     RunEvent.objects.create(run=run, seq=1, type="progress")
     with pytest.raises(IntegrityError), transaction.atomic():
         RunEvent.objects.create(run=run, seq=1, type="progress")
+
+
+@pytest.mark.parametrize("status", [Run.Status.AWAITING_INPUT, Run.Status.FAILED])
+def test_a_resume_saved_since_the_check_offers_a_new_one(
+    signed_in: Client, user: User, status: str
+) -> None:
+    """The draft waiting for review was written from the old lines, and there was no way
+    to start over."""
+    user_job = add(user)
+    run = make_run(user, user_job.job, status)
+    upload = ResumeUpload.objects.create(
+        user=user, sha256="0" * 64, page_count=1, confirmed_at=run.created_at
+    )
+    evidence(user, "Built an API in Python")
+    path = reverse("job_detail", args=[user_job.job_id])
+    said = "You've saved your resume again since this check started"
+    assert said not in signed_in.get(path).content.decode()
+    ResumeUpload.objects.filter(pk=upload.pk).update(
+        confirmed_at=run.created_at + timedelta(minutes=5)
+    )
+    page = signed_in.get(path).content.decode()
+    assert said in page
+    button = page[page.index('data-action="start"') :]
+    assert "hidden" not in button[: button.index(">")]

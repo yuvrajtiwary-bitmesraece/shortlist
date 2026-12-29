@@ -465,7 +465,8 @@ def test_archived_evidence_loses_its_vector_overnight(user: User) -> None:
 
 def test_checkpoints_of_old_finished_runs_go_however_many_there_are(user: User) -> None:
     """It used to pick 5,000 finished runs, unordered, cleaned or not: past 5,000 it
-    could keep picking runs it had already cleaned."""
+    could keep picking runs it had already cleaned. And rows a run wrote after it was
+    deleted with its account stayed for good."""
     with connection.cursor() as cursor:
         cursor.execute("CREATE TABLE IF NOT EXISTS checkpoints (thread_id text NOT NULL)")
     old = Run.objects.create(
@@ -481,11 +482,44 @@ def test_checkpoints_of_old_finished_runs_go_however_many_there_are(user: User) 
     with connection.cursor() as cursor:
         cursor.execute("INSERT INTO checkpoints VALUES ('old'), ('old'), ('recent'), ('nobody')")
 
-    assert maintenance.call()["checkpoints"] == 2
+    assert maintenance.call()["checkpoints"] == 3
 
     with connection.cursor() as cursor:
         cursor.execute("SELECT thread_id FROM checkpoints ORDER BY thread_id")
-        assert [r[0] for r in cursor.fetchall()] == ["nobody", "recent"]
+        assert [r[0] for r in cursor.fetchall()] == ["recent"]
+
+
+def test_people_the_user_wrote_to_stay_with_what_was_sent(user: User) -> None:
+    """The follow-up quotes the first email, and needs to know they've left since."""
+    job = job_for(user)
+    emailed = person(user, job, "Priya Shah", "shown")
+    sent = contact(user, job, "Priya Shah", "priya.shah@northwind.example", sent_at=timezone.now())
+    EmailContact.objects.filter(pk=sent.pk).update(candidate=emailed)
+    asked = person(user, job, "Ravi Kumar", "left")
+    never = person(user, job, "Kavya Rao", "left")
+    ReferrerCandidate.objects.filter(pk=asked.pk).update(before_left="accepted")
+    ReferrerCandidate.objects.filter(pk=never.pk).update(before_left="shown")
+    for p in (emailed, asked, never):
+        _age(ReferrerCandidate, p.pk, 31)
+    services.apply(user, job, ["email"])
+    maintenance.call()
+    left = set(ReferrerCandidate.objects.values_list("full_name", flat=True))
+    assert left == {"Priya Shah", "Ravi Kumar"}
+
+
+def test_one_failing_step_doesnt_stop_the_clean_up(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(_before: Any) -> int:
+        raise RuntimeError("no")
+
+    monkeypatch.setattr("shortlist.tasks.maintenance._people", broken)
+    read = Notification.objects.create(
+        user=user, kind="check", text="t", url="/", read_at=timezone.now() - timedelta(days=61)
+    )
+    with pytest.raises(ExceptionGroup):  # the cron still hears about it
+        maintenance.call()
+    assert not Notification.objects.filter(pk=read.pk).exists()  # a later step
 
 
 def test_maintenance_clears_expired_sessions() -> None:

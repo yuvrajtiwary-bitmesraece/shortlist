@@ -220,6 +220,9 @@ def test_the_same_things_wait_three_days() -> None:
     assert not reminders.should_send(items, ["apply:1"], NOW - timedelta(days=1), NOW)
     assert not reminders.should_send(items, ["apply:1"], NOW - timedelta(days=2), NOW)
     assert reminders.should_send(items, ["apply:1"], NOW - timedelta(days=3), NOW)
+    # The cron comes at any minute of its hour: earlier in it on day 3 is still day 3.
+    early = NOW - timedelta(days=3) + timedelta(minutes=59)
+    assert reminders.should_send(items, ["apply:1"], early, NOW)
 
 
 def test_old_things_stop_repeating() -> None:

@@ -31,7 +31,7 @@ from shortlist.outreach import brief
 from shortlist.outreach.views import messages_context
 from shortlist.privacy import services as privacy
 from shortlist.profiles.models import EvidenceItem
-from shortlist.profiles.services import get_profile, owner_contact
+from shortlist.profiles.services import current_upload, get_profile, owner_contact
 from shortlist.referrers.views import card_context as referrers_card_context
 from shortlist.resumes.views import card_context as resume_card_context
 from shortlist.resumes.views import latest_approved
@@ -129,6 +129,16 @@ def new(request: HttpRequest) -> HttpResponse:
     return render(request, template, {"form": form}, status=422 if form.errors else 200)
 
 
+def _resume_changed(user: User, run: Run | None) -> bool:
+    """The user saved their resume again while this check waits for them, or after it
+    stopped: what it goes on with was written from the old lines."""
+    if run is None or run.status not in (Run.Status.AWAITING_INPUT, Run.Status.FAILED):
+        return False
+    upload = current_upload(user)
+    saved = upload.confirmed_at if upload else None
+    return saved is not None and saved > run.created_at
+
+
 @login_required
 @require_GET
 def detail(request: HttpRequest, job_id: UUID) -> HttpResponse:
@@ -159,6 +169,7 @@ def detail(request: HttpRequest, job_id: UUID) -> HttpResponse:
         "events": events,
         "last_seq": events[-1].seq if events else 0,
         "question": question,
+        "resume_changed": _resume_changed(user, run),
         "has_report": has_report,
         "fit": fit_context(user, reported) if reported else None,
         "profile_ready": EvidenceItem.objects.filter(user=user, archived_at__isnull=True).exists(),

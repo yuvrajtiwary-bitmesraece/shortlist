@@ -34,6 +34,7 @@ from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 from shortlist.runs import ai_client
 from shortlist.runs.models import Run
 from shortlist.tracker import services as tracker
+from shortlist.tracker import views as tracker_views
 from shortlist.tracker.models import Application, ApplicationEvent
 
 from .test_jobs import AI, make_run
@@ -206,6 +207,15 @@ def test_a_second_click_on_answers_doesnt_write_them_again(signed_in: Client, us
 
 
 # --- The job is deleted while something is made for it ---
+
+
+def test_applying_to_a_job_just_deleted_is_a_404(
+    signed_in: Client, user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job = job_for(user)
+    deleted_after(monkeypatch, tracker_views, "latest_approved", user, job)
+    assert signed_in.post(f"/jobs/{job.id}/applied", {"channels": "email"}).status_code == 404
+    assert not Application.objects.filter(user=user).exists()
 
 
 def shared(user: User) -> Job:

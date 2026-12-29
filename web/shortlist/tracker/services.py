@@ -25,6 +25,7 @@ from shortlist.common import locks
 from shortlist.common.forms import plain_newlines
 from shortlist.common.text import printable
 from shortlist.emails.models import EmailContact
+from shortlist.jobs.mine import still_has
 from shortlist.jobs.models import Job, UserJob
 from shortlist.outreach.models import OutreachDraft
 from shortlist.profiles.services import get_profile
@@ -159,12 +160,15 @@ def apply(
     now: datetime | None = None,
     resume: ResumeVersion | None = None,
 ) -> tuple[Application, bool]:
-    """Create the application (once; a second click returns the first)."""
+    """Create the application (once; a second click returns the first). Raises
+    UserJob.DoesNotExist if the job was deleted meanwhile."""
     when = now or timezone.now()
     days = plan.days_of(get_profile(user).followup_days)
     step = plan.first(when, days)
     try:
         with transaction.atomic():
+            if not still_has(user.pk, job.pk):
+                raise UserJob.DoesNotExist
             application = Application.objects.create(
                 user=user,
                 job=job,

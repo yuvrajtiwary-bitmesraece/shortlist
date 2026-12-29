@@ -9,7 +9,8 @@ For example "Ex-SDE Intern @UKG | Open-source contributor @Apple, @NestJS":
 - with neither, the degree: "B.Tech @BIT Mesra".
 
 Nothing is invented: every part comes from an entry or evidence item. The user can
-edit it on the Settings page; clearing it there writes this default again.
+edit it on the Settings page; clearing it there writes this default again. Until they do,
+it follows the profile: a new resume, new open-source work, a job that has ended since.
 """
 
 import re
@@ -24,6 +25,7 @@ from shortlist.profiles.models import EvidenceItem, Profile, ProfileEntry
 MAX_CHARS = 200
 MAX_JOBS = 2
 MAX_OWNERS = 3
+_SETTLED = ("Ex-", "Open-source contributor ")  # parts that no date changes
 _CURRENT = re.compile(r"^\s*$|present|current|now|ongoing|till date|to date", re.I)
 
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
@@ -59,21 +61,26 @@ def _owner(url: str) -> str:
     return parts[0] if len(parts) >= 4 and parts[2] == "pull" else ""
 
 
-def _job_part(entry: ProfileEntry) -> str:
+def _job_part(entry: ProfileEntry, on: date | None = None) -> str:
     title, org = " ".join(entry.title.split()), " ".join(entry.org.split())
     if not title or not org:
         return title or org
-    prefix = "Ex-" if _ended(entry.end_date or "", timezone.localdate()) else ""
+    prefix = "Ex-" if _ended(entry.end_date or "", on or timezone.localdate()) else ""
     return f"{prefix}{title} @{org}"
 
 
-def generate(user: User, profile: Profile) -> str:
-    parts: list[str] = []
-    jobs = ProfileEntry.objects.filter(
+def _jobs(user: User) -> list[ProfileEntry]:
+    found = ProfileEntry.objects.filter(
         user=user, kind=ProfileEntry.Kind.EXPERIENCE, archived_at__isnull=True
-    ).order_by("sort_order", "created_at")
-    for entry in jobs[:MAX_JOBS]:
-        part = _job_part(entry)
+    )
+    return list(found.order_by("sort_order", "created_at")[:MAX_JOBS])
+
+
+def generate(user: User, profile: Profile, on: date | None = None) -> str:
+    """The default brief, today or as it read `on` that day."""
+    parts: list[str] = []
+    for entry in _jobs(user):
+        part = _job_part(entry, on)
         if part:
             parts.append(part)
 
@@ -98,11 +105,42 @@ def generate(user: User, profile: Profile) -> str:
     return " | ".join(parts)[:MAX_CHARS].strip()
 
 
+def is_default(user: User, profile: Profile) -> bool:
+    """Whether the brief is still ours, not the user's own words: every part reads as the
+    default does now, or as it did the day these jobs were saved (one that ended since
+    had no "Ex-" yet)."""
+    now = generate(user, profile)
+    if not profile.brief_line or profile.brief_line == now:
+        return bool(profile.brief_line)
+    jobs = _jobs(user)
+    saved = min((timezone.localdate(j.created_at) for j in jobs), default=None)
+    mine, today, then = (
+        text.split(" | ") for text in (profile.brief_line, now, generate(user, profile, saved))
+    )
+    if not len(mine) == len(today) == len(then):
+        return False
+    return all(m in (a, b) for m, a, b in zip(mine, today, then, strict=True))
+
+
+def _job_ended_since(user: User, brief: str) -> bool:
+    """Whether a job this brief may call current has ended since it was saved. One query,
+    and none for a brief with nothing in it that could end."""
+    current = [p for p in brief.split(" | ") if " @" in p and not p.startswith(_SETTLED)]
+    today = timezone.localdate()
+    return bool(current) and any(
+        _ended(j.end_date or "", today)
+        and not _ended(j.end_date or "", timezone.localdate(j.created_at))
+        for j in _jobs(user)
+    )
+
+
 def ensure(user: User, profile: Profile) -> str:
-    """The user's brief; an empty one is filled with the default first."""
-    if not profile.brief_line:
-        brief = generate(user, profile)[:MAX_CHARS]
-        if brief:
+    """The user's brief; an empty one is filled with the default first, and a default
+    that calls a finished job current says "Ex-" from now on."""
+    old = profile.brief_line
+    if not old or (_job_ended_since(user, old) and is_default(user, profile)):
+        brief = generate(user, profile)
+        if brief and brief != old:
             profile.brief_line = brief
             Profile.objects.filter(pk=profile.pk).update(brief_line=brief)
     return profile.brief_line

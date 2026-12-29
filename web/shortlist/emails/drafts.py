@@ -26,7 +26,14 @@ EMAIL = OutreachDraft.Kind.COLD_EMAIL
 def todo(
     contacts: list[EmailContact], emails: dict[UUID, OutreachDraft], current: str
 ) -> list[EmailContact]:
-    return [c for c in contacts if not personal.email_is_current(emails.get(c.id), current)]
+    """The addresses whose email is missing or out of date. One already sent stays as it
+    was: its follow-up quotes it."""
+    return [
+        c
+        for c in contacts
+        if not (c.sent_at and c.id in emails)
+        and not personal.email_is_current(emails.get(c.id), current)
+    ]
 
 
 def write(user: User, job: Job, contacts: list[EmailContact], current: str) -> bool:

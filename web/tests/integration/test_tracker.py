@@ -868,6 +868,60 @@ def test_someone_emailed_who_left_gets_no_follow_up(user: User) -> None:
     assert followups.drafts_for(application) == []  # nor the one already written
 
 
+@pytest.mark.parametrize("before", ["request_sent", "accepted"])
+def test_someone_asked_who_left_gets_no_follow_up(user: User, before: str) -> None:
+    """It was written to "Hi there", for nobody the user could send it to."""
+    job = job_for(user)
+    ravi = person(user, job, "Ravi Kumar", before)
+    application, _ = services.apply(user, job, ["referral"], now=ist(2026, 12, 1, 12))
+    Application.objects.filter(pk=application.pk).update(
+        next_action="followup1", next_action_at=ist(2026, 12, 8)
+    )
+    ReferrerCandidate.objects.filter(pk=ravi.pk).update(status="left", before_left=before)
+    assert followups.targets(application) == []
+    _, route = run_at(ist(2026, 12, 8, 10))
+    assert not route.called and followups.drafts_for(application) == []
+    assert texts(user) == []
+
+
+def test_checks_and_closes_dont_wait_behind_follow_ups(user: User) -> None:
+    steps = {}
+    for n, step in enumerate(["followup1", "check", "followup2", "close"]):
+        application, _ = services.apply(
+            user, job_for(user, n), ["cold_apply"], now=ist(2026, 11, 1, 12)
+        )
+        steps[application.pk] = step
+        Application.objects.filter(pk=application.pk).update(
+            next_action=step, next_action_at=ist(2026, 12, 1 + n)
+        )
+    due = followups.due(ist(2026, 12, 8), 10)
+    assert [steps[pk] for pk in due] == ["check", "close", "followup1", "followup2"]
+
+
+def test_one_applications_trouble_doesnt_stop_the_pass(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for n in range(2):
+        application, _ = services.apply(
+            user, job_for(user, n), ["cold_apply"], now=ist(2026, 12, 1, 12)
+        )
+        Application.objects.filter(pk=application.pk).update(
+            next_action="check", next_action_at=ist(2026, 12, 5 + n)
+        )
+    real, broken = followups._check, [True]
+
+    def check(application: Application) -> None:
+        if broken:
+            broken.pop()
+            raise RuntimeError("no")
+        real(application)
+
+    monkeypatch.setattr(followups, "_check", check)
+    result, _ = run_at(ist(2026, 12, 8))
+    assert (result.done, result.failed) == (1, 1)
+    assert len(texts(user)) == 1
+
+
 def test_a_follow_up_already_sent_stays_on_the_page(signed_in: Client, user: User) -> None:
     job = job_for(user)
     applied = ist(2026, 12, 1, 12)

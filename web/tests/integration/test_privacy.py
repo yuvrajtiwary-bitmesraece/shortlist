@@ -23,7 +23,7 @@ from shortlist.jobs.models import Job, UserJob
 from shortlist.keys import services as keys
 from shortlist.keys.models import ApiCredential, SecurityEvent
 from shortlist.outreach.models import OutreachDraft
-from shortlist.privacy.services import JobBusy, JobDeleteFailed
+from shortlist.privacy.services import JobBusy, JobDeleteFailed, StillWorking
 from shortlist.profiles.models import EvidenceItem, Profile
 from shortlist.profiles.services import get_profile
 from shortlist.referrers import services as referrers
@@ -382,6 +382,20 @@ def test_a_job_being_prepared_isnt_deleted_until_its_done(signed_in: Client, use
     signed_in.post(f"/jobs/{user_job.job_id}/delete", headers={"HX-Request": "true"})
     assert not Job.objects.filter(pk=user_job.job_id).exists()
     assert get_profile(user).trial_runs_left == left + 1
+
+
+def test_everything_isnt_deleted_under_a_run_still_going(signed_in: Client, user: User) -> None:
+    """What the run wrote afterwards (a PDF, the AI's working notes) stayed for good."""
+    run = Run.objects.create(
+        user=user, job=add(user).job, billing=Run.Billing.OWNER, status=Run.Status.RUNNING,
+        thread_id="t", started_at=timezone.now(),
+    )  # fmt: skip
+    page = signed_in.post("/privacy/delete", {"confirm": "delete"}).content.decode()
+    assert escape(StillWorking.message) in page
+    assert User.objects.filter(pk=user.pk).exists()
+    Run.objects.filter(pk=run.pk).update(started_at=timezone.now() - timedelta(minutes=11))
+    assert signed_in.post("/privacy/delete", {"confirm": "delete"}).status_code == 302
+    assert not User.objects.filter(pk=user.pk).exists()
 
 
 def test_deleting_a_job_keeps_a_free_run_its_fit_report_used(signed_in: Client, user: User) -> None:

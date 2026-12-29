@@ -27,6 +27,7 @@ job still being prepared isn't deleted until that's done.
 """
 
 import logging
+from collections import defaultdict
 from datetime import datetime
 from typing import Any
 
@@ -90,6 +91,20 @@ class DeleteFailed(Exception):
     )
 
 
+class StillWorking(DeleteFailed):
+    """A run is going: what it writes next would stay behind after its owner is gone."""
+
+    message = (
+        "Shortlist is still preparing one of your jobs, so nothing was deleted. Try again "
+        "once that's done: it takes a minute or two."
+    )
+
+
+def _is_going(runs: QuerySet[Run], now: datetime) -> bool:
+    going = runs.filter(status__in=Run.ACTIVE).only("status", "started_at", "created_at")
+    return any(not stale.is_stale(run, now) for run in going)
+
+
 def _fields(row: Model, exclude: tuple[str, ...] = ()) -> dict[str, Any]:
     """A row's own columns (foreign keys as ids), minus `exclude`."""
     return {
@@ -113,6 +128,9 @@ def export_data(user: User, now: datetime) -> dict[str, Any]:
     user_jobs = UserJob.objects.filter(user=user).select_related("job").order_by("created_at")
     runs = Run.objects.filter(user=user).select_related("fit_report").order_by("created_at")
     applications = Application.objects.filter(user=user).order_by("created_at")
+    events: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+    for event in ApplicationEvent.objects.filter(application__user=user).order_by("created_at"):
+        events[event.application_id].append(_fields(event))
     return {
         "format": FORMAT_VERSION,
         "exported_at": now,
@@ -160,9 +178,7 @@ def export_data(user: User, now: datetime) -> dict[str, Any]:
         "applications": [
             {
                 **_fields(application, exclude=("user",)),
-                "events": _rows(
-                    ApplicationEvent.objects.filter(application=application).order_by("created_at")
-                ),
+                "events": events[application.pk],
             }
             for application in applications
         ],
@@ -224,7 +240,11 @@ def _delete_checkpoints(run_ids: list[str]) -> int:
 
 
 def delete_everything(user: User, now: datetime | None = None) -> None:
-    """Raises DeleteFailed (nothing deleted) if Storage won't delete the PDFs."""
+    """Raises DeleteFailed (nothing deleted) if Storage won't delete the PDFs, or a run
+    is still going."""
+    when = now or timezone.now()
+    if _is_going(Run.objects.filter(user=user), when):
+        raise StillWorking
     paths = list(
         ResumeVersion.objects.filter(user=user)
         .exclude(pdf_path="")
@@ -238,7 +258,7 @@ def delete_everything(user: User, now: datetime | None = None) -> None:
     user_id = user.pk
     run_ids = [str(i) for i in Run.objects.filter(user=user).values_list("id", flat=True)]
     with transaction.atomic():
-        free_uses.remember(user, now or timezone.now())
+        free_uses.remember(user, when)
         _delete_checkpoints(run_ids)
         LlmUsageDaily.objects.filter(key_owner=str(user_id)).delete()
         # The Exa ledger outlives the account (referrers.models.ReferrerSearch.user), with
@@ -253,8 +273,7 @@ def delete_job(user: User, user_job: UserJob, now: datetime) -> None:
     JobBusy (a run is going) or JobDeleteFailed (Storage refused): nothing deleted."""
     job = user_job.job
     runs = Run.objects.filter(user=user, job=job)
-    going = runs.filter(status__in=Run.ACTIVE).only("status", "started_at", "created_at")
-    if any(not stale.is_stale(run, now) for run in going):
+    if _is_going(runs, now):
         raise JobBusy
     paths = list(
         ResumeVersion.objects.filter(user=user, job=job)
@@ -270,6 +289,8 @@ def delete_job(user: User, user_job: UserJob, now: datetime) -> None:
     with transaction.atomic():
         if not still_has(user.pk, job.pk):
             return  # a second click: the first one deleted it, and gave its free run back
+        # A button on its application may be adding to the history right now.
+        list(Application.objects.select_for_update().filter(user=user, job=job).values("id"))
         run_ids = [str(i) for i in runs.values_list("id", flat=True)]
         # A free run held by a run with its fit report is used, not given back: the
         # report is what it pays for (security audit, 2026-12-09).

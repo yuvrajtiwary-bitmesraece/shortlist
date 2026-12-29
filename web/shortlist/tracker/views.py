@@ -144,9 +144,12 @@ def job_card(request: HttpRequest, job_id: UUID) -> HttpResponse:
 @require_POST
 def apply(request: HttpRequest, job_id: UUID) -> HttpResponse:
     user, job = _user(request), _job(request, job_id)
-    application, created = services.apply(
-        user, job, request.POST.getlist("channels"), resume=latest_approved(user, job.id)
-    )
+    try:
+        application, created = services.apply(
+            user, job, request.POST.getlist("channels"), resume=latest_approved(user, job.id)
+        )
+    except UserJob.DoesNotExist:
+        raise Http404 from None
     message = ""
     if created:
         company = job.display_company or "the company"

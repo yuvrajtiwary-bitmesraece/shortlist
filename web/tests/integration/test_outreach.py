@@ -5,6 +5,7 @@ card and application answers. Nobody sees another user's drafts. The AI service 
 mocked with respx. Needs Postgres (CI)."""
 
 import json
+from datetime import date, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -133,6 +134,46 @@ def test_with_no_jobs_the_brief_is_the_degree(user: User) -> None:
     assert Profile.objects.get(pk=profile.pk).brief_line == "B.Tech ECE @BIT Mesra"
     profile.degree = "M.Tech"
     assert brief.ensure(user, profile) == "B.Tech ECE @BIT Mesra"  # set once, then kept
+
+
+def _aged(user: User, days: int) -> None:
+    ProfileEntry.objects.filter(user=user).update(created_at=timezone.now() - timedelta(days=days))
+
+
+def _past_month(back: int) -> str:
+    """A month gone by, as a resume writes it."""
+    today = timezone.localdate()
+    months = today.year * 12 + today.month - 1 - back
+    return f"{date(months // 12, months % 12 + 1, 1):%b %Y}"
+
+
+def test_a_default_brief_says_ex_once_the_job_ends(user: User) -> None:
+    """Written while the internship was on, it went on calling it current in every
+    message for months after."""
+    profile = get_profile(user)
+    _experience(user, "SDE Intern", "UKG", _past_month(1), 0)
+    _aged(user, 100)
+    Profile.objects.filter(pk=profile.pk).update(brief_line="SDE Intern @UKG")
+    profile.refresh_from_db()
+    assert brief.ensure(user, profile) == "Ex-SDE Intern @UKG"
+    assert Profile.objects.get(pk=profile.pk).brief_line == "Ex-SDE Intern @UKG"
+
+
+@pytest.mark.parametrize("own", ["SDE at UKG, open to work", "SDE Intern @UKG | Python"])
+def test_the_users_own_brief_is_left_alone(user: User, own: str) -> None:
+    profile = get_profile(user)
+    _experience(user, "SDE Intern", "UKG", _past_month(1), 0)
+    _aged(user, 100)
+    profile.brief_line = own
+    assert brief.ensure(user, profile) == own
+
+
+def test_a_job_already_over_when_saved_was_the_users_edit(user: User) -> None:
+    """The default said "Ex-" from the start: without it, the user took it out."""
+    profile = get_profile(user)
+    _experience(user, "SDE Intern", "UKG", _past_month(5), 0)
+    profile.brief_line = "SDE Intern @UKG"
+    assert brief.ensure(user, profile) == "SDE Intern @UKG"
 
 
 def test_settings_needs_sign_in(client: Client) -> None:

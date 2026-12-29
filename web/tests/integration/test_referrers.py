@@ -16,12 +16,13 @@ from django.test import Client
 from django.utils import timezone
 
 from shortlist.accounts.models import User
+from shortlist.emails.models import EmailContact
 from shortlist.jobs.models import Job, UserJob
 from shortlist.keys import services as keys
 from shortlist.outreach.models import OutreachDraft
 from shortlist.profiles.models import Profile
 from shortlist.profiles.services import get_profile
-from shortlist.referrers import services
+from shortlist.referrers import notes, services
 from shortlist.referrers.models import ReferrerCandidate, ReferrerSearch
 from shortlist.referrers.views import NOTES_FAILED
 from shortlist.tracker import services as tracker
@@ -272,6 +273,24 @@ def test_new_templates_make_new_notes(signed_in: Client, user: User) -> None:
         "Writing a note for each person"
         in signed_in.get(f"/jobs/{job.id}/referrers").content.decode()
     )
+
+
+def test_an_email_already_sent_isnt_written_again(user: User) -> None:
+    job = job_for(user)
+    meera, _ = found(user, job)
+    contact = EmailContact.objects.create(
+        user=user, job=job, candidate=meera, email="meera.iyer@northwind.example",
+        source=EmailContact.Source.LIKELY,
+    )  # fmt: skip
+    old = OutreachDraft(user=user, job=job, kind="cold_email", meta={"basis": "old"})
+
+    def kinds() -> list[str]:
+        found_ = notes.todo([meera], {}, "new", {meera.id: contact}, {contact.id: old})
+        return [k for t in found_ for k in t.kinds]
+
+    assert "cold_email" in kinds()
+    contact.sent_at = timezone.now()
+    assert "cold_email" not in kinds()  # its follow-up quotes what was sent
 
 
 def test_a_failed_note_offers_no_loop(signed_in: Client, user: User) -> None:

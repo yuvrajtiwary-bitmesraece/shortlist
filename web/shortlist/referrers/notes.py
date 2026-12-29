@@ -78,6 +78,8 @@ def todo(
         contact = contacts.get(c.id)
         if contact is not None and contact.outcome == EmailContact.Outcome.BOUNCED:
             contact = None  # no email to an address that bounced
+        if contact is not None and contact.sent_at and contact.id in emails:
+            contact = None  # what was sent stays as it was: their follow-up quotes it
         if contact is not None and not personal.email_is_current(emails.get(contact.id), current):
             kinds.append(EMAIL)
         if kinds:
