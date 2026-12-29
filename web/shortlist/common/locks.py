@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Claims that stop a double click from spending credits twice.
+"""Two clicks at once: claims for slow work, and row locks for quick decisions.
 
 `held()` writes a row to work_claims (common/models.py: WorkClaim) for as long as the
 work runs, in statements of their own: no transaction stays open while Exa or a
@@ -8,13 +8,18 @@ company's site answers, so the work keeps no pooled connection busy (Supabase's
 transaction pooler gives each open transaction a server connection of its own). A
 function killed mid-work leaves its claim, which lapses after `seconds`: Vercel stops a
 function after 300 s, so a claim never lapses while its work still runs.
+
+`reread()` is for a button that looks at a row and then writes ("not marked sent yet →
+mark it, and add it to the history"): two clicks at once would both have looked first.
 """
 
 import hashlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from django.core.exceptions import ObjectDoesNotExist
 from django.db import connection
+from django.db.models import Model
 
 CLAIM_SECONDS = 300
 
@@ -33,6 +38,18 @@ def lock_key(*parts: object) -> int:
     text = ":".join(str(p) for p in parts)
     digest = hashlib.blake2b(text.encode(), digest_size=8).digest()
     return int.from_bytes(digest, "big", signed=True)
+
+
+def reread(row: Model, *fields: str) -> bool:
+    """Lock `row` until the transaction ends (there must be one) and read these fields of
+    it again: another click may have changed them since it was loaded. False if the row
+    was deleted meanwhile."""
+    fresh = type(row)._base_manager.select_for_update()
+    try:
+        row.refresh_from_db(fields=fields, from_queryset=fresh)
+    except ObjectDoesNotExist:
+        return False
+    return True
 
 
 @contextmanager

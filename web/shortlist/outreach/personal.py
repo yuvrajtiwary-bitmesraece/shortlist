@@ -20,6 +20,7 @@ from uuid import UUID
 from django.db import transaction
 
 from shortlist.accounts.models import User
+from shortlist.jobs.mine import still_has
 from shortlist.jobs.models import Job
 from shortlist.profiles.models import Profile
 from shortlist.resumes.views import latest_approved
@@ -111,6 +112,8 @@ def replace_emails(user: User, job: Job, rows: list[OutreachDraft]) -> None:
     """Store new cold emails, replacing the ones written for the same addresses."""
     ids = [str((r.meta or {}).get("email_contact_id")) for r in rows]
     with transaction.atomic():
+        if not still_has(user.pk, job.pk):
+            return
         OutreachDraft.objects.filter(
             user=user,
             job=job,

@@ -20,6 +20,7 @@ from django.db import transaction
 
 from shortlist.accounts.models import User
 from shortlist.emails.models import EmailContact
+from shortlist.jobs.mine import still_has
 from shortlist.jobs.models import Job
 from shortlist.outreach import personal
 from shortlist.outreach.models import OutreachDraft
@@ -161,6 +162,8 @@ def write(user: User, job: Job, todos: list[Todo], current: str) -> bool:
                     )
                 )
         with transaction.atomic():
+            if not still_has(user.pk, job.pk):
+                return ok
             OutreachDraft.objects.filter(
                 user=user,
                 job=job,

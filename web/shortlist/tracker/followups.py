@@ -38,6 +38,7 @@ from django.db.models import QuerySet
 from shortlist.accounts.demo import DEMO_EMAIL
 from shortlist.common import locks
 from shortlist.emails.models import EmailContact
+from shortlist.jobs.mine import still_has
 from shortlist.outreach import personal
 from shortlist.outreach.models import OutreachDraft
 from shortlist.profiles.services import get_profile
@@ -336,6 +337,8 @@ def process(application_id: UUID, now: datetime) -> bool:
                 return False
             rows = asked
         with transaction.atomic():
+            if not still_has(application.user_id, application.job_id):
+                return True  # the job was deleted meanwhile
             application = (
                 _due_now(application_id, now)
                 .select_for_update(of=("self",))

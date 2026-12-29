@@ -43,6 +43,7 @@ from django.utils import timezone
 
 from shortlist.accounts.models import User
 from shortlist.common import locks, ratelimit, request_cache
+from shortlist.jobs.mine import still_has
 from shortlist.jobs.models import Job
 from shortlist.keys import own
 from shortlist.referrers import exa
@@ -384,7 +385,7 @@ def searched_for(user: User, job: Job) -> set[UUID]:
 
 def _record(
     user: User,
-    job: Job,
+    job: Job | None,
     domain: str,
     cost: float,
     counts: dict[str, int],
@@ -633,15 +634,18 @@ def find(user: User, job: Job, now: datetime | None = None) -> Result:
             return Result(error=ALREADY_RUNNING)
         mail, cost, trouble = _look(job, company, when, paid)
         with transaction.atomic():
+            kept = still_has(user.pk, job.pk)
             if cost:
                 domain, counts = (mail.domain, mail.counts) if mail else ("", {})
-                _record(user, job, domain, cost, counts, paid=paid)
+                _record(user, job if kept else None, domain, cost, counts, paid=paid)
             else:
                 # Exa wasn't asked (the domain and its addresses were known from the last
                 # 7 days, or there was no budget) or it failed: not a free search used.
                 own.give_back(user, ratelimit.EMAIL_SEARCHES, paid, when)
             if mail is None:
                 return Result(error=trouble or NO_DOMAIN.format(company=company))
+            if not kept:
+                return Result()
             given = _give(user, job, mail)
     text = summary(mail, given)
     if paid.own and cost:
@@ -662,7 +666,7 @@ def can_search_person(user: User, mail: CompanyMail | None) -> bool:
 def _merge(mail: CompanyMail, seen: Sequence[finder.Seen]) -> None:
     """What a search for one person turned up joins what's known about the domain, so
     it helps everyone (until the next full look, a week on, starts afresh)."""
-    if not seen:
+    if not seen or not locks.reread(mail, "seen", "counts"):
         return
     mail.seen = [asdict(s) for s in finder.dedupe([*seen_in(mail), *seen])][:300]
     mail.counts = {**mail.counts, "person": int(mail.counts.get("person", 0)) + len(seen)}
@@ -702,6 +706,9 @@ def find_person(user: User, job: Job, candidate_id: UUID, now: datetime | None =
         if not ours:
             own.give_back(user, ratelimit.EMAIL_PEOPLE, paid, when)
             return Result(error=ALREADY_RUNNING)
+        if person.id in searched_for(user, job):  # by a click just before this one
+            own.give_back(user, ratelimit.EMAIL_PEOPLE, paid, when)
+            return Result(message=SEARCHED.format(first=first, domain=mail.domain))
         try:
             seen, cost = finder.person(paid.key, person.full_name, mail.domain)
         except exa.ExaError as exc:
@@ -709,9 +716,13 @@ def find_person(user: User, job: Job, candidate_id: UUID, now: datetime | None =
             return Result(error=referrers.exa_trouble(paid, [exc.kind], when) or WEB_FAILED)
         with transaction.atomic():
             counts = {"person": len(seen)}
-            _record(user, job, mail.domain, cost, counts, candidate=person, paid=paid)
-            before = len(for_people(user, job, [c.id for c in people]))
+            kept = still_has(user.pk, job.pk)
+            holder = job if kept else None
+            _record(user, holder, mail.domain, cost, counts, candidate=person, paid=paid)
             _merge(mail, seen)
+            if not kept:
+                return Result()
+            before = len(for_people(user, job, [c.id for c in people]))
             _give(user, job, mail)
             has = for_people(user, job, [c.id for c in people])
     return Result(message=_found_for(person, first, mail, has, len(has) - before - 1))
@@ -766,6 +777,8 @@ def guess(user: User, job: Job, candidate_id: UUID, now: datetime | None = None)
     with locks.held("emails", user.pk, job.pk) as ours, transaction.atomic():
         if not ours:
             return Result(error=ALREADY_RUNNING)
+        if not still_has(user.pk, job.pk):
+            return Result()
         theirs = list(EmailContact.objects.filter(user=user, job=job, candidate=person))
         if any(c.outcome != EmailContact.Outcome.BOUNCED for c in theirs):
             return Result(message=HAS_ONE.format(first=first))
@@ -822,12 +835,14 @@ def tell(
     or "" to undo. Counted for the address's form at its domain; one that went through
     can show the pattern, so everyone on the card without an address gets one."""
     when = now or timezone.now()
-    before = contact.outcome
-    if outcome == before:
-        return Result()
     domain = contact.email.rsplit("@", 1)[-1]
     first = first_name(contact.full_name) or "them"
     with transaction.atomic():
+        # Read again under a lock: two clicks at once counted one bounce as two people's,
+        # and two rule the form out for everyone (ruled_out).
+        if not locks.reread(contact, "outcome") or contact.outcome == outcome:
+            return Result()
+        before = contact.outcome
         contact.outcome = outcome
         contact.outcome_at = when if outcome else None
         contact.save(update_fields=["outcome", "outcome_at"])

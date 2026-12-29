@@ -32,6 +32,7 @@ from django.utils import timezone
 from shortlist.accounts.models import User
 from shortlist.common import locks, ratelimit, request_cache
 from shortlist.emails import domains
+from shortlist.jobs.mine import still_has
 from shortlist.jobs.models import Job
 from shortlist.keys import own
 from shortlist.keys.models import ApiCredential
@@ -529,9 +530,10 @@ def _find_exa(user: User, job: Job, *, search: ExaSearch) -> Result:
         for n, row in enumerate(rows):
             row.rank = n
         with transaction.atomic():
+            there = still_has(user.pk, job.pk)
             search_row = ReferrerSearch.objects.create(
                 user=user,
-                job=job,
+                job=job if there else None,  # deleted meanwhile: what it cost still counts
                 company_domain=job.company_domain[:200],
                 steps={
                     "kind": ReferrerSearch.Kind.FIND,
@@ -543,7 +545,8 @@ def _find_exa(user: User, job: Job, *, search: ExaSearch) -> Result:
             )
             for row in rows:
                 row.search = search_row
-            ReferrerCandidate.objects.bulk_create(rows)
+            if there:
+                ReferrerCandidate.objects.bulk_create(rows)
         forget_exa_spent()
     # Nobody at all on a job's first search: Shortlist's free search goes back, once.
     not_counted = not rows and not again and not looked and paid.counted

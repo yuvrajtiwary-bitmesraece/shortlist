@@ -1,0 +1,8 @@
+{# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary · SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 #}{% comment %}
+"Newer" and "Older" under a long list (common/paging.py): `list` is the page, `what` its rows.
+{% endcomment %}{% if list.newer or list.older %}
+<nav class="mt-6 flex items-center justify-between gap-4" aria-label="More {{ what }}">
+  <span>{% if list.newer %}<a href="?page={{ list.newer }}" class="btn btn-secondary">← Newer {{ what }}</a>{% endif %}</span>
+  <span>{% if list.older %}<a href="?page={{ list.older }}" class="btn btn-secondary">Older {{ what }} →</a>{% endif %}</span>
+</nav>
+{% endif %}

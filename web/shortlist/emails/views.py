@@ -15,6 +15,7 @@ from typing import Any, cast
 from uuid import UUID
 
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.template.loader import render_to_string
@@ -22,6 +23,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from shortlist.accounts.models import User
+from shortlist.common import locks
 from shortlist.jobs.models import Job, UserJob
 from shortlist.outreach import personal
 from shortlist.profiles.services import get_profile
@@ -159,17 +161,19 @@ def mark_sent(request: HttpRequest, job_id: UUID, contact_id: UUID) -> HttpRespo
     contact = get_object_or_404(EmailContact, pk=contact_id, user=user, job=job)
     sent = request.POST.get("sent") != "0"
     now = timezone.now()
-    was_sent = contact.sent_at is not None
-    contact.sent_at = now if sent else None
-    contact.save(update_fields=["sent_at"])
     message = ""
     event, data = ApplicationEvent.Type.EMAIL_SENT, {"contact_id": str(contact.id)}
-    if not sent:
-        tracker.unrecord(user, job, events=[event], data=data)
-    else:
-        if not was_sent:  # a double click is one email
-            channel = Application.Channel.EMAIL
-            tracker.record(user, job, channel=channel, event=event, data=data, now=now)
+    with transaction.atomic():
+        locks.reread(contact, "sent_at")
+        if sent != (contact.sent_at is not None):  # a double click is one email
+            contact.sent_at = now if sent else None
+            contact.save(update_fields=["sent_at"])
+            if sent:
+                channel = Application.Channel.EMAIL
+                tracker.record(user, job, channel=channel, event=event, data=data, now=now)
+        if not sent:
+            tracker.unrecord(user, job, events=[event], data=data)
+    if sent:
         application = tracker.for_job(user, job)
         if application is None:
             message = SENT_LATER
