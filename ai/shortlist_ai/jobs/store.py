@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Jobs and profile facts: reads and writes (statements in sql.py), and parse-once."""
 
+import asyncio
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -59,12 +60,40 @@ async def profile_facts(db: Database, user_id: UUID) -> tuple[ProfileFacts, int]
     return facts, int(row["evidence_count"])
 
 
-async def ensure_parsed(db: Database, llm: LLMClient, job: JobRow) -> tuple[ParsedJob, bool, str]:
+type Parsed = tuple[ParsedJob, bool, str]
+_PARSING: dict[UUID, asyncio.Task[Parsed]] = {}  # jobs being read right now
+
+
+async def ensure_parsed(db: Database, llm: LLMClient, job: JobRow) -> Parsed:
     """The job's parsed fields: from the row if parsed before, or from another row
     with the same text, else one LLM call. The result is saved on the job for everyone.
-    Returns (parsed, was_cached, model)."""
+    Returns (parsed, was_cached, model).
+
+    A new job's page asks for this as it opens, and "Check my fit" pressed meanwhile asked
+    the model for the same post again: the second one waits for the first."""
     if job.parsed is not None:
         return ParsedJob.model_validate(job.parsed), True, job.parsed_model
+    going = _PARSING.get(job.id)
+    if going is not None and going.get_loop() is asyncio.get_running_loop():
+        await asyncio.wait({going})
+        if not going.cancelled() and going.exception() is None:
+            parsed, _, model = going.result()
+            return parsed, True, model
+        # Its own trouble (its payer's key, say): this one asks for itself.
+    task = asyncio.create_task(_parse(db, llm, job))
+    _PARSING[job.id] = task
+
+    def done(finished: asyncio.Task[Parsed]) -> None:
+        if _PARSING.get(job.id) is finished:
+            del _PARSING[job.id]
+        if not finished.cancelled():
+            finished.exception()  # seen: whoever asked may have left
+
+    task.add_done_callback(done)
+    return await asyncio.shield(task)  # the page leaving doesn't stop it for the run
+
+
+async def _parse(db: Database, llm: LLMClient, job: JobRow) -> Parsed:
     async with db.connection() as conn:
         cursor = await conn.execute(sql.PARSED_TWIN, {"job_id": job.id})
         twin = await cursor.fetchone()

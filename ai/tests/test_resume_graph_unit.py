@@ -24,7 +24,7 @@ from shortlist_ai.graphs.application.deps import Deps, RunFailure
 from shortlist_ai.llm import FakeLLM, LLMRateLimited, Task, fake_defaults
 from shortlist_ai.outreach import drafts as outreach_drafts
 from shortlist_ai.resumes import store as resume_store
-from shortlist_ai.resumes.content import items
+from shortlist_ai.resumes.content import items, iter_bullets
 from shortlist_ai.settings import Settings
 from shortlist_ai.storage import NOT_CONFIGURED, MissingStorage, Storage, StorageError
 
@@ -409,3 +409,66 @@ async def test_a_storage_error_message_reaches_the_user(
     with pytest.raises(RunFailure, match="couldn't save your PDF"):
         await drive(graph, Command(resume={"decisions": {}}), config)
     assert resumes.approved == []
+
+
+def _lines(**texts: str) -> dict[str, Any]:
+    def bullets(*ids: str) -> list[dict[str, str]]:
+        return [{"source": i, "text": texts[i]} for i in ids if i in texts]
+
+    entries = [
+        {"id": "x1", "bullets": bullets("e1", "e2", "e3")},
+        {"id": "x2", "bullets": bullets("e4", "e5")},
+    ]
+    return {"entries": entries, "skills": ["Python"]}
+
+
+async def test_a_redraft_worse_than_the_draft_before_it_is_thrown_away(
+    world: World,  # noqa: F811
+    resumes: Resumes,
+) -> None:
+    good = "Built Django REST APIs for a payments ledger serving 2,000 merchants"
+    first = _lines(e1=good, e3="Raised test coverage from 55% to 95% with pytest suites")
+    second = _lines(
+        e1="Built Django REST APIs on Kafka for a payments ledger serving 2,000 merchants",
+        e2="Cut ledger API p95 latency by 57% with PostgreSQL indexes",
+        e3="Raised test coverage from 55% to 85% with pytest suites",
+        e4="Built a Python command-line ledger with SQLite and Redis storage",
+    )
+    fine = {"bullets": [{"id": f"b{n}", "supported": True} for n in range(1, 6)]}
+    script: dict[Task, list[Any]] = {
+        "parse_job": [PARSED],
+        "fit_check": [FIT],
+        "draft_resume": [first, second],
+        "verify_claims": [fine, fine],
+    }
+    llm = FakeLLM(script, defaults=fake_defaults())
+    state, config = start()
+    events, _ = await drive(compile_graph(llm), state, config)
+    assert tasks(llm).count("draft_resume") == 2
+    assert "The first wording was better, so we kept it." in [e["message"] for e in events]
+    (saved,) = resumes.drafts
+    texts = {b["source_id"]: b["text"] for _, _, b in iter_bullets(saved["content"])}
+    assert good in texts.values()
+    assert not any("Kafka" in t or "Redis" in t or "57%" in t for t in texts.values())
+
+
+async def test_keep_them_anyway_covers_only_what_was_shown(
+    world: World,  # noqa: F811
+    resumes: Resumes,
+) -> None:
+    llm = FakeLLM({"parse_job": [PARSED], "fit_check": [FIT]}, defaults=fake_defaults())
+    graph = compile_graph(llm)
+    state, config = start()
+    await drive(graph, state, config)
+
+    async def approve(confirm: bool, **edits: str) -> list[Any]:
+        decisions = {b: {"action": "edit", "text": text} for b, text in edits.items()}
+        answer = {"decisions": decisions, "confirm_unproven": confirm}
+        return (await drive(graph, Command(resume=answer), config))[1]
+
+    ((asked),) = await approve(False, b1="Led 12 engineers")
+    assert list(asked["warnings"]) == ["b1"]
+    (asked,) = await approve(True, b1="Led 12 engineers", b2="Saved 88 crore")
+    assert sorted(asked["warnings"]) == ["b1", "b2"] and not resumes.approved
+    assert await approve(True, b1="Led 12 engineers", b2="Saved 88 crore") == []
+    assert len(resumes.approved) == 1

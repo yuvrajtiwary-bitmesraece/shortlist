@@ -23,7 +23,7 @@ import hashlib
 import logging
 import secrets
 from dataclasses import asdict
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, TypedDict, cast
 from uuid import UUID
 
 from langgraph.config import get_stream_writer
@@ -83,6 +83,7 @@ class RunState(TypedDict, total=False):
     feedback: list[str]  # what the next redraft must fix
     fixable: int  # problems in the current draft another draft could fix
     fixable_before: int | None  # the same, for the draft before it
+    draft_before: dict[str, Any]  # that draft, its verification and critic: a worse one goes
     resume_version_id: str
     review: dict[str, Any]  # the user's last review answer (ReviewInput)
     review_warnings: dict[str, list[str]]  # unproven edits awaiting confirmation
@@ -321,12 +322,24 @@ def build(deps: Deps) -> StateGraph[RunState]:
             )
         feedback = draft.feedback_lines(state["content"], state["verification"], found, material)
         fixable = draft.redraft_count(state["content"], state["verification"], found)
-        return {
+        last, before = state.get("fixable"), state.get("draft_before")
+        update: RunState = {
             "critic": found,
             "feedback": feedback,
             "fixable": fixable,
-            "fixable_before": state.get("fixable"),
+            "fixable_before": last,
         }
+        if before and last is not None and fixable > last:
+            # The rewrite has more wrong with it than the draft it was to improve: the
+            # user reviews that one (after_critic stops here).
+            emit("progress", "critic", "The first wording was better, so we kept it.")
+            return {**update, **cast("RunState", before)}
+        kept = {
+            "content": state["content"],
+            "verification": state["verification"],
+            "critic": found,
+        }
+        return {**update, "draft_before": kept}
 
     def after_critic(state: RunState) -> Literal["draft_resume", "prepare_review"]:
         fixable = int(state.get("fixable") or 0)
@@ -375,7 +388,10 @@ def build(deps: Deps) -> StateGraph[RunState]:
         answer = review.ReviewInput.model_validate(state.get("review") or {})
         texts = {e["id"]: e["text"] for e in state["material"]["evidence"]}
         final, unproven = review.apply_decisions(state["content"], answer, texts)
-        if unproven and not answer.confirm_unproven:
+        warned = state.get("review_warnings") or {}
+        # "Keep them anyway" covers what the user was shown, not a new edit beside it.
+        news = any(warned.get(bullet) != problems for bullet, problems in unproven.items())
+        if unproven and (news or not answer.confirm_unproven):
             emit(
                 "progress",
                 "human_review",

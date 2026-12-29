@@ -21,7 +21,7 @@ Every error ends as a plain message on the run; details only go to the log.
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
@@ -43,7 +43,8 @@ from . import store
 logger = logging.getLogger(__name__)
 
 HEARTBEAT_S = 10.0  # Vercel: keep idle streams alive with periodic data
-STALE_RUN_S = 600  # longer than any function may run (300 s on Vercel Hobby)
+STALE_RUN_S = 360  # longer than any function may run (300 s on Vercel Hobby)
+END_PAUSES_S = (0.5, 2.0)  # between tries at writing how a run ended
 UNANSWERED_S = 86_400  # a deal-breaker question left a day closes the run (its trial is used)
 
 DONE = "Fit check done."
@@ -399,28 +400,49 @@ async def _execute(
         status, error_code, error_message = "failed", "error", GENERIC
     finally:
         usage = getattr(llm, "usage", store.Usage())
-        try:
-            if status == "failed":
+        if status == "failed":
+            try:
+                if not seq:  # reading it is what failed: a resumed run has events already
+                    seq = await store.last_event_seq(db, run_id)
                 await record("error", "", error_message, {"code": error_code})
+            except Exception:  # the run's row, below, says the same
+                logger.exception("couldn't record the run's error")
+
+        async def finish() -> None:
             reported = status in ("failed", "cancelled") and await store.fit_reported(db, run_id)
+            settle = settle_for(
+                status, interrupt_kind, fit_reported=reported, error_code=error_code
+            )
             await store.finish_segment(
                 db,
                 run_id,
                 status,
                 usage,
-                settle=settle_for(
-                    status, interrupt_kind, fit_reported=reported, error_code=error_code
-                ),
+                settle=settle,
                 error_code=error_code,
                 error_message=error_message,
             )
-        except Exception:
-            logger.exception("couldn't record the end of the run")
+
+        await _keep_trying(finish)
         await queue.put(sse("end", {"status": status, "message": error_message}))
         if settings.tracing_enabled:
             # Before the response ends: a serverless function may freeze right after.
             await asyncio.to_thread(tracing.flush, settings)
         await queue.put(None)
+
+
+async def _keep_trying(finish: Callable[[], Awaitable[None]]) -> None:
+    """Write how a run ended, again if the database just dropped the connection. A run
+    whose end isn't written stays "running": its owner can't start or retry anything
+    until it counts as stale."""
+    for pause in (*END_PAUSES_S, None):
+        try:
+            await finish()
+            return
+        except Exception:
+            logger.exception("couldn't record the end of the run")
+        if pause is not None:
+            await asyncio.sleep(pause)
 
 
 async def _name_to_mask(db: Database, user_id: UUID) -> str:
@@ -430,6 +452,15 @@ async def _name_to_mask(db: Database, user_id: UUID) -> str:
     except Exception:
         logger.warning("couldn't read the name to mask for user's trace", exc_info=True)
         return ""
+
+
+async def segment_over(run_id: UUID) -> None:
+    """Wait until this run's segment is done here. The request that started it isn't over
+    before that, even if the browser left: a serverless function may freeze as soon as its
+    request ends, and the run would stay "running" with its work half done."""
+    mine = [task for task in _SEGMENTS if task.get_name() == str(run_id)]
+    if mine:
+        await asyncio.wait(mine)
 
 
 async def stream_segment(
@@ -442,7 +473,9 @@ async def stream_segment(
     queue: asyncio.Queue[str | None] = asyncio.Queue()
     # Every log line of the run carries its id: the task copies the context as it's made.
     with structlog.contextvars.bound_contextvars(run_id=str(run_id)):
-        task = asyncio.create_task(_execute(deps, settings, run_id, graph_input, initial, queue))
+        task = asyncio.create_task(
+            _execute(deps, settings, run_id, graph_input, initial, queue), name=str(run_id)
+        )
     _SEGMENTS.add(task)
     task.add_done_callback(_SEGMENTS.discard)
     yield sse("run", {"run_id": str(run_id)})

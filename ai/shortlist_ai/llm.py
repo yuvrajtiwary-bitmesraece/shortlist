@@ -49,6 +49,9 @@ MAX_RETRY_WAIT_S = 10.0  # longer waits (daily quota) go straight to the fallbac
 TRANSIENT_WAIT_S = 1.0
 MAX_TRANSIENT_WAIT_S = 8.0
 MIN_ATTEMPT_S = 8.0
+# A model that hangs may use this much of the budget while another is left to ask: a long
+# draft takes less, and the next model gets a fair try with the rest.
+HANG_SHARE = 2 / 3
 _now = time.monotonic  # tests replace it with a clock their fake sleep moves on
 _wall = time.time  # and this one, for "until Google's day ends"
 
@@ -331,10 +334,13 @@ class RetryingLLM:
                 break  # no room left for another attempt
             attempts += 1
             model = models[turn % len(models)]
+            room = backoff.remaining()
+            if len(models) - tried > 1:  # someone else could still answer
+                room = min(room, self._budget_s * HANG_SHARE)
             try:
                 return await asyncio.wait_for(
                     self._call_once(model, schema, system, user, max_output_tokens),
-                    timeout=max(backoff.remaining(), MIN_ATTEMPT_S),
+                    timeout=max(room, MIN_ATTEMPT_S),
                 )
             except RateLimitHit as hit:
                 rate_limited = rate_limited or model in primary
@@ -385,6 +391,24 @@ class RetryingLLM:
         if bad_output:
             raise LLMBadOutput()
         raise LLMError()
+
+
+def _drop_nul(value: Any) -> Any:
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, list):
+        return [_drop_nul(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _drop_nul(v) for k, v in value.items()}
+    return value
+
+
+def without_nul[M: BaseModel](answer: M) -> M:
+    """The model's answer without NUL characters: valid in JSON and in the schema, but
+    Postgres refuses the whole row for one."""
+    data = answer.model_dump()
+    cleaned = _drop_nul(data)
+    return answer if cleaned == data else type(answer).model_validate(cleaned)
 
 
 class GeminiLLM(RetryingLLM):
@@ -478,7 +502,7 @@ class GeminiLLM(RetryingLLM):
             raise LLMBadOutput()
         usage = getattr(out.get("raw"), "usage_metadata", None) or {}
         return Generation(
-            value=parsed,
+            value=without_nul(parsed),
             model=model,
             input_tokens=int(usage.get("input_tokens", 0)),
             output_tokens=int(usage.get("output_tokens", 0)),

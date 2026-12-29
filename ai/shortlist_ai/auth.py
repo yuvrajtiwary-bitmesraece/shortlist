@@ -15,8 +15,6 @@ from typing import Annotated
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from qstash import Receiver
-from qstash.errors import SignatureError
 
 from .settings import Settings, get_settings
 
@@ -111,6 +109,9 @@ def qstash_signed(settings: Settings, signature: str, body: bytes, path: str) ->
     upcoming = settings.qstash_next_signing_key
     if current is None or upcoming is None or not signature:
         return False
+    from qstash import Receiver  # only here: it adds a fifth to the start-up time
+    from qstash.errors import SignatureError
+
     try:
         text = body.decode("utf-8")
         Receiver(current.get_secret_value(), upcoming.get_secret_value()).verify(

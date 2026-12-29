@@ -30,6 +30,24 @@ def _draft(entries: list[dict[str, Any]], skills: list[str] | None = None) -> dr
     return draft.Draft.model_validate({"entries": entries, "skills": skills or []})
 
 
+@pytest.mark.parametrize(
+    ("text", "used"),
+    [
+        ("Shipped the tool at [URL_1] to 120 stars", True),
+        ("Shipped the tool to 120 stars", False),  # its link would be gone from the PDF
+        ("Shipped the tool at [URL_1] and [URL_4]", False),  # and this one is nobody's
+    ],
+)
+def test_a_reworded_line_keeps_its_links(text: str, used: bool) -> None:
+    doc = material()
+    line = next(e for e in doc["evidence"] if e["short"] == "e5")
+    assert "[URL_1]" in line["text"]
+    bullets = [{"source": "e5", "text": text}]
+    resolved = draft.resolve(_draft([{"id": "x2", "bullets": bullets}]), doc)
+    kept = {b["source_id"]: b["text"] for _, _, b in iter_bullets(resolved)}
+    assert kept[E["e5"]] == (text if used else line["text"])
+
+
 def test_resolve_takes_only_each_entrys_own_bullets_once() -> None:
     output = _draft(
         [

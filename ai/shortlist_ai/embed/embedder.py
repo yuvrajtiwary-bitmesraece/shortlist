@@ -23,6 +23,7 @@ import weakref
 from typing import Any, Literal, Protocol
 
 from ..llm import (
+    MIN_ATTEMPT_S,
     Backoff,
     LLMError,
     LLMKeyInvalid,
@@ -151,7 +152,12 @@ class GeminiEmbedder:
             batch = texts[start : start + BATCH_SIZE]
             while True:
                 try:
-                    vectors += await self._embed_batch(client, batch, kind)
+                    # Each attempt ends with the budget too, or one that hangs would
+                    # run on to the SDK's own, longer timeout.
+                    vectors += await asyncio.wait_for(
+                        self._embed_batch(client, batch, kind),
+                        timeout=max(backoff.remaining(), MIN_ATTEMPT_S),
+                    )
                     break
                 except RateLimitHit as hit:
                     logger.info("embed rate limited retry_after=%s daily=%s",
@@ -160,8 +166,9 @@ class GeminiEmbedder:
                         mark_spent(self._key, self.model)
                     if hit.daily or not await backoff.wait_out(hit.retry_after_s):
                         raise LLMRateLimited(daily=hit.daily) from hit
-                except TransientError as exc:
-                    logger.info("embed transient error model=%s: %s", self.model, exc)
+                except (TransientError, TimeoutError) as exc:
+                    reason = str(exc) or "no answer in time"
+                    logger.info("embed transient error model=%s: %s", self.model, reason)
                     if not await backoff.wait():
                         raise LLMOverloaded() from exc
         return vectors
