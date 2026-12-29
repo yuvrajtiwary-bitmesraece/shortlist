@@ -76,6 +76,8 @@
   // dead connection open), so the page follows the run from the database instead.
   const STREAM_QUIET_MS = 30_000;
 
+  const pause = (ms) => new Promise((done) => window.setTimeout(done, ms));
+
   // --- Moving the page with the run ------------------------------------------
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -117,7 +119,8 @@
     reveal(stepsBox);
     closing = true;
     afterScroll(() => {
-      // A refused Approve has put the review back (pageNow): leave it alone.
+      // A refused Approve has put the review back (pageNow), or the next question is here
+      // already (an edit to confirm comes in half a second): leave it alone.
       if (!closing) return;
       closing = false;
       const height = questionBox.offsetHeight;
@@ -128,6 +131,14 @@
         easing: "cubic-bezier(0.16, 1, 0.3, 1)",
       });
     });
+  }
+
+  // The next question, over whatever is still fading out. Its clean-up used to take a
+  // quick one away too, and left "Waiting for you" with nothing to press (2026-12-29).
+  function ask(node) {
+    closing = false;
+    for (const animation of questionBox.getAnimations()) animation.cancel();
+    questionBox.replaceChildren(node);
   }
 
   // The page as it is before a click that asks the AI service for something. If the answer
@@ -158,7 +169,7 @@
       renderSteps();
       window.scrollTo({ top: scrolled, behavior: "instant" });
     };
-    return { status, lastSeq, restore };
+    return { runId, status, lastSeq, restore };
   }
 
   // The service said no, or never heard: back to how it was, and say why.
@@ -170,16 +181,18 @@
     if (box.top < 0 || box.bottom > window.innerHeight) errorBox.scrollIntoView({ block: "center" });
   }
 
-  // The review arrived (HTMX swap into #question): show it whole, and bring it into
-  // view if the reader is following the run and it opened below the screen.
-  document.body.addEventListener("htmx:afterSwap", (event) => {
-    if (event.detail.target !== questionBox) return;
+  // The review arrived (HTMX swap into #question, or with the polling fallback): show it
+  // whole, and bring it into view if the reader is following the run and it opened below
+  // the screen.
+  const arrived = (event) => {
+    if (event.detail.target !== questionBox || !questionBox.children.length) return;
+    closing = false;
     for (const animation of questionBox.getAnimations()) animation.cancel();
     const top = questionBox.getBoundingClientRect().top;
-    if (state.following && questionBox.children.length && top > window.innerHeight * 0.6) {
-      reveal(questionBox);
-    }
-  });
+    if (state.following && top > window.innerHeight * 0.6) reveal(questionBox);
+  };
+  document.body.addEventListener("htmx:afterSwap", arrived);
+  document.body.addEventListener("htmx:oobAfterSwap", arrived);
 
   class RunError extends Error {
     constructor(message, status = 0) {
@@ -189,6 +202,9 @@
   }
 
   function csrfToken() {
+    // The cookie's own token first: signing in again in another tab replaces the page's.
+    const cookie = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/)?.[1];
+    if (cookie) return cookie;
     try {
       return JSON.parse(document.body.getAttribute("hx-headers") || "{}")["X-CSRFToken"] || "";
     } catch {
@@ -196,12 +212,13 @@
     }
   }
 
-  async function token() {
+  async function token(signal) {
     if (state.token && Date.now() < state.tokenExpires - 30_000) return state.token;
     const response = await fetch(root.dataset.tokenUrl, {
       method: "POST",
       headers: { "X-CSRFToken": csrfToken() },
       credentials: "same-origin",
+      signal,
     });
     if (!response.ok) {
       // The demo (403) explains itself; anything else means the session ended.
@@ -486,9 +503,18 @@
     return window.htmx.ajax("GET", url, { source: target, target, swap: "innerHTML" });
   }
 
+  // A part that loads itself, so if it can't, app.js offers "Try again" in its place.
   function loadReview() {
-    if (!state.runId) return;
-    load(root.dataset.reviewUrl.replace(PLACEHOLDER_ID, state.runId), "#question");
+    if (!state.runId || !window.htmx) return;
+    const part = document.createElement("div");
+    part.className = "text-sm text-ink-400";
+    part.textContent = "Opening your review…";
+    part.setAttribute("hx-get", root.dataset.reviewUrl.replace(PLACEHOLDER_ID, state.runId));
+    part.setAttribute("hx-trigger", "load");
+    part.setAttribute("hx-target", "#question");
+    part.setAttribute("hx-swap", "innerHTML");
+    ask(part);
+    window.htmx.process(part);
   }
 
   function reviewAnswer() {
@@ -563,8 +589,13 @@
       decisionButton("No, stop here", "no", "btn btn-secondary"),
     );
     box.appendChild(row);
-    questionBox.replaceChildren(box);
-    row.querySelector("button").focus();
+    ask(box);
+    // The keyboard goes to the question only if it isn't in use, and never to "Yes": a
+    // space typed in another box answered it (2026-12-29).
+    if (document.activeElement === document.body) {
+      box.tabIndex = -1;
+      box.focus({ preventScroll: true });
+    }
   }
 
   function showError(message, offerKey = false) {
@@ -601,6 +632,7 @@
 
   function stopped(status) {
     stopPolling();
+    document.dispatchEvent(new Event("shortlist:changed"));
     state.busy = false;
     root.dataset.runStatus = status;
     scheduleSteps();
@@ -633,6 +665,7 @@
     poller.setAttribute("hx-get", url + "?after=" + state.lastSeq);
     poller.setAttribute("hx-trigger", "load, every 1500ms");
     poller.setAttribute("hx-swap", "none");
+    poller.setAttribute("hx-request", '{"timeout": 10000}'); // as in runs/_events.html
     current.replaceWith(poller);
     window.htmx.process(poller);
   }
@@ -679,7 +712,32 @@
     }
   }
 
+  // "Check my fit" began a run this page never heard of (the answer was lost, or another
+  // tab began it): the job's own page knows. True if there is one, and it's followed.
+  async function findRun() {
+    try {
+      const response = await fetch(window.location.pathname, {
+        credentials: "same-origin",
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok || response.redirected) return false;
+      const page = new DOMParser().parseFromString(await response.text(), "text/html");
+      const { runId, runStatus } = page.getElementById("run")?.dataset || {};
+      const going = ["queued", "running"].includes(runStatus);
+      if (!runId || (runId === state.before?.runId && !going)) return false;
+      state.before = null;
+      state.runId = runId;
+      state.lastSeq = 0;
+      root.dataset.runId = runId;
+      startPolling();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async function stream(path, body) {
+    document.dispatchEvent(new Event("shortlist:changed"));
     clearError();
     setBusy(true);
     root.dataset.runStatus = "running";
@@ -694,7 +752,8 @@
     };
     try {
       if (!navigator.onLine) throw new TypeError("offline");
-      const authorization = "Bearer " + (await token());
+      heard();
+      const authorization = "Bearer " + (await token(controller.signal));
       heard();
       sent = true;
       const response = await fetch(root.dataset.aiUrl + path, {
@@ -734,7 +793,15 @@
       }
       if (!ended) throw new RunError("The connection dropped.");
     } catch (error) {
-      if (error instanceof RunError && error.status) {
+      const conflict = error instanceof RunError && error.status === 409;
+      if (conflict && state.runId) {
+        // Finished or answered in another tab, or another check is going: the database
+        // knows which, and if nothing moved the page goes back, with the reason.
+        if (state.before) state.before.why = error.message;
+        startPolling();
+      } else if (conflict && (await findRun())) {
+        // Another tab began it: this page follows it now.
+      } else if (error instanceof RunError && error.status) {
         // The AI service said no before anything started.
         const refused = error.status === 403 || error.status === 429;
         putBack(error.message, refused && error.message.includes("Gemini key"));
@@ -742,6 +809,8 @@
         // The run exists: follow it from the database. If it turns out this click never
         // arrived, the page goes back (htmx:oobBeforeSwap below).
         startPolling();
+      } else if (sent && navigator.onLine && (await pause(1000), await findRun())) {
+        // It had begun: only the answer was lost.
       } else if (navigator.onLine) {
         putBack("We couldn't reach our AI service. Please try again.");
       } else {
@@ -804,7 +873,7 @@
       return;
     }
     event.detail.shouldSwap = false;
-    putBack("That didn't reach us, so nothing has changed. Please try again.");
+    putBack(state.before.why || "That didn't reach us, so nothing has changed. Please try again.");
   });
 
   // The polling fallback costs a server call each time (delta 2026-12-09): none while
@@ -834,6 +903,7 @@
   };
   document.body.addEventListener("htmx:responseError", pollFailed);
   document.body.addEventListener("htmx:sendError", pollFailed);
+  document.body.addEventListener("htmx:timeout", pollFailed);
   const comeBack = () => {
     if (!state.lost || !state.runId || document.hidden || !navigator.onLine) return;
     state.lost = false;

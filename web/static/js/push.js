@@ -78,10 +78,12 @@
   }
 
   async function post(url, body) {
+    // The cookie's own token: signing in again in another tab replaces the page's.
+    const token = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/)?.[1] || card.dataset.csrf;
     const response = await fetch(url, {
       method: "POST",
       credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-CSRFToken": card.dataset.csrf },
+      headers: { "Content-Type": "application/json", "X-CSRFToken": token },
       body: JSON.stringify(body || {}),
     });
     let data = {};
@@ -90,6 +92,8 @@
     } catch (error) {
       data = {};
     }
+    // Signed out: the sign-in page answers, with a 200.
+    if (response.redirected) throw new Error("Your session has ended. Reload the page and sign in again.");
     if (!response.ok) throw new Error(data.error || "Something went wrong. Try again.");
     return data;
   }

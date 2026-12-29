@@ -129,8 +129,64 @@
       window.setTimeout(unlock, 10000);
     });
   });
+  // The same for an HTMX form whose answer opened another page: htmx leaves its spinner
+  // on and its button off for the trip, and Back brought the page back like that for good.
+  function wake() {
+    for (const element of document.querySelectorAll(".htmx-request, [data-disabled-by-htmx]")) {
+      const own = element["htmx-internal-data"];
+      if (own) own.requestCount = 0;
+      element.classList.remove("htmx-request");
+      if (element.hasAttribute("data-disabled-by-htmx")) element.disabled = false;
+      element.removeAttribute("data-disabled-by-htmx");
+    }
+  }
+
+  // Back to a list (data-fresh) after changing something: the browser shows the list it
+  // kept, with the job still "Not checked". It's loaded again then, and only then, so
+  // Back stays instant when nothing changed. `changes` counts what this tab did.
+  const CHANGES = "shortlist.changes";
+  function stored(key) {
+    try {
+      return window.sessionStorage.getItem(key) || "0";
+    } catch {
+      return "0"; // no storage: lists stay as the browser kept them
+    }
+  }
+  function store(key, value) {
+    try {
+      window.sessionStorage.setItem(key, value);
+    } catch {}
+  }
+  const changed = () => store(CHANGES, String(Number(stored(CHANGES)) + 1));
+  document.addEventListener("shortlist:changed", changed); // a check began or ended (run.js)
+  document.addEventListener("submit", (event) => {
+    if (event.target.method === "post" && !event.defaultPrevented) changed();
+  });
+  document.addEventListener("htmx:afterRequest", (event) => {
+    if (event.detail?.requestConfig?.verb !== "get" && event.detail?.successful) changed();
+  });
   window.addEventListener("pageshow", (event) => {
-    if (event.persisted) unlock();
+    const back = event.persisted || performance.getEntriesByType("navigation")[0]?.type === "back_forward";
+    if (document.querySelector("[data-fresh]")) {
+      const seen = "shortlist.seen:" + window.location.pathname + window.location.search;
+      const stale = back && stored(seen) !== stored(CHANGES);
+      if (stale || !back) store(seen, stored(CHANGES));
+      if (stale) {
+        window.location.reload();
+        return;
+      }
+    }
+    if (event.persisted) {
+      unlock();
+      wake();
+    }
+  });
+
+  // Buttons that ask first (no inline handlers under the CSP). Here, not in outreach.js:
+  // "Delete this key" is on a page without it, and deleted at once.
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest?.("button[data-confirm]");
+    if (button && !window.confirm(button.dataset.confirm)) event.preventDefault();
   });
 
   // Signing in (or starting the demo) gives the browser a new CSRF cookie, so a page

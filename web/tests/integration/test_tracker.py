@@ -9,6 +9,7 @@ import html
 import json
 import re
 from datetime import datetime, timedelta
+from importlib import import_module
 from io import StringIO
 from typing import Any
 from urllib.parse import urlsplit
@@ -17,6 +18,7 @@ from uuid import uuid4
 import httpx
 import pytest
 import respx
+from django.apps import apps
 from django.core.management import call_command
 from django.db import connection
 from django.test import Client
@@ -213,6 +215,43 @@ def test_an_email_marked_sent_before_applying_is_picked_up_later(
     assert not Application.objects.filter(user=user).exists()
     page = signed_in.get(f"/jobs/{job.id}/track").content.decode()
     assert 'value="email" checked' in page
+
+
+def test_i_applied_in_the_same_visit_knows_what_was_marked(signed_in: Client, user: User) -> None:
+    """The ticks beside "I applied" were only drawn with the page, so pressed right after
+    "I sent it" it saved "Applied on their site" alone, and nobody got a follow-up."""
+    from .test_emails import people
+
+    job, meera, _ = people(signed_in, user)
+    email = contact(user, job, "Priya Shah", "priya.shah@northwind.example")
+
+    def ticked(url: str, data: dict[str, str]) -> set[str]:
+        page = signed_in.post(url, data).content.decode()
+        card = page.split('<div id="tracker" hx-swap-oob="innerHTML">')[1]
+        return set(re.findall(r'name="channels" value="(\w+)" checked', card))
+
+    sent = f"/jobs/{job.id}/emails/{email.id}/sent"
+    asked = f"/jobs/{job.id}/referrers/{meera.id}/status"
+    assert ticked(sent, {"sent": "1"}) == {"cold_apply", "email"}
+    assert ticked(asked, {"status": "request_sent"}) == {"cold_apply", "email", "referral"}
+    assert ticked(sent, {"sent": "0", "card": "referrers"}) == {"cold_apply", "referral"}
+    assert ticked(asked, {"status": "shown"}) == {"cold_apply"}
+
+
+def test_a_waiting_application_gets_its_lost_channels_back(user: User) -> None:
+    job = job_for(user)
+    priya = contact(user, job, "Priya Shah", "priya.shah@northwind.example")
+    EmailContact.objects.filter(pk=priya.pk).update(sent_at=timezone.now())
+    application, _ = services.apply(user, job, ["cold_apply"])  # what the page sent
+    assert followups.targets(application) == []
+    import_module("shortlist.tracker.migrations.0003_missing_channels").restore(apps, None)
+    application.refresh_from_db()
+    assert application.channels == ["cold_apply", "email"]
+    assert [t.contact for t in followups.targets(application)] == [priya]
+    event, data = ApplicationEvent.Type.EMAIL_SENT, {"contact_id": str(priya.id)}
+    services.unrecord(user, job, events=[event], data=data)  # "Undo"
+    application.refresh_from_db()
+    assert application.channels == ["cold_apply"]
 
 
 def test_the_jobs_own_email_marked_sent(signed_in: Client, user: User) -> None:

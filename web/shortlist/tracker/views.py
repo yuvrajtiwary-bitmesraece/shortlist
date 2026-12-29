@@ -135,6 +135,16 @@ def _card(request: HttpRequest, job: Job, **kwargs: Any) -> HttpResponse:
     return render(request, "tracker/_card.html", context)
 
 
+def with_card(request: HttpRequest, job: Job, response: HttpResponse) -> HttpResponse:
+    """`response`, a card where something was marked sent (or undone), plus the "Track it"
+    card out of band. It ticks what the user did, and it was only drawn with the page: "I
+    applied" pressed in the same visit saved "Applied on their site" alone, so nobody they
+    had written to got a follow-up (2026-12-29)."""
+    card = _card(request, job).content.decode()
+    response.write(f'<div id="tracker" hx-swap-oob="innerHTML">{card}</div>')
+    return response
+
+
 @login_required
 @require_GET
 def job_card(request: HttpRequest, job_id: UUID) -> HttpResponse:

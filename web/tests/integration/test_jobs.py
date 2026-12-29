@@ -9,6 +9,7 @@ import re
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import jwt
 import pytest
@@ -27,7 +28,7 @@ from shortlist.common.models import RateCounter
 from shortlist.jobs import fetch, services
 from shortlist.jobs.models import Job, UserJob
 from shortlist.keys import services as keys
-from shortlist.profiles.models import EvidenceItem, ResumeUpload
+from shortlist.profiles.models import EvidenceItem, Profile, ResumeUpload
 from shortlist.profiles.services import get_profile
 from shortlist.runs import stale
 from shortlist.runs.models import FitReport, Run, RunEvent
@@ -489,7 +490,24 @@ def test_the_last_report_stays_when_a_newer_check_stops_early(
 def test_no_report_yet_renders_nothing(signed_in: Client, user: User) -> None:
     job = add(user).job
     make_run(user, job, Run.Status.FAILED)
-    assert signed_in.get(reverse("job_fit", args=[job.id])).content.decode().strip() == ""
+    page = signed_in.get(reverse("job_fit", args=[job.id])).content.decode()
+    assert page.startswith('<div id="run-access"')  # nothing before the out-of-band parts
+
+
+def test_the_free_runs_line_follows_a_finished_check(signed_in: Client, user: User) -> None:
+    """The page went on saying "1 free run left." after the check that used it."""
+    job = add(user).job
+    evidence(user, "Built an API in Python")
+    make_run(user, job, Run.Status.COMPLETED)
+    page = signed_in.get(reverse("job_detail", args=[job.id])).content.decode()
+    assert '<div id="run-access"><p class="run-access">' in page
+    assert "Add your free Gemini key" not in page
+    get_profile(user)
+    Profile.objects.filter(user=user).update(trial_runs_left=0)
+    parts = signed_in.get(reverse("job_fit", args=[job.id])).content.decode()
+    line, key = parts.split('<div id="run-key" hx-swap-oob="innerHTML">')
+    assert "used your" in line and "alert-warning" in line
+    assert "btn-primary" in key and quote(reverse("job_detail", args=[job.id]), safe="") in key
 
 
 def test_a_paused_run_shows_its_question_on_the_job_page(signed_in: Client, user: User) -> None:

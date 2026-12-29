@@ -1,0 +1,1 @@
+{# SPDX-FileCopyrightText: 2026 Yuvraj Tiwary · SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 #}{# What starting a check costs: "1 free run left.", or why it can't start. In #run-access, drawn again when a check ends. #}{% if access.message %}<p class="{% if access.can_start %}run-access{% else %}alert-warning{% endif %}">{{ access.message }}</p>{% endif %}

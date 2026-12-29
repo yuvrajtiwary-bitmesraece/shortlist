@@ -25,8 +25,9 @@
   <link rel="manifest" href="{% static 'site.webmanifest' %}">
   <link rel="preload" href="{% static 'fonts/geist-latin.woff2' %}" as="font" type="font/woff2" crossorigin>
   {# No eval, no inline styles or scripts from htmx: keeps the strict CSP intact. #}
+  {# A request that never answers ends after 2 minutes (app.js says so); HTMX's default is never. #}
   {# Reply handling: HTMX's usual, plus a 422 (a form with errors) is drawn like a 200. #}
-  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
+  <meta name="htmx-config" content='{"timeout":120000,"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   <script src="{% static 'js/htmx.min.js' %}" defer></script>
   <script src="{% static 'js/app.js' %}" defer></script>

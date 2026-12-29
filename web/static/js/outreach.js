@@ -125,12 +125,88 @@
     const field = document.getElementById(button.dataset.copy);
     if (field) copy(field.value, field);
   });
+})();
 
-  // "Reset templates": ask first (no inline handlers under the CSP).
-  document.addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-confirm]");
-    if (button && !window.confirm(button.dataset.confirm)) event.preventDefault();
+// The job page's cards are drawn again whole when anything on them is marked, or a check
+// ends. What the reader had changed there comes back into the new card: the text of a
+// message or an answer, the ticks beside "I applied", and what they typed under a question
+// while it was being answered. Not over a text the server has written anew.
+(() => {
+  "use strict";
+
+  const cards = new WeakMap(); // card -> what the reader had changed in it
+  const sent = new WeakMap(); // field -> what it said when its form was sent
+  let pressed = null; // {card, url} of a button whose own card is being drawn again
+
+  const isTick = (field) => field.type === "checkbox";
+  const now = (field) => (isTick(field) ? field.checked : field.value);
+  const drawn = (field) => (isTick(field) ? field.defaultChecked : field.defaultValue);
+  const place = (field) =>
+    isTick(field)
+      ? `input[name="channels"][value="${CSS.escape(field.value)}"]`
+      : `#${CSS.escape(field.id)}`;
+
+  document.addEventListener("htmx:beforeRequest", (event) => {
+    const form = event.detail.elt;
+    if (!form.matches?.("form")) return;
+    for (const field of form.querySelectorAll("textarea[id]")) sent.set(field, field.value);
   });
+
+  function keep(event) {
+    const { target: card, shouldSwap, requestConfig: request } = event.detail;
+    if (!shouldSwap || !card?.querySelectorAll) return;
+    if (request?.triggeringEvent && card.contains(request.elt)) pressed = { card, url: request.path };
+    const changes = [];
+    for (const field of card.querySelectorAll('.message-text[id], input[name="channels"]')) {
+      const typing = field === document.activeElement;
+      if (now(field) === drawn(field) && !typing) continue;
+      const open = Boolean(field.closest("details")?.open);
+      const cursor = typing && !isTick(field) ? [field.selectionStart, field.selectionEnd] : null;
+      changes.push({ at: place(field), was: drawn(field), now: now(field), open, cursor });
+    }
+    for (const field of card.querySelectorAll("textarea[id]:not(.message-text)")) {
+      if (sent.has(field) && sent.get(field) !== field.value) {
+        changes.push({ at: place(field), was: null, now: field.value, open: false });
+      }
+    }
+    cards.set(card, changes);
+  }
+
+  function putBack(event) {
+    const card = event.detail.target;
+    for (const change of cards.get(card) || []) {
+      const field = card.querySelector(change.at);
+      if (!field || (change.was !== null && drawn(field) !== change.was)) continue;
+      if (isTick(field)) field.checked = change.now;
+      else field.value = change.now;
+      if (change.open) field.closest("details").open = true;
+      if (change.cursor) {
+        field.focus({ preventScroll: true }); // htmx tried, but its fold was still closed
+        field.setSelectionRange(...change.cursor);
+      }
+      field.dispatchEvent(new Event("input", { bubbles: true })); // its counter, the Gmail link
+    }
+    cards.delete(card);
+    if (pressed?.card === card) refocus();
+  }
+
+  // The pressed button went with the old card, and the keyboard with it, back to the top
+  // of the page. It goes to the button in its place, else to the card's title.
+  function refocus() {
+    const { card, url } = pressed;
+    pressed = null;
+    if (document.activeElement !== document.body) return;
+    const again = card.querySelector(`[hx-post="${CSS.escape(url)}"]`);
+    const button = again?.matches("form") ? again.querySelector("button:not([disabled])") : again;
+    const next = button || card.querySelector("h2");
+    if (next?.matches("h2")) next.tabIndex = -1;
+    next?.focus({ preventScroll: true });
+  }
+
+  document.addEventListener("htmx:beforeSwap", keep);
+  document.addEventListener("htmx:oobBeforeSwap", keep);
+  document.addEventListener("htmx:afterSwap", putBack);
+  document.addEventListener("htmx:oobAfterSwap", putBack);
 })();
 
 // The job page: the card you pressed something in stays where it is on screen when a

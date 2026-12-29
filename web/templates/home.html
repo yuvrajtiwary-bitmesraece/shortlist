@@ -2,7 +2,7 @@
 {% block head_title %}Shortlist · get the callback{% endblock head_title %}
 {% block content %}
 {% if user.is_authenticated %}
-  <section class="mx-auto max-w-2xl py-6 text-center sm:py-12">
+  <section class="mx-auto max-w-2xl py-6 text-center sm:py-12" data-fresh>
     {% include "includes/logo_tile.html" with size="size-12 float" %}
     <h1 class="mt-6 text-3xl font-semibold sm:text-4xl">Welcome back{% if user.first_name %}, {{ user.first_name }}{% endif %}.</h1>
     <p class="mt-3 text-ink-400">Pick up where you left off: paste a job, check your fit, and send an application you can stand behind.</p>

@@ -34,6 +34,7 @@ from shortlist.runs import ai_client
 from shortlist.tracker import services as tracker
 from shortlist.tracker.models import Application, ApplicationEvent
 from shortlist.tracker.reminder_views import card_context as reminders_card_context
+from shortlist.tracker.views import with_card
 
 from . import brief, gmail, revoked, templates
 from .forms import AnswersForm, MessageSettingsForm
@@ -196,7 +197,8 @@ def mark_email_sent(request: HttpRequest, job_id: UUID) -> HttpResponse:
                 data={"draft_id": str(draft.id)},
                 now=now,
             )
-    return render(request, "outreach/_messages.html", context)
+    card = render(request, "outreach/_messages.html", context)
+    return with_card(request, user_job.job, card)
 
 
 # --- Application answers ---
@@ -272,5 +274,6 @@ def answers(request: HttpRequest, job_id: UUID) -> HttpResponse:
         if not error:
             form = AnswersForm()
     context = messages_context(user, user_job.job_id)
-    context.update({"answers_form": form, "answers_error": error})
+    done = not form.is_bound  # the form comes back empty once they're written
+    context.update({"answers_form": form, "answers_error": error, "answers_done": done})
     return render(request, "outreach/_answers.html", context)
