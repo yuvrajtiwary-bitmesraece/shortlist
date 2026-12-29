@@ -21,6 +21,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from shortlist.accounts.models import User
+from shortlist.common import locks
 from shortlist.common.forms import plain_newlines
 from shortlist.common.text import printable
 from shortlist.emails.models import EmailContact
@@ -57,6 +58,10 @@ ANSWERS = (REPLIED, NO_REPLY, REJECTED)
 # A reply marked and taken back this soon was a wrong tap (the check is one tap): it
 # doesn't count as a callback. Later than that, they did reply, and it stays counted.
 WRONG_TAP = timedelta(days=1)
+SECOND_CLICK = timedelta(minutes=1)
+
+# What a status or an answer is decided from, and changes.
+PLAN = ("status", "next_action", "next_action_at", "callback_at")
 
 # What the user can set on the application page.
 SETTABLE = (
@@ -212,6 +217,7 @@ def record(
     if application is None:
         return False
     with transaction.atomic():
+        locks.reread(application, "channels")
         if channel and channel not in application.channels:
             application.channels = clean_channels([*application.channels, channel])
             application.save(update_fields=["channels"])
@@ -234,6 +240,7 @@ def unrecord(user: User, job: Job, *, events: Collection[str], data: dict[str, A
         return
     about = {f"data__{key}": value for key, value in data.items()}
     with transaction.atomic():
+        locks.reread(application, "channels")
         found = list(application.events.filter(type__in=events, **about))
         brought = {e.channel for e in found if (e.data or {}).get("added_channel")}
         application.events.filter(pk__in=[e.pk for e in found]).delete()
@@ -271,6 +278,8 @@ def answer_check(application: Application, answer: str, now: datetime | None = N
         return False
     when = now or timezone.now()
     with transaction.atomic():
+        if not locks.reread(application, *PLAN) or _just_said(application, answer, when):
+            return True
         ApplicationEvent.objects.create(
             application=application,
             type=Event.CHECK_ANSWERED,
@@ -291,6 +300,16 @@ def answer_check(application: Application, answer: str, now: datetime | None = N
         status = Status.REPLIED if answer == REPLIED else Status.REJECTED
         _set(application, status, when)
     return True
+
+
+def _just_said(application: Application, answer: str, now: datetime) -> bool:
+    """The same answer moments ago: a second click, not news."""
+    last = (
+        application.events.filter(type=Event.CHECK_ANSWERED, created_at__gt=now - SECOND_CLICK)
+        .order_by("-created_at")
+        .first()
+    )
+    return last is not None and (last.data or {}).get("answer") == answer
 
 
 def _late_answer(application: Application, answer: str, now: datetime) -> None:
@@ -325,10 +344,11 @@ def _set(application: Application, status: str, now: datetime) -> None:
 
 
 def set_status(application: Application, status: str, now: datetime | None = None) -> bool:
-    if status not in SETTABLE or status == application.status:
-        return status in SETTABLE
+    if status not in SETTABLE:
+        return False
     with transaction.atomic():
-        _set(application, status, now or timezone.now())
+        if locks.reread(application, *PLAN) and status != application.status:
+            _set(application, status, now or timezone.now())
     return True
 
 

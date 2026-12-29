@@ -15,6 +15,7 @@ from uuid import UUID
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
@@ -22,7 +23,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from shortlist.accounts.models import User
-from shortlist.common import ratelimit
+from shortlist.common import locks, ratelimit
 from shortlist.emails import cards as email_cards
 from shortlist.emails import services as emails
 from shortlist.jobs.models import Job, UserJob
@@ -245,13 +246,15 @@ def status(request: HttpRequest, job_id: UUID, candidate_id: UUID) -> HttpRespon
     job = _job(request, job_id)
     candidate = _candidate(request, job, candidate_id)
     new = request.POST.get("status", "")
-    left = candidate.status == ReferrerCandidate.Status.LEFT
-    if new == PUT_BACK or (left and new == ReferrerCandidate.Status.SHOWN):
-        services.put_back(candidate)  # undoes only "left": the history is as it was
-        return _card(request, job)
-    if not services.set_status(candidate, new):
-        return _card(request, job, error=UNKNOWN_STATUS)
-    _track(_user(request), job, candidate, new)
+    with transaction.atomic():
+        locks.reread(candidate, "status", "before_left", "status_changed_at")
+        left = candidate.status == ReferrerCandidate.Status.LEFT
+        if new == PUT_BACK or (left and new == ReferrerCandidate.Status.SHOWN):
+            services.put_back(candidate)  # undoes only "left": the history is as it was
+        elif services.set_status(candidate, new):
+            _track(_user(request), job, candidate, new)
+        else:
+            return _card(request, job, error=UNKNOWN_STATUS)
     return _card(request, job)
 
 

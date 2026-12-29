@@ -19,7 +19,7 @@ from datetime import datetime
 from typing import Any
 
 from django.db import models
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.urls import reverse
 
 from shortlist.jobs.models import Job, UserJob
@@ -64,32 +64,27 @@ def _ago(since: datetime, now: datetime) -> str:
 
 def _reviews(user: Any, now: datetime) -> list[Todo]:
     """The latest run of each job, when it's waiting for the user (the resume review or
-    a deal-breaker question)."""
+    a deal-breaker question), however many runs came since for other jobs."""
+    mine = Run.objects.filter(user=user, kind=Run.Kind.APPLICATION)
+    later = mine.filter(job=OuterRef("job"), created_at__gt=OuterRef("created_at"))
     runs = (
-        Run.objects.filter(user=user, kind=Run.Kind.APPLICATION)
+        mine.filter(~Exists(later), status=Run.Status.AWAITING_INPUT)
         .select_related("job")
         .defer(*JOB_TEXT)
         .fetch_mode(models.FETCH_PEERS)
-        .order_by("-created_at")[:LOOKED_AT]
+        .order_by("created_at")[:LOOKED_AT]
     )
-    seen: set[Any] = set()
-    out = []
-    for run in runs:
-        if run.job_id in seen:
-            continue
-        seen.add(run.job_id)
-        if run.status == Run.Status.AWAITING_INPUT:
-            out.append(
-                Todo(
-                    "review",
-                    f"Review your resume for {_company(run.job)}",
-                    f"{run.job.display_title} · waiting since {_ago(run.created_at, now)}",
-                    reverse("job_detail", args=[run.job_id]),
-                    run.created_at,
-                    f"review:{run.id}",
-                )
-            )
-    return out
+    return [
+        Todo(
+            "review",
+            f"Review your resume for {_company(run.job)}",
+            f"{run.job.display_title} · waiting since {_ago(run.created_at, now)}",
+            reverse("job_detail", args=[run.job_id]),
+            run.created_at,
+            f"review:{run.id}",
+        )
+        for run in runs
+    ]
 
 
 def _unsent(user: Any, now: datetime) -> list[Todo]:

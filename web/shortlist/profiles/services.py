@@ -611,6 +611,8 @@ def import_github(user: User, username: str) -> GitHubImport:
     items = github.fetch_items(username, settings.GITHUB_TOKEN)
     now = timezone.now()
     with transaction.atomic():
+        # One import at a time: two would each add every item, and twice they'd stay.
+        profile = Profile.objects.select_for_update().get(pk=get_profile(user).pk)
         active = {
             (e.source, e.url): e
             for e in EvidenceItem.objects.filter(
@@ -642,10 +644,10 @@ def import_github(user: User, username: str) -> GitHubImport:
         EvidenceItem.objects.filter(id__in=to_archive).update(**archive_fields(now))
         EvidenceItem.objects.bulk_create(to_create)
 
-        profile = get_profile(user)
         profile.github_username = username
         profile.links = {**profile.links, "github": f"https://github.com/{username}"}
         profile.save(update_fields=["github_username", "links", "updated_at"])
+    request_cache.forget(("profile", user.pk))
     return GitHubImport(created=len(to_create), kept=kept, archived=len(to_archive))
 
 

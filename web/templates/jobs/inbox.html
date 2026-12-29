@@ -13,9 +13,9 @@
 </div>
 <div id="todo">{% include "tracker/_todo.html" %}</div>
 <div id="job-list">
-{% if items %}
+{% if list.rows %}
   <ul class="mt-8 space-y-2.5">
-    {% for item in items %}
+    {% for item in list.rows %}
       <li class="job-row flex items-stretch gap-2">
         <a href="{% url 'job_detail' item.job_id %}" class="row-link group flex min-w-0 flex-1 items-center justify-between gap-4 px-5 py-4">
           <span class="min-w-0">
@@ -51,6 +51,7 @@
       </li>
     {% endfor %}
   </ul>
+  {% include "includes/pager.html" with what="jobs" %}
 {% else %}
   {% include "jobs/_no_jobs.html" %}
 {% endif %}

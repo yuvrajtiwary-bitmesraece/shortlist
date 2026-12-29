@@ -19,8 +19,9 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from shortlist.accounts.models import User
-from shortlist.common import ratelimit
+from shortlist.common import locks, ratelimit
 from shortlist.integrations.earlybird.views import card_context as earlybird_card_context
+from shortlist.jobs.mine import still_has
 from shortlist.jobs.models import UserJob
 from shortlist.keys import own
 from shortlist.keys import services as key_services
@@ -38,6 +39,7 @@ from . import brief, gmail, revoked, templates
 from .forms import AnswersForm, MessageSettingsForm
 from .models import OutreachDraft
 
+ALREADY_ANSWERING = "Already writing answers for this job. Give it a few seconds."
 TOO_MANY_ANSWERS = (
     "You've drafted answers 10 times today for free. Add your free Gemini key to keep "
     "going, or try again tomorrow."
@@ -179,18 +181,20 @@ def mark_email_sent(request: HttpRequest, job_id: UUID) -> HttpResponse:
     user_job = get_object_or_404(UserJob.objects.select_related("job"), user=user, job_id=job_id)
     context = messages_context(user, user_job.job_id)
     draft = context["email"]
-    if draft is not None and not (draft.meta or {}).get("sent_at"):
-        now = datetime.now(UTC)
-        draft.meta = {**(draft.meta or {}), "sent_at": now.isoformat()}
-        draft.save(update_fields=["meta", "updated_at"])
-        tracker.record(
-            user,
-            user_job.job,
-            channel=Application.Channel.EMAIL,
-            event=ApplicationEvent.Type.EMAIL_SENT,
-            data={"draft_id": str(draft.id)},
-            now=now,
-        )
+    with transaction.atomic():
+        there = draft is not None and locks.reread(draft, "meta")
+        if there and not (draft.meta or {}).get("sent_at"):
+            now = datetime.now(UTC)
+            draft.meta = {**(draft.meta or {}), "sent_at": now.isoformat()}
+            draft.save(update_fields=["meta", "updated_at"])
+            tracker.record(
+                user,
+                user_job.job,
+                channel=Application.Channel.EMAIL,
+                event=ApplicationEvent.Type.EMAIL_SENT,
+                data={"draft_id": str(draft.id)},
+                now=now,
+            )
     return render(request, "outreach/_messages.html", context)
 
 
@@ -229,7 +233,29 @@ def _save_answers(user: User, job_id: UUID, found: list[dict[str, Any]]) -> None
             )
         )
     with transaction.atomic():
-        OutreachDraft.objects.bulk_create(rows)
+        if still_has(user.pk, job_id):
+            OutreachDraft.objects.bulk_create(rows)
+
+
+def _answer(user: User, job_id: UUID, questions: list[str]) -> str:
+    """Draft and save the answers; "" or what to tell the user. Claimed, so a second click
+    (or tab) doesn't draft them again on the same few free tries."""
+    with locks.held("answers", user.pk, job_id) as ours:
+        if not ours:
+            return ALREADY_ANSWERING
+        now = datetime.now(UTC)
+        # The user's own Gemini key pays for its own answers: no daily cap then.
+        counted = not own.has_own(user, ApiCredential.Provider.GEMINI)
+        if counted and not ratelimit.hit(user, ratelimit.APPLICATION_ANSWERS, now):
+            return TOO_MANY_ANSWERS
+        try:
+            data = ai_client.answer_questions(user.pk, job_id, questions)
+        except ai_client.AIServiceError as exc:
+            if counted:
+                ratelimit.refund(user, ratelimit.APPLICATION_ANSWERS, now)
+            return exc.message
+        _save_answers(user, job_id, data.get("answers") or [])
+    return ""
 
 
 @login_required
@@ -241,23 +267,9 @@ def answers(request: HttpRequest, job_id: UUID) -> HttpResponse:
     form = AnswersForm(request.POST)
     error = ""
     if form.is_valid():
-        now = datetime.now(UTC)
-        # The user's own Gemini key pays for its own answers: no daily cap then.
-        counted = not own.has_own(user, ApiCredential.Provider.GEMINI)
-        if counted and not ratelimit.hit(user, ratelimit.APPLICATION_ANSWERS, now):
-            error = TOO_MANY_ANSWERS
-        else:
-            try:
-                data = ai_client.answer_questions(
-                    user.pk, user_job.job_id, form.cleaned_data["questions"]
-                )
-            except ai_client.AIServiceError as exc:
-                if counted:
-                    ratelimit.refund(user, ratelimit.APPLICATION_ANSWERS, now)
-                error = exc.message
-            else:
-                _save_answers(user, user_job.job_id, data.get("answers") or [])
-                form = AnswersForm()
+        error = _answer(user, user_job.job_id, form.cleaned_data["questions"])
+        if not error:
+            form = AnswersForm()
     context = messages_context(user, user_job.job_id)
     context.update({"answers_form": form, "answers_error": error})
     return render(request, "outreach/_answers.html", context)

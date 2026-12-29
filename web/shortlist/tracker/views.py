@@ -14,13 +14,15 @@ from uuid import UUID
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db import models
+from django.db import models, transaction
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from shortlist.accounts.models import User
+from shortlist.common import locks
+from shortlist.common.paging import number_of, page_of
 from shortlist.emails.models import EmailContact
 from shortlist.jobs import prep
 from shortlist.jobs.models import Job, UserJob
@@ -34,6 +36,7 @@ from . import followups, notify, plan, services, stats
 from .models import Application, ApplicationEvent
 
 NOTIFICATIONS_SHOWN = 50
+APPLICATIONS_A_PAGE = 100
 NEXT_STEP: dict[str, str] = {
     Application.Action.CHECK: "we'll ask whether {company} replied",
     Application.Action.FOLLOWUP1: "your first follow-up will be ready",
@@ -159,24 +162,25 @@ def apply(request: HttpRequest, job_id: UUID) -> HttpResponse:
 @login_required
 @require_GET
 def applications(request: HttpRequest) -> HttpResponse:
-    rows = list(
+    found = (
         Application.objects.filter(user=_user(request))
         .select_related("job")
         .defer("job__description", "job__parsed")  # the list shows titles, not posts
         .fetch_mode(models.FETCH_PEERS)  # Django 6.1: no per-row lazy loads
-        .order_by("-applied_at")[:200]
+        .order_by("-applied_at", "-id")
     )
+    page = page_of(found, number_of(request), APPLICATIONS_A_PAGE)
     days = plan.days_of(get_profile(_user(request)).followup_days)
-    people = followups.targets_of([a for a in rows if a.next_action in FOLLOWUPS])
+    people = followups.targets_of([a for a in page.rows if a.next_action in FOLLOWUPS])
     items = [
         {
             "application": a,
             "next_step": next_step(a, days, people=people),
             "pill": STATUS_PILL.get(a.status, ""),
         }
-        for a in rows
+        for a in page.rows
     ]
-    return render(request, "tracker/applications.html", {"items": items})
+    return render(request, "tracker/applications.html", {"items": items, "list": page})
 
 
 @dataclass(frozen=True)
@@ -308,21 +312,23 @@ def followup_sent(request: HttpRequest, application_id: UUID, draft_id: UUID) ->
         job_id=found.job_id,
         kind__in=followups.KINDS,
     )
-    meta = dict(draft.meta or {})
-    if not meta.get("sent_at"):
-        now = timezone.now()
-        meta["sent_at"] = now.isoformat()
-        draft.meta = meta
-        draft.save(update_fields=["meta", "updated_at"])
-        email = draft.kind == OutreachDraft.Kind.FOLLOWUP_EMAIL
-        ApplicationEvent.objects.create(
-            application=found,
-            type=ApplicationEvent.Type.FOLLOWUP_SENT,
-            channel=Application.Channel.EMAIL if email else Application.Channel.REFERRAL,
-            data={"draft_id": str(draft.id), "round": meta.get("round")},
-            created_at=now,
-        )
-        messages.success(request, "Marked sent.")
+    with transaction.atomic():
+        locks.reread(draft, "meta")
+        meta = dict(draft.meta or {})
+        if not meta.get("sent_at"):
+            now = timezone.now()
+            meta["sent_at"] = now.isoformat()
+            draft.meta = meta
+            draft.save(update_fields=["meta", "updated_at"])
+            email = draft.kind == OutreachDraft.Kind.FOLLOWUP_EMAIL
+            ApplicationEvent.objects.create(
+                application=found,
+                type=ApplicationEvent.Type.FOLLOWUP_SENT,
+                channel=Application.Channel.EMAIL if email else Application.Channel.REFERRAL,
+                data={"draft_id": str(draft.id), "round": meta.get("round")},
+                created_at=now,
+            )
+            messages.success(request, "Marked sent.")
     return redirect(f"/applications/{found.id}#followups")
 
 

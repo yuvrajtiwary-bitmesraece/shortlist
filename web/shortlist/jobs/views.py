@@ -24,6 +24,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from django_htmx.http import HttpResponseClientRedirect
 
 from shortlist.accounts.models import User
+from shortlist.common.paging import number_of, page_of
 from shortlist.emails.views import hr_context
 from shortlist.integrations.earlybird import linking
 from shortlist.outreach import brief
@@ -43,6 +44,7 @@ from . import prep, services
 from .forms import JobForm
 from .models import Job, UserJob
 
+JOBS_A_PAGE = 50
 STATUS_LABELS = {"proven": "Proven", "partial": "Partly", "missing": "Missing"}
 LEVELS = {
     "intern": "Intern",
@@ -93,11 +95,11 @@ def inbox(request: HttpRequest) -> HttpResponse:
         # Django 6.1: anything not selected above loads for every row in one query.
         .fetch_mode(models.FETCH_PEERS)
         .annotate(fit_score=Subquery(latest_score), run_status=Subquery(latest_status))
-        .order_by("-created_at")[:100]
+        .order_by("-created_at", "-id")
     )
     waiting, total = todo.for_user(user, timezone.now())
     context = {
-        "items": items,
+        "list": page_of(items, number_of(request), JOBS_A_PAGE),
         "earlybird_available": linking.available(),
         "todo": waiting,
         "todo_total": total,

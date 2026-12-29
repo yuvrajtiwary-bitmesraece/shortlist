@@ -39,6 +39,7 @@ from shortlist.accounts.models import User
 from shortlist.common import request_cache
 from shortlist.emails.models import EmailContact
 from shortlist.integrations.earlybird.models import EarlyBirdLink
+from shortlist.jobs.mine import still_has
 from shortlist.jobs.models import UserJob
 from shortlist.keys.models import ApiCredential, SecurityEvent
 from shortlist.outreach.models import OutreachDraft
@@ -267,6 +268,8 @@ def delete_job(user: User, user_job: UserJob, now: datetime) -> None:
             logger.warning("delete job stopped at storage user_id=%s", user.pk)
             raise JobDeleteFailed from exc
     with transaction.atomic():
+        if not still_has(user.pk, job.pk):
+            return  # a second click: the first one deleted it, and gave its free run back
         run_ids = [str(i) for i in runs.values_list("id", flat=True)]
         # A free run held by a run with its fit report is used, not given back: the
         # report is what it pays for (security audit, 2026-12-09).
