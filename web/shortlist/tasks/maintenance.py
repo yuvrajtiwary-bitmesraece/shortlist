@@ -44,6 +44,7 @@ from django.utils import timezone
 
 from shortlist.accounts import demo
 from shortlist.accounts.models import FreeUse
+from shortlist.common.db import drop_if_broken
 from shortlist.common.models import RateCounter, WorkClaim
 from shortlist.emails.models import CompanyMail, EmailContact, MailForm
 from shortlist.integrations.earlybird.models import DeadLetter, LinkCode
@@ -220,7 +221,7 @@ def maintenance() -> dict[str, int]:
             done[name] = step()
         except Exception as exc:  # the other steps don't wait a day for this one
             logger.exception("clean-up step failed step=%s", name)
-            connection.close_if_unusable_or_obsolete()
+            drop_if_broken()
             failed.append(exc)
     if failed:  # still a failed task, so the cron's answer says so
         raise ExceptionGroup("clean-up steps failed", failed)

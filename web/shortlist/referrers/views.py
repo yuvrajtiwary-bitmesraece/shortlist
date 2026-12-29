@@ -26,6 +26,7 @@ from shortlist.accounts.models import User
 from shortlist.common import locks, ratelimit
 from shortlist.emails import cards as email_cards
 from shortlist.emails import services as emails
+from shortlist.jobs.mine import lock_or_404
 from shortlist.jobs.models import Job, UserJob
 from shortlist.keys import own
 from shortlist.keys.models import ApiCredential
@@ -247,6 +248,7 @@ def status(request: HttpRequest, job_id: UUID, candidate_id: UUID) -> HttpRespon
     candidate = _candidate(request, job, candidate_id)
     new = request.POST.get("status", "")
     with transaction.atomic():
+        lock_or_404(_user(request).pk, job.pk)
         locks.reread(candidate, "status", "before_left", "status_changed_at")
         left = candidate.status == ReferrerCandidate.Status.LEFT
         if new == PUT_BACK or (left and new == ReferrerCandidate.Status.SHOWN):

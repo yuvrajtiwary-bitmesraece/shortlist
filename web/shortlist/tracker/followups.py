@@ -32,11 +32,12 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from django.db import connection, transaction
+from django.db import transaction
 from django.db.models import Case, Q, QuerySet, When
 
 from shortlist.accounts.demo import DEMO_EMAIL
 from shortlist.common import locks
+from shortlist.common.db import drop_if_broken
 from shortlist.emails.models import EmailContact
 from shortlist.jobs.mine import still_has
 from shortlist.outreach import personal
@@ -395,7 +396,7 @@ def run_due(now: datetime, *, limit: int = 200, deadline: float | None = None) -
             ok = process(application_id, now)
         except Exception:  # one application's trouble isn't everyone's
             logger.exception("follow-up step failed application_id=%s", application_id)
-            connection.close_if_unusable_or_obsolete()
+            drop_if_broken()
             ok = False
         done, failed = done + ok, failed + (not ok)
     return Pass(done, failed, more)

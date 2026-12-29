@@ -21,7 +21,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from shortlist.accounts.models import User
 from shortlist.common import locks, ratelimit
 from shortlist.integrations.earlybird.views import card_context as earlybird_card_context
-from shortlist.jobs.mine import still_has
+from shortlist.jobs.mine import lock_or_404, still_has
 from shortlist.jobs.models import UserJob
 from shortlist.keys import own
 from shortlist.keys import services as key_services
@@ -182,6 +182,7 @@ def mark_email_sent(request: HttpRequest, job_id: UUID) -> HttpResponse:
     context = messages_context(user, user_job.job_id)
     draft = context["email"]
     with transaction.atomic():
+        lock_or_404(user.pk, user_job.job_id)
         there = draft is not None and locks.reread(draft, "meta")
         if there and not (draft.meta or {}).get("sent_at"):
             now = datetime.now(UTC)

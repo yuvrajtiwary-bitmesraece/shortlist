@@ -24,6 +24,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from shortlist.accounts.models import User
 from shortlist.common import locks
+from shortlist.jobs.mine import lock_or_404
 from shortlist.jobs.models import Job, UserJob
 from shortlist.outreach import personal
 from shortlist.profiles.services import get_profile
@@ -164,6 +165,7 @@ def mark_sent(request: HttpRequest, job_id: UUID, contact_id: UUID) -> HttpRespo
     message = ""
     event, data = ApplicationEvent.Type.EMAIL_SENT, {"contact_id": str(contact.id)}
     with transaction.atomic():
+        lock_or_404(user.pk, job.pk)
         locks.reread(contact, "sent_at")
         if sent != (contact.sent_at is not None):  # a double click is one email
             contact.sent_at = now if sent else None

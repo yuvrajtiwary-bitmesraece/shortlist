@@ -11,7 +11,7 @@ this one has loaded its row, and just before it locks it. Needs Postgres (CI).""
 from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 import respx
@@ -20,7 +20,9 @@ from django.utils import timezone
 
 from shortlist.accounts.models import User
 from shortlist.common import locks
+from shortlist.emails import services as email_services
 from shortlist.emails.models import EmailContact, MailForm
+from shortlist.jobs import mine
 from shortlist.jobs.models import Job, UserJob
 from shortlist.outreach.models import OutreachDraft
 from shortlist.outreach.views import ALREADY_ANSWERING
@@ -183,6 +185,46 @@ def test_a_follow_up_and_the_jobs_own_email_are_sent_once(
     monkeypatch.undo()
     twice(monkeypatch, signed_in, user, f"/jobs/{user_job.job_id}/email-sent", {})
     assert events(application) == sorted([Event.FOLLOWUP_SENT, Event.EMAIL_SENT])
+
+
+def test_buttons_and_a_delete_lock_in_the_same_order(
+    signed_in: Client, user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ "Request sent" locked the person, then the application, and "Delete this job" the
+    other way round: each waited for the other until Postgres broke one off. Now the
+    user's job row comes first everywhere, so the second one waits there."""
+    order: list[str] = []
+    real_has, real_reread = mine.still_has, locks.reread
+
+    def still_has(user_id: UUID, job_id: UUID) -> bool:
+        order.append("job")
+        return real_has(user_id, job_id)
+
+    def reread(row: Any, *fields: str) -> bool:
+        order.append(type(row).__name__)
+        return real_reread(row, *fields)
+
+    monkeypatch.setattr(mine, "still_has", still_has)
+    monkeypatch.setattr(email_services, "still_has", still_has)
+    monkeypatch.setattr(locks, "reread", reread)
+    user_job, run, _ = _approved(user)
+    job = user_job.job
+    application, person = applied(user, job), found(user, job)[0]
+    contact = address(user, job, person)
+    common = {"user": user, "job": job, "body": "Hi there"}
+    OutreachDraft.objects.create(**common, run=run, kind=OutreachDraft.Kind.COLD_EMAIL)
+    draft = OutreachDraft.objects.create(**common, kind=OutreachDraft.Kind.FOLLOWUP_EMAIL)
+    for url, data in (
+        (f"/jobs/{job.id}/emails/{contact.id}/sent", {"sent": "1"}),
+        (f"/jobs/{job.id}/emails/{contact.id}/outcome", {"outcome": "bounced"}),
+        (f"/jobs/{job.id}/referrers/{person.id}/status", {"status": "request_sent"}),
+        (f"/jobs/{job.id}/email-sent", {}),
+        (f"/applications/{application.id}/followups/{draft.id}/sent", {}),
+    ):
+        order.clear()
+        assert signed_in.post(url, data).status_code in (200, 302), url
+        assert order[0] == "job", url
+        assert len(order) > 1, url
 
 
 def test_two_channels_added_at_once_both_stay(user: User, monkeypatch: pytest.MonkeyPatch) -> None:

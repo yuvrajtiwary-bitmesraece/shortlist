@@ -23,13 +23,13 @@ from django.conf import settings
 from django.core import signing
 from django.core.mail import EmailMultiAlternatives, get_connection
 from django.core.mail.backends.base import BaseEmailBackend
-from django.db import connection as database
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 
 from shortlist.accounts.demo import DEMO_EMAIL
 from shortlist.accounts.models import User
+from shortlist.common.db import drop_if_broken
 from shortlist.jobs.models import UserJob
 from shortlist.profiles.models import Profile
 from shortlist.referrers.ranking import first_name
@@ -306,7 +306,7 @@ def run_daily(now: datetime, deadline: float) -> Pass:
                         )
                 except Exception:  # one account's trouble isn't everyone's
                     logger.exception("reminder failed user_id=%s", user.pk)
-                    database.close_if_unusable_or_obsolete()
+                    drop_if_broken()
                     failed += 1
     finally:
         if mail is not None:
