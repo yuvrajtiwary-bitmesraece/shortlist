@@ -840,7 +840,8 @@ def tell(
     with transaction.atomic():
         # Read again under a lock: two clicks at once counted one bounce as two people's,
         # and two rule the form out for everyone (ruled_out).
-        if not locks.reread(contact, "outcome") or contact.outcome == outcome:
+        there = still_has(user.pk, job.pk) and locks.reread(contact, "outcome")
+        if not there or contact.outcome == outcome:
             return Result()
         before = contact.outcome
         contact.outcome = outcome

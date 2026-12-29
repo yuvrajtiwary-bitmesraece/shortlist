@@ -25,6 +25,7 @@ from shortlist.common import locks
 from shortlist.common.paging import number_of, page_of
 from shortlist.emails.models import EmailContact
 from shortlist.jobs import prep
+from shortlist.jobs.mine import lock_or_404
 from shortlist.jobs.models import Job, UserJob
 from shortlist.outreach import gmail, revoked
 from shortlist.outreach.models import OutreachDraft
@@ -316,6 +317,7 @@ def followup_sent(request: HttpRequest, application_id: UUID, draft_id: UUID) ->
         kind__in=followups.KINDS,
     )
     with transaction.atomic():
+        lock_or_404(found.user_id, found.job_id)
         locks.reread(draft, "meta")
         meta = dict(draft.meta or {})
         if not meta.get("sent_at"):
