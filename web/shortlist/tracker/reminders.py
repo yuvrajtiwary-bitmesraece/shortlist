@@ -23,6 +23,7 @@ from django.conf import settings
 from django.core import signing
 from django.core.mail import EmailMultiAlternatives, get_connection
 from django.core.mail.backends.base import BaseEmailBackend
+from django.db import connection as database
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
@@ -42,7 +43,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-REPEAT_AFTER = timedelta(days=3)
+# Every three days. The cron comes at any minute of its hour, so a full 72 hours was
+# often a few minutes short on day 3, and the reminder came on day 4.
+REPEAT_AFTER = timedelta(days=3) - timedelta(hours=4)
 FRESH_FOR = timedelta(days=14)
 MIN_GAP = timedelta(hours=20)  # one a day, even if the pass runs twice
 MAX_PUSH_FAILURES = 5  # in a row, then the subscription is dropped
@@ -253,50 +256,58 @@ def run_daily(now: datetime, deadline: float) -> Pass:
             for user in _candidates().iterator():
                 if time.monotonic() > deadline:
                     return Pass(reminded, pushed, emailed, failed, more=True)
-                state = state_for(user)
-                by_email = (
-                    mail is not None and state.email and bool(user.email) and emailed < email_cap
-                )
-                by_push = can_push and PushSubscription.objects.filter(user=user).exists()
-                if not by_email and not by_push:
-                    continue
-                items = todo.waiting(user, now)
-                if not should_send(items, state.last_keys, state.last_sent_at, now):
-                    continue
-                # A second pass running alongside this one (a cron delivered twice, a
-                # re-run) finds the row already taken and moves on: one reminder each.
-                previous = state.last_sent_at
-                if not _claim(state, previous, now):
-                    continue
-                reached = 0
-                if by_push:
-                    count = push_to(user, push_message(items), client, now)
-                    pushed += count
-                    reached += count
-                if by_email and mail is not None:
-                    try:
-                        mail.open()  # once; then kept open for the rest of the pass
-                        if mail.send_messages([email_message(user, items)]) == 1:
-                            emailed += 1
-                            reached += 1
-                    except smtplib.SMTPAuthenticationError:
-                        logger.warning("reminder emails: Gmail refused the app password")
-                        _hang_up(mail)
-                        mail = None  # the rest would fail the same way
-                        failed += 1
-                    except (smtplib.SMTPException, OSError) as error:
-                        logger.warning("reminder email failed: %s", type(error).__name__)
-                        _hang_up(mail)  # the next one signs in again
-                        failed += 1
-                if reached:
-                    reminded += 1
-                    state.last_sent_at = now
-                    state.last_keys = [t.key for t in items]
-                    state.save(update_fields=["last_sent_at", "last_keys", "updated_at"])
-                else:  # nothing went out: the next pass may try again
-                    Reminders.objects.filter(pk=state.pk, last_sent_at=now).update(
-                        last_sent_at=previous
+                try:
+                    state = state_for(user)
+                    by_email = (
+                        mail is not None
+                        and state.email
+                        and bool(user.email)
+                        and emailed < email_cap
                     )
+                    by_push = can_push and PushSubscription.objects.filter(user=user).exists()
+                    if not by_email and not by_push:
+                        continue
+                    items = todo.waiting(user, now)
+                    if not should_send(items, state.last_keys, state.last_sent_at, now):
+                        continue
+                    # A second pass running alongside this one (a cron delivered twice, a
+                    # re-run) finds the row already taken and moves on: one reminder each.
+                    previous = state.last_sent_at
+                    if not _claim(state, previous, now):
+                        continue
+                    reached = 0
+                    if by_push:
+                        count = push_to(user, push_message(items), client, now)
+                        pushed += count
+                        reached += count
+                    if by_email and mail is not None:
+                        try:
+                            mail.open()  # once; then kept open for the rest of the pass
+                            if mail.send_messages([email_message(user, items)]) == 1:
+                                emailed += 1
+                                reached += 1
+                        except smtplib.SMTPAuthenticationError:
+                            logger.warning("reminder emails: Gmail refused the app password")
+                            _hang_up(mail)
+                            mail = None  # the rest would fail the same way
+                            failed += 1
+                        except (smtplib.SMTPException, OSError) as error:
+                            logger.warning("reminder email failed: %s", type(error).__name__)
+                            _hang_up(mail)  # the next one signs in again
+                            failed += 1
+                    if reached:
+                        reminded += 1
+                        state.last_sent_at = now
+                        state.last_keys = [t.key for t in items]
+                        state.save(update_fields=["last_sent_at", "last_keys", "updated_at"])
+                    else:  # nothing went out: the next pass may try again
+                        Reminders.objects.filter(pk=state.pk, last_sent_at=now).update(
+                            last_sent_at=previous
+                        )
+                except Exception:  # one account's trouble isn't everyone's
+                    logger.exception("reminder failed user_id=%s", user.pk)
+                    database.close_if_unusable_or_obsolete()
+                    failed += 1
     finally:
         if mail is not None:
             _hang_up(mail)

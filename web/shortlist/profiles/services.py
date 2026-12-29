@@ -23,6 +23,7 @@ from shortlist.accounts.models import User
 from shortlist.common import ratelimit, request_cache
 from shortlist.keys import own
 from shortlist.keys.models import ApiCredential
+from shortlist.outreach import brief
 from shortlist.runs import ai_client
 
 from . import contact as contact_mod
@@ -436,6 +437,9 @@ def save_confirmed(
     citations); GitHub items and notes are kept. Returns the new evidence ids."""
     now = timezone.now()
     profile = Profile.objects.select_for_update().get(user=user)
+    # The brief is written once and then kept. While it's still the default, it says
+    # what the new resume does: messages went out calling an old job the current one.
+    follows = brief.is_default(user, profile)
 
     profile.full_name = profile_data["full_name"]
     profile.contact_email = profile_data["contact_email"]
@@ -584,6 +588,9 @@ def save_confirmed(
     ProfileEntry.objects.bulk_create(entries)
     EvidenceItem.objects.bulk_create(items)
     new_ids = [item.id for item in items]
+    if follows:
+        profile.brief_line = brief.generate(user, profile)
+        profile.save(update_fields=["brief_line"])
 
     # Unchanged lines keep their vectors: copy them instead of spending embedding quota.
     previous = (
@@ -613,6 +620,7 @@ def import_github(user: User, username: str) -> GitHubImport:
     with transaction.atomic():
         # One import at a time: two would each add every item, and twice they'd stay.
         profile = Profile.objects.select_for_update().get(pk=get_profile(user).pk)
+        follows = brief.is_default(user, profile)  # it names the projects contributed to
         active = {
             (e.source, e.url): e
             for e in EvidenceItem.objects.filter(
@@ -646,7 +654,9 @@ def import_github(user: User, username: str) -> GitHubImport:
 
         profile.github_username = username
         profile.links = {**profile.links, "github": f"https://github.com/{username}"}
-        profile.save(update_fields=["github_username", "links", "updated_at"])
+        if follows:
+            profile.brief_line = brief.generate(user, profile)
+        profile.save(update_fields=["github_username", "links", "brief_line", "updated_at"])
     request_cache.forget(("profile", user.pk))
     return GitHubImport(created=len(to_create), kept=kept, archived=len(to_archive))
 

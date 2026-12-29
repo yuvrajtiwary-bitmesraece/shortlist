@@ -44,9 +44,12 @@
           {{ access.message }}
         </p>
       {% endif %}
+      {% if resume_changed %}
+        <p class="alert-warning mt-3">You've saved your resume again since this check started, and what's here was written from the old lines. Check again to use the new ones.</p>
+      {% endif %}
       <div class="mt-4 flex flex-wrap gap-2">
         <button type="button" class="btn btn-primary" data-action="start"
-                {% if not access.can_start or run.status == "running" or run.status == "queued" or run.status == "awaiting_input" %}hidden{% endif %}>
+                {% if not access.can_start or run.status == "running" or run.status == "queued" or run.status == "awaiting_input" and not resume_changed %}hidden{% endif %}>
           {% if run %}Check again{% elif user_job.origin == "earlybird" and access.billing == "trial" %}Prepare (uses 1 free run){% else %}Check my fit{% endif %}
         </button>
         {% if access.needs_key %}

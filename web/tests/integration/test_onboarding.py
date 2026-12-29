@@ -26,6 +26,7 @@ from shortlist.accounts.models import User
 from shortlist.common import ratelimit
 from shortlist.common.models import RateCounter
 from shortlist.keys import services as keys
+from shortlist.outreach import brief
 from shortlist.profiles import contact, github, pdf
 from shortlist.profiles.models import EvidenceItem, Profile, ProfileEntry, ResumeUpload
 from shortlist.profiles.services import READER_VERSION, owner_contact
@@ -333,6 +334,22 @@ def test_another_resumes_page_opens_on_its_own_reading(
     page = signed_in.get(f"/onboarding/confirm/{second.id}").content.decode()
     assert _form(page)["exp-0-org"] == "Northwind Labs"
     assert "This is what you saved last time" not in page
+
+
+def test_the_default_brief_follows_a_new_resume(signed_in: Client, user: User, ai: Any) -> None:
+    """It was written once and kept: every message named the job on the first resume."""
+
+    def save(**overrides: str) -> str:
+        row = uploaded(signed_in)
+        signed_in.post(f"/onboarding/confirm/{row.id}", confirm_data(**overrides))
+        profile = Profile.objects.get(user=user)
+        return brief.ensure(user, profile)
+
+    assert save() == "Ex-Software Engineering Intern @Northwind Labs"
+    new_job = {"exp-0-title": "Software Engineer", "exp-0-org": "Globex", "exp-0-end": "Present"}
+    assert save(**new_job) == "Software Engineer @Globex"
+    Profile.objects.filter(user=user).update(brief_line="My own words")
+    assert save() == "My own words"
 
 
 def test_reading_a_saved_file_again_keeps_its_links(signed_in: Client, user: User, ai: Any) -> None:

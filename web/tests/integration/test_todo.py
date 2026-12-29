@@ -84,6 +84,17 @@ def test_each_kind_oldest_first(user: User) -> None:
     assert "No reply in 22 days" in items[0].detail
 
 
+def test_a_review_isnt_asked_for_after_applying(user: User) -> None:
+    job = job_for(user, 1, "Acme")
+    run = make_run(user, job, Run.Status.AWAITING_INPUT)
+    now = timezone.now()
+    services.apply(user, job, ["cold_apply"], now=now)
+    assert todo.for_user(user, now) == ([], 0)
+    # A new check started after applying is wanted.
+    Run.objects.filter(pk=run.pk).update(created_at=now + timedelta(minutes=5))
+    assert [t.kind for t in todo.for_user(user, now)[0]] == ["review"]
+
+
 def test_what_is_done_or_not_due_drops_out(user: User) -> None:
     now = timezone.now()
     reviewed = job_for(user, 1, "Acme")

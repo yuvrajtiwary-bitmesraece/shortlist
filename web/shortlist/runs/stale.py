@@ -7,7 +7,7 @@ function at 300 s) or froze after the browser left. The AI service closes such a
 only when the same user starts another one (ai/shortlist_ai/sql.py, EXPIRE_STALE_RUNS),
 so until then the job page's polling fallback asked about it every 1.5 s, forever.
 Web now closes it too, with the AI service's rule and wording: queued or running, and
-no segment started for 10 minutes. A reserved free run goes back, as there.
+no segment started for 6 minutes (10 until 2026-12-29). A reserved free run goes back, as there.
 
 The nightly clean-up also closes runs left waiting for an answer: after a day if they
 hold a free run (the AI service's rule), and after 30 days otherwise, so their
@@ -28,7 +28,7 @@ from shortlist.profiles.models import Profile
 
 from .models import FitReport, Run
 
-STALE_RUN_S = 600  # ai/shortlist_ai/runs/runner.py STALE_RUN_S
+STALE_RUN_S = 360  # ai/shortlist_ai/runs/runner.py STALE_RUN_S
 UNANSWERED_S = 86_400  # ...UNANSWERED_S: a free run waits a day for an answer
 ABANDONED = timedelta(days=30)  # any other run waiting for an answer
 

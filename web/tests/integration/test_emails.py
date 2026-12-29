@@ -515,6 +515,10 @@ def test_new_templates_make_new_emails(signed_in: Client, user: User, lookup: Fa
     )
     page = signed_in.get(f"/jobs/{job.id}/emails").content.decode()
     assert "Writing an email to each one" in page
+    # One marked sent stays as it was sent: its follow-up quotes it.
+    EmailContact.objects.filter(user=user, job=job).update(sent_at=timezone.now())
+    page = signed_in.get(f"/jobs/{job.id}/emails").content.decode()
+    assert "Writing an email to each one" not in page
 
 
 # --- The company's domain, the cache and the Exa budget ---
