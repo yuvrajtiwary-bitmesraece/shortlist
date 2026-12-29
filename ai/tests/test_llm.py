@@ -29,6 +29,7 @@ from shortlist_ai.llm import (
     google_reason,
     next_pacific_midnight,
     retry_delay_seconds,
+    without_nul,
 )
 from shortlist_ai.settings import Settings
 
@@ -629,3 +630,39 @@ async def test_one_main_model_out_for_the_day_and_one_busy_isnt_daily(router: Mo
     with pytest.raises(LLMRateLimited) as info:
         await call(sdk)
     assert not info.value.daily  # the fallback's limit passes in a minute
+
+
+async def test_a_model_that_hangs_leaves_time_for_the_next(
+    router: ModelRouter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(llm_module, "MIN_ATTEMPT_S", 0.01)
+    monkeypatch.setattr(llm_module, "_now", time.monotonic)
+
+    class Hanging(ScriptedSDK):
+        async def _call_once(self, model, schema, system, user, max_output_tokens):
+            if model == MAIN:
+                self.models.append(model)
+                await asyncio.Event().wait()  # never set
+            return await super()._call_once(model, schema, system, user, max_output_tokens)
+
+    sdk = Hanging(router, ["ok"], budget_s=0.6)
+    assert (await call(sdk)).model == FALLBACK
+    assert sdk.models == [MAIN, FALLBACK]
+
+
+def test_an_answer_never_carries_a_nul_character() -> None:
+    """Valid JSON, and Postgres refuses the whole row for it."""
+
+    class Lines(BaseModel):
+        title: str
+        lines: list[Answer]
+        extra: dict[str, str | None]
+
+    odd = Lines(
+        title="SD\x00E", lines=[Answer(text="\x00a\\u0000")], extra={"k": "\x00", "n": None}
+    )
+    clean = without_nul(odd)
+    assert (clean.title, clean.lines[0].text) == ("SDE", "a\\u0000")
+    assert clean.extra == {"k": "", "n": None}
+    fine = Lines(title="SDE", lines=[], extra={})
+    assert without_nul(fine) is fine

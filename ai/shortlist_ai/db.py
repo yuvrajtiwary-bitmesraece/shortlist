@@ -10,6 +10,7 @@ server connection, so prepared statements are off (prepare_threshold=None).
 """
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any, cast
@@ -19,6 +20,7 @@ from psycopg.rows import DictRow, dict_row
 from psycopg_pool import AsyncConnectionPool
 
 Conn = AsyncConnection[DictRow]
+IDLE_S = 60  # a connection unused this long is closed
 
 
 def connect_kwargs(sslmode: str | None) -> dict[str, Any]:
@@ -46,10 +48,11 @@ class Database:
             kwargs=connect_kwargs(sslmode),
             open=False,
             timeout=15,
-            max_idle=60,
+            max_idle=IDLE_S,
         )
         self._lock = asyncio.Lock()
         self._opened = False
+        self._used = time.time()  # the wall clock: a frozen function's other one may stop
 
     async def pool(self) -> AsyncConnectionPool[Conn]:
         """The opened pool, for libraries that take one (LangGraph's checkpointer)."""
@@ -58,6 +61,12 @@ class Database:
                 if not self._opened:
                     await self._pool.open()
                     self._opened = True
+        # The pool closes idle connections itself, but not while the function is frozen
+        # between requests: the server drops them then, and each one failed the first
+        # query it was given afterwards (up to five requests in a row, 2026-12-29).
+        idle, self._used = time.time() - self._used, time.time()
+        if idle > IDLE_S:
+            await self._pool.drain()
         # Rows are dicts (connect_kwargs sets row_factory); the pool's type can't say so.
         return cast("AsyncConnectionPool[Conn]", self._pool)
 
@@ -66,6 +75,7 @@ class Database:
         pool = await self.pool()
         async with pool.connection() as conn:
             yield conn
+        self._used = time.time()
 
     async def close(self) -> None:
         if self._opened:

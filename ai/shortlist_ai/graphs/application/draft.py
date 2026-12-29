@@ -26,6 +26,7 @@ MAX_SKILLS = 60
 # A reworded line over this isn't used, unless the user's own is longer still: cut, it
 # would end half-way. The critic flags > 180.
 MAX_BULLET_CHARS = 300
+_LINK = re.compile(r"\[URL_\d+\]")  # a masked link, put back in the PDF
 
 
 class _Strict(BaseModel):
@@ -151,6 +152,7 @@ def resolve(output: Draft, material: dict[str, Any]) -> dict[str, Any]:
             pick = picks.get(source)
             text = original
             cited = [evidence[source]["id"]]
+            links_seen = set(_LINK.findall(original))
             if pick is not None:
                 text = " ".join((pick.text or "").split())
                 if not text or len(text) > max(MAX_BULLET_CHARS, len(original)):
@@ -159,6 +161,10 @@ def resolve(output: Draft, material: dict[str, Any]) -> dict[str, Any]:
                     item = evidence.get(extra.strip().lower())
                     if item is not None and item["id"] not in cited:
                         cited.append(item["id"])
+                        links_seen.update(_LINK.findall(item["text"]))
+                found = set(_LINK.findall(text))
+                if not (set(_LINK.findall(original)) <= found <= links_seen):
+                    text = original  # it lost a link, or made one up
             if source not in rank:
                 rank[source] = len(rank)
             bullets.append(

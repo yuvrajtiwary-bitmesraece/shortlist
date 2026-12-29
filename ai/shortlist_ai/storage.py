@@ -13,12 +13,13 @@ import hashlib
 import hmac
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 from urllib.parse import quote, urlsplit
 
-import httpx
-
 from .settings import Settings
+
+if TYPE_CHECKING:
+    import httpx
 
 ALGORITHM = "AWS4-HMAC-SHA256"
 SERVICE = "s3"
@@ -127,11 +128,13 @@ class Storage(Protocol):
 
 
 class S3Storage:
-    def __init__(self, config: StorageConfig, transport: httpx.AsyncBaseTransport | None = None):
+    def __init__(self, config: StorageConfig, transport: "httpx.AsyncBaseTransport | None" = None):
         self._config = config
         self._transport = transport
 
     async def put(self, key: str, body: bytes, content_type: str) -> None:
+        import httpx  # not at start-up: only a run that makes a PDF needs it
+
         url = self._config.object_url(key)
         headers = sign_request(
             method="PUT",

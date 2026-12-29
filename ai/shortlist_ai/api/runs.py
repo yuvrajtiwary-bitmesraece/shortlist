@@ -15,6 +15,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+from starlette.background import BackgroundTask
 
 from ..auth import UserPrincipal
 from ..deps import DB, LLM, EmbedderDep, StorageDep
@@ -47,6 +48,7 @@ def _stream(
         runner.stream_segment(deps, settings, run_id, graph_input, initial),
         media_type="text/event-stream",
         headers=SSE_HEADERS,
+        background=BackgroundTask(runner.segment_over, run_id),
     )
 
 

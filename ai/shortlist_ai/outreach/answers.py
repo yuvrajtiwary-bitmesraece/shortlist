@@ -13,7 +13,9 @@ number and tool in it is in the evidence it cites, or in the post when it cites
 it). What only the user knows (salary, notice period, visas, …) is left to them.
 """
 
+import asyncio
 import re
+import time
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -23,7 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..db import Database
 from ..embed.embedder import Embedder
 from ..embed.search import search
-from ..llm import Generation, LLMClient
+from ..llm import Generation, LLMClient, LLMOverloaded
 from ..profile.extract import prompt
 from ..verify.checks import bullet_problems
 from .why_me import strip_tags, tone_problems, without_links, words
@@ -37,6 +39,7 @@ EVIDENCE_PER_QUESTION = 4
 EVIDENCE_FOR_MOTIVATION = 6
 MAX_JOB_CHARS = 4000  # of the post's text, for "why us" answers
 MAX_OUTPUT_TOKENS = 4096
+TOTAL_S = 48.0  # the search and the model together: web waits 55 s
 
 _COUNT = r"(?<![\d,.])(?P<n>\d{1,3}(?:,\d{3})+|\d{2,5})(?!\d)"
 _UNIT = r"(?P<unit>words?|characters?|chars?)\b"
@@ -302,17 +305,23 @@ async def answer(
 ) -> tuple[list[Answer], Generation[DraftAnswers] | None]:
     """Raises LLMError when the model fails: the caller shows the message and the user
     tries again (nothing is saved)."""
+    started = time.monotonic()
     found = await find_evidence(db, embedder, user_id, questions, job)
     if not found.texts:
         return [
             Answer(q, word_limit=limit_for(q).words, char_limit=limit_for(q).chars)
             for q in questions
         ], None
-    generation = await llm.structured(
-        "answer_questions",
-        DraftAnswers,
-        system_prompt(),
-        user_prompt(job, questions, found),
-        max_output_tokens=MAX_OUTPUT_TOKENS,
-    )
+    try:
+        # What a slow search used comes off the model's time: past 55 s nobody listens.
+        async with asyncio.timeout(TOTAL_S - (time.monotonic() - started)):
+            generation = await llm.structured(
+                "answer_questions",
+                DraftAnswers,
+                system_prompt(),
+                user_prompt(job, questions, found),
+                max_output_tokens=MAX_OUTPUT_TOKENS,
+            )
+    except TimeoutError:
+        raise LLMOverloaded() from None
     return check(generation.value, questions, found, job_text(job)), generation

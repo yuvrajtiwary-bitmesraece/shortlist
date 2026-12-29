@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Yuvraj Tiwary
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import asyncio
 import math
 import uuid
 from collections.abc import AsyncIterator
@@ -445,3 +446,20 @@ def test_evidence_endpoints_are_service_only(app: FastAPI, client: TestClient) -
     assert response.status_code == 403
     response = client.post("/v1/embed", json={"user_id": body["user_id"]})
     assert response.status_code == 401
+
+
+async def test_a_search_gives_up_on_an_embedding_that_hangs(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(embedder_module, "MIN_ATTEMPT_S", 0.05)
+    monkeypatch.setattr(embedder_module, "QUERY_BUDGET_S", 0.05)
+
+    async def hang(*_: Any) -> list[list[float]]:
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    embedder = GeminiEmbedder(settings, "k")
+    monkeypatch.setattr(embedder, "_client", lambda: None)
+    monkeypatch.setattr(embedder, "_embed_batch", hang)
+    with pytest.raises(LLMOverloaded):
+        await asyncio.wait_for(embedder.embed(["a"], "query"), timeout=5)
