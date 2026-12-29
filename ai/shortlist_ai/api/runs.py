@@ -9,13 +9,16 @@ a user-safe `detail`: 403 (no free runs left, or the saved key stopped working) 
 (today's budget is used up, or too many runs at once) come with the way out in words.
 """
 
+import contextlib
+from collections.abc import AsyncIterator
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from starlette.background import BackgroundTask
+from starlette.requests import ClientDisconnect
+from starlette.types import Receive, Scope, Send
 
 from ..auth import UserPrincipal
 from ..deps import DB, LLM, EmbedderDep, StorageDep
@@ -41,15 +44,26 @@ class ResumeRun(BaseModel):
     review: ReviewInput | None = None
 
 
+class SegmentResponse(StreamingResponse):
+    """A run's stream. The request lasts until the segment is done, even if the browser
+    leaves: a serverless function may freeze as soon as its request ends. (Starlette
+    skips a background task when the server reports the browser's leaving as an error.)"""
+
+    def __init__(self, stream: AsyncIterator[str], run_id: UUID) -> None:
+        super().__init__(stream, media_type="text/event-stream", headers=SSE_HEADERS)
+        self._run_id = run_id
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        with contextlib.suppress(ClientDisconnect):
+            await super().__call__(scope, receive, send)
+        await runner.segment_over(self._run_id)
+
+
 def _stream(
     deps: Deps, settings: Settings, run_id: UUID, graph_input: object, initial: dict[str, Any]
 ) -> StreamingResponse:
-    return StreamingResponse(
-        runner.stream_segment(deps, settings, run_id, graph_input, initial),
-        media_type="text/event-stream",
-        headers=SSE_HEADERS,
-        background=BackgroundTask(runner.segment_over, run_id),
-    )
+    segment = runner.stream_segment(deps, settings, run_id, graph_input, initial)
+    return SegmentResponse(segment, run_id)
 
 
 @router.post("")
