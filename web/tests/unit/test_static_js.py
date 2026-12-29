@@ -54,6 +54,43 @@ def test_a_refused_click_puts_the_job_page_back() -> None:
     assert refused.index("putBack(error.message") < refused.index("startPolling()")
 
 
+def test_a_question_never_takes_the_keyboard_to_an_answer() -> None:
+    # The deal-breaker question put the keyboard on "Yes, continue": a space typed in
+    # another box at that moment answered it (headless Chrome, 2026-12-29).
+    run = (JS / "run.js").read_text(encoding="utf-8")
+    question = run[run.index("function showQuestion(") : run.index("function showError(")]
+    assert "document.activeElement === document.body" in question
+    assert ".focus()" not in question and "box.focus(" in question
+    # And nothing that is fading out takes the next question with it.
+    assert "closing = false;" in run[run.index("function ask(") : run.index("function pageNow(")]
+
+
+def test_every_request_takes_the_cookies_own_token() -> None:
+    # Signing in again in another tab replaces the CSRF token of every open page: a
+    # request with the page's own old one was refused, and "Approve" lost the edits.
+    for name in ("app.js", "run.js", "push.js"):
+        assert "csrftoken=([^;]+)" in (JS / name).read_text(encoding="utf-8"), name
+
+
+def test_buttons_that_ask_first_do_on_every_page() -> None:
+    # "Delete this key" is on a page with app.js alone, and it deleted at once.
+    heard = [p.name for p in OURS if "button[data-confirm]" in p.read_text(encoding="utf-8")]
+    assert heard == ["app.js"]
+    base = (JS.parents[1] / "templates" / "base.html").read_text(encoding="utf-8")
+    assert "js/app.js" in base
+
+
+def test_no_request_waits_for_ever() -> None:
+    # HTMX waits without end by default, so its timeout message could never show, and one
+    # poll without an answer stopped the polling for good.
+    templates = JS.parents[1] / "templates"
+    assert '"timeout":120000' in (templates / "base.html").read_text(encoding="utf-8")
+    limit = '{"timeout": 10000}'
+    assert limit in (templates / "runs" / "_events.html").read_text(encoding="utf-8")
+    run = (JS / "run.js").read_text(encoding="utf-8")
+    assert limit in run and "await token(controller.signal)" in run
+
+
 def test_each_copy_button_has_one_listener() -> None:
     # Two scripts answered "copy-link" on the job page: the second one put the page's own
     # address on the clipboard, over the resume's share link.

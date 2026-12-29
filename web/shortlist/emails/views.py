@@ -32,6 +32,7 @@ from shortlist.referrers.views import card_context as referrers_context
 from shortlist.referrers.views import page_of
 from shortlist.tracker import services as tracker
 from shortlist.tracker.models import Application, ApplicationEvent
+from shortlist.tracker.views import with_card
 
 from . import cards, drafts, services
 from .models import EmailContact
@@ -182,9 +183,8 @@ def mark_sent(request: HttpRequest, job_id: UUID, contact_id: UUID) -> HttpRespo
         else:  # none after the last one, or once the application is decided
             more = application.next_action not in ("", Application.Action.CLOSE)
             message = SENT_TRACKED if more else SENT_CLOSED
-    if request.POST.get("card") == "referrers":
-        return _referrers_card(request, job, message=message)
-    return _hr_card(request, job, message=message)
+    card = _referrers_card if request.POST.get("card") == "referrers" else _hr_card
+    return with_card(request, job, card(request, job, message=message))
 
 
 @login_required
@@ -212,4 +212,5 @@ def mark_outcome(request: HttpRequest, job_id: UUID, contact_id: UUID) -> HttpRe
         return HttpResponse(status=400)
     result = services.tell(user, job, contact, outcome)
     main = "referrers" if request.POST.get("card") == "referrers" else "emails"
-    return _both(request, job, main, message=result.message, error=result.error)
+    cards = _both(request, job, main, message=result.message, error=result.error)
+    return with_card(request, job, cards)  # its next step says who can still be reached

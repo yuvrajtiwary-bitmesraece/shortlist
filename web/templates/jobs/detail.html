@@ -39,11 +39,7 @@
          data-key-url="{{ gemini_key_url }}"
          {% if run %}data-run-id="{{ run.id }}" data-run-status="{{ run.status }}"{% endif %}
          data-last-seq="{{ last_seq }}">
-      {% if access.message %}
-        <p id="run-access" class="{% if access.can_start %}run-access{% else %}alert-warning{% endif %}">
-          {{ access.message }}
-        </p>
-      {% endif %}
+      <div id="run-access">{% include "runs/_access.html" %}</div>
       {% if resume_changed %}
         <p class="alert-warning mt-3">You've saved your resume again since this check started, and what's here was written from the old lines. Check again to use the new ones.</p>
       {% endif %}
@@ -52,9 +48,7 @@
                 {% if not access.can_start or run.status == "running" or run.status == "queued" or run.status == "awaiting_input" and not resume_changed %}hidden{% endif %}>
           {% if run %}Check again{% elif user_job.origin == "earlybird" and access.billing == "trial" %}Prepare (uses 1 free run){% else %}Check my fit{% endif %}
         </button>
-        {% if access.needs_key %}
-          <a href="{{ gemini_key_url }}" class="btn {% if access.can_start %}btn-secondary{% else %}btn-primary{% endif %}">Add your free Gemini key (2 minutes)</a>
-        {% endif %}
+        <span id="run-key" class="contents">{% include "runs/_access_key.html" %}</span>
         <button type="button" class="btn btn-secondary" data-action="retry" {% if run.status != "failed" %}hidden{% endif %}>Try again from where it stopped</button>
       </div>
       {# run.js draws the stages here from the events in #timeline. #}

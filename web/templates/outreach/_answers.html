@@ -14,6 +14,7 @@
 {% if answers_error %}<p class="alert-error mt-3" role="alert">{{ answers_error }}{% if "Gemini key" in answers_error %}
   <a href="{% url 'key_page' 'gemini' %}" class="link ml-1">Add your free Gemini key →</a>{% endif %}</p>{% endif %}
 
+{% if answers_done %}<p class="sr-only" role="status">Your answers are ready below.</p>{% endif %}
 {% if answers %}
   <ul class="mt-4 space-y-4" aria-label="Your latest answers">
     {% for answer in answers %}

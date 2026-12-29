@@ -12,6 +12,17 @@ Notable changes to Shortlist. The format follows [Keep a Changelog](https://keep
 
 ### Fixed
 
+- "I applied" pressed right after "I sent it" or "Request sent" remembers them. It saved "Applied on their site" alone unless the page had been reloaded, so the people you had written to got no follow-ups. Applications still waiting get their missing channels back.
+- Typing in another box while a check runs can't answer its question any more. The keyboard jumped to "Yes, continue", and the next space pressed it.
+- The second look at your edits ("Keep them anyway?") stays on the page. A quick one was cleared away as it arrived, leaving nothing to press until a reload.
+- What you typed in a message, a note or an answer stays when something else on its card is pressed or a check finishes, with the cursor where it was.
+- **Delete this key** asks first, as it was meant to.
+- An open page keeps working after you sign in again in another tab. **Approve** was refused, and the reload it asked for lost your edits.
+- **Back** no longer brings a form that says "Saving…" for ever, or a list from before your last check.
+- A job open in two tabs follows what the other one did, and a check whose first answer got lost is found again.
+- A request that never gets an answer ends with a message, and one lost reply no longer stops a running check from showing its progress.
+- The number of free checks left is right as soon as a check ends.
+- With a keyboard or a screen reader, pressing a button on a card leaves you at that card, not at the top of the page.
 - Pressing a button twice, or in two tabs, counts once: one bounce was counted for several people, and "They replied" or an email could show twice in the history. Answers are drafted once however often the button is pressed.
 - The Jobs and Applications pages have a next page. Jobs stopped at the newest 100 and Applications at the newest 200, and older ones couldn't be reached.
 - A check that fails at its very end always says so. If the database dropped the connection at that moment, the check stayed "running" and blocked new ones for ten minutes. One that was cut off is now closed after six.

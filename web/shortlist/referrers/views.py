@@ -36,6 +36,7 @@ from shortlist.outreach.views import LINKEDIN_NOTE_LIMIT, in_words
 from shortlist.profiles.services import get_profile
 from shortlist.tracker import services as tracker
 from shortlist.tracker.models import Application, ApplicationEvent
+from shortlist.tracker.views import with_card
 
 from . import links, notes, samples, services
 from .models import ReferrerCandidate
@@ -257,7 +258,7 @@ def status(request: HttpRequest, job_id: UUID, candidate_id: UUID) -> HttpRespon
             _track(_user(request), job, candidate, new)
         else:
             return _card(request, job, error=UNKNOWN_STATUS)
-    return _card(request, job)
+    return with_card(request, job, _card(request, job))
 
 
 def _track(user: User, job: Job, candidate: ReferrerCandidate, new: str) -> None:

@@ -16,6 +16,7 @@ from django.db import models
 from django.db.models import OuterRef, Subquery
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
@@ -129,6 +130,15 @@ def new(request: HttpRequest) -> HttpResponse:
     return render(request, template, {"form": form}, status=422 if form.errors else 200)
 
 
+def _access_context(user: User, job_id: UUID) -> dict[str, Any]:
+    """Whether a check can start, and the way to a key, for the job's page."""
+    back = urlencode({"next": reverse("job_detail", args=[job_id])})
+    return {
+        "access": trials.access(user, timezone.now()),
+        "gemini_key_url": f"{reverse('key_page', args=['gemini'])}?{back}",
+    }
+
+
 def _resume_changed(user: User, run: Run | None) -> bool:
     """The user saved their resume again while this check waits for them, or after it
     stopped: what it goes on with was written from the old lines."""
@@ -174,10 +184,7 @@ def detail(request: HttpRequest, job_id: UUID) -> HttpResponse:
         "fit": fit_context(user, reported) if reported else None,
         "profile_ready": EvidenceItem.objects.filter(user=user, archived_at__isnull=True).exists(),
         "ai_url": settings.AI_BASE_URL,
-        "access": trials.access(user, timezone.now()),
-        "gemini_key_url": reverse("key_page", args=["gemini"])
-        + "?"
-        + urlencode({"next": request.get_full_path()}),
+        **_access_context(user, job_id),
         **resume_card_context(request, latest_approved(user, job_id)),
         **messages_context(user, job_id),
         **referrers_card_context(user, user_job.job),
@@ -277,12 +284,17 @@ def _uuids(values: list[Any]) -> list[UUID]:
 @login_required
 @require_GET
 def fit(request: HttpRequest, job_id: UUID) -> HttpResponse:
-    """HTMX partial: the latest fit report, each requirement with its cited evidence."""
+    """HTMX partial, loaded when a check ends: the latest fit report, each requirement
+    with its cited evidence. The free runs left come along out of band."""
     user = _user(request)
     run = _last_reported(user, _user_job(request, job_id).job)
-    if run is None:
-        return render(request, "jobs/_fit.html", {"report": None})
-    return render(request, "jobs/_fit.html", fit_context(user, run))
+    report = fit_context(user, run) if run else {"report": None}
+    parts = [render_to_string("jobs/_fit.html", report, request).strip()]
+    access = _access_context(user, job_id)
+    for box, template in (("run-access", "_access"), ("run-key", "_access_key")):
+        inside = render_to_string(f"runs/{template}.html", access, request).strip()
+        parts.append(f'<div id="{box}" hx-swap-oob="innerHTML">{inside}</div>')
+    return HttpResponse("".join(parts))
 
 
 def _last_reported(user: User, job: Job) -> Run | None:
