@@ -13,6 +13,7 @@ import pytest
 from psycopg import OperationalError, errors
 
 from shortlist_ai import db as db_module
+from shortlist_ai.api.runs import _stream
 from shortlist_ai.db import Database
 from shortlist_ai.graphs.application.deps import Deps
 from shortlist_ai.jobs import store as job_store
@@ -99,8 +100,9 @@ async def test_a_dropped_connection_never_leaves_the_run_running(
     assert '"status":"failed"' in said.replace(" ", "")
 
 
+@pytest.mark.parametrize("spec", ["2.3", "2.4"])  # how a server says the browser left
 async def test_the_request_lasts_as_long_as_the_run_even_if_the_browser_leaves(
-    monkeypatch: pytest.MonkeyPatch, settings: Settings
+    monkeypatch: pytest.MonkeyPatch, settings: Settings, spec: str
 ) -> None:
     done = asyncio.Event()
 
@@ -109,13 +111,31 @@ async def test_the_request_lasts_as_long_as_the_run_even_if_the_browser_leaves(
         done.set()
 
     monkeypatch.setattr(runner, "_execute", execute)
-    stream = cast(Any, runner.stream_segment(cast(Any, None), settings, RUN, None, {}))
-    await anext(stream)
-    await stream.aclose()  # the browser left
-    await runner.segment_over(uuid.uuid4())  # another run's: nothing to wait for
-    assert not done.is_set()
-    await runner.segment_over(RUN)
+    first = asyncio.Event()
+
+    async def receive() -> dict[str, Any]:
+        await first.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: Any) -> None:
+        if message["type"] == "http.response.body":
+            first.set()
+            if spec == "2.4":
+                raise OSError("the browser left")
+
+    response = _stream(cast(Any, None), settings, RUN, None, {})
+    await response({"type": "http", "asgi": {"spec_version": spec}}, receive, send)
     assert done.is_set()
+
+
+async def test_another_runs_segment_isnt_waited_for() -> None:
+    task = asyncio.create_task(asyncio.sleep(5), name=str(uuid.uuid4()))
+    runner._SEGMENTS.add(task)
+    try:
+        await asyncio.wait_for(runner.segment_over(RUN), timeout=1)
+    finally:
+        runner._SEGMENTS.discard(task)
+        task.cancel()
 
 
 async def test_connections_left_idle_too_long_are_replaced(
